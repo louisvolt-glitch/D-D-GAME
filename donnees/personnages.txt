@@ -1,0 +1,58 @@
+=== FICHE DE PERSONNAGE 1 ===
+Nom : Gontrand
+Classe / Race : Guerrier / Nain
+Niveau : 1
+Points de Vie (PV) : 28 / 28
+Classe d'Armure (CA) : 16
+Vitesse (V) : 10
+
+[STATISTIQUES]
+- Force : 16 (+3)
+- Dextérité : 10 (0)
+- Constitution : 15 (+2)
+- Intelligence : 8 (-1)
+- Sagesse : 12 (+1)
+- Charisme : 10 (0)
+
+[ARMES ET ÉQUIPEMENT]
+- Hache d'armes (+5 pour toucher, 1d8+3 dégâts) (arme)
+- Arbalète légère (arme)
+- Armure de plates complète (armure)
+- Objet spécial : Une pomme empoisonnée cachée dans la botte gauche (objet)
+
+[SORTS / CAPACITÉS]
+- Second souffle (récupération de PV en combat)
+- Sursaut d'action
+
+[BACKGROUND]
+Ancien soldat d'une citadelle souterraine déchue, Gontrand cherche à venger son clan décimé par une horde de gobelins.
+
+=== FICHE DE PERSONNAGE 2 ===
+Nom : Arthur
+Classe / Race : Mage / Humain
+Niveau : 3
+Points de Vie (PV) : 20 / 20
+Classe d'Armure (CA) : 12
+Vitesse (V) : 10
+
+[STATISTIQUES]
+- Force : 8 (-1)
+- Dextérité : 14 (+2)
+- Constitution : 13 (+1)
+- Intelligence : 17 (+3)
+- Sagesse : 12 (+1)
+- Charisme : 10 (0)
+
+[ARMES ET ÉQUIPEMENT]
+- Bâton ferré (arme)
+- Dague (arme)
+- Robe de sorcier (armure)
+- Composantes incantatoires (objet)
+
+[SORTS / CAPACITÉS]
+- Trait de feu
+- Bouclier
+- Main brûlante
+
+[BACKGROUND]
+Jeune érudit fasciné par les arcanes oubliées, cherchant à percer les mystères des anciennes ruines de la région.
