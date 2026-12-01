@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Table D&amp;D — Maître du Jeu</title>
+<style>
+  :root { --or:#d8b25a; --fond:#120f0c; --panneau:#1e1914; --texte:#efe6d6; --doux:#a89a85; --bord:#4a3c2b; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--fond); color:var(--texte); font-family:Georgia,"Times New Roman",serif; overflow:hidden; }
+  .grille { display:grid; grid-template-columns:58% 42%; grid-template-rows:1fr auto; height:100vh; }
+  .carte { display:flex; align-items:center; justify-content:center; background:#000; overflow:hidden; position:relative; }
+  .carte canvas { max-width:100%; max-height:100%; }
+  .carte .vide { color:var(--doux); font-size:2.2vw; text-align:center; padding:2em; position:absolute; }
+  .recit { padding:2.2vw 2.4vw; overflow-y:auto; background:var(--panneau); border-left:3px solid #3a2f22; }
+  h1 { margin:0 0 .6em; font-size:1.6vw; color:var(--or); letter-spacing:.08em; text-transform:uppercase; }
+  .seg { font-size:1.55vw; line-height:1.5; margin:0 0 .9em; }
+  .seg .role { display:block; font-size:1vw; color:var(--or); text-transform:uppercase; letter-spacing:.1em; font-style:normal; }
+  .seg.narrateur { font-style:italic; }
+  .entendu { color:var(--doux); font-size:1.1vw; margin-bottom:1em; }
+  .notif { color:#8fd18f; font-size:1.1vw; margin-bottom:.4em; }
+  .options { list-style:none; padding:0; margin:1em 0 0; }
+  .options li { background:#2a221a; border:2px solid var(--bord); border-radius:.6vw; padding:.8vw 1vw; margin:.6vw 0; font-size:1.25vw; }
+  .options li b { color:var(--or); }
+  .des { text-align:center; margin-top:3vw; }
+  .des .total { font-size:9vw; color:var(--or); line-height:1; }
+  .des .titre { font-size:2vw; } .des .detail { font-size:1.3vw; color:var(--doux); }
+  .barre { grid-column:1 / span 2; display:flex; gap:1vw; padding:1vw 1.4vw; background:#0b0907; border-top:3px solid #3a2f22; align-items:center; }
+  input, button { font-family:inherit; color:var(--texte); border:3px solid var(--bord); border-radius:.8vw; background:#1a1510; }
+  .barre input { flex:1; font-size:1.8vw; padding:.8vw 1.2vw; }
+  button { font-size:1.5vw; padding:.8vw 1.4vw; background:#2a221a; cursor:pointer; }
+  input:focus, button:focus { outline:none; border-color:var(--or); box-shadow:0 0 0 .3vw rgba(216,178,90,.35); }
+  .statut { font-size:1.1vw; color:var(--doux); min-width:13vw; text-align:right; }
+  .attente { animation:pulse 1.4s infinite; color:var(--or); }
+  @keyframes pulse { 50% { opacity:.4; } }
+  /* Réglages */
+  .reglages { position:fixed; inset:0; background:rgba(8,6,4,.96); display:none; align-items:center; justify-content:center; z-index:10; }
+  .reglages.ouvert { display:flex; }
+  .boite { width:min(70vw,1100px); background:var(--panneau); border:3px solid var(--bord); border-radius:1vw; padding:2.4vw; }
+  .boite label { display:block; font-size:1.3vw; margin:1vw 0 .4vw; color:var(--or); }
+  .boite input { width:100%; font-size:1.4vw; padding:.7vw 1vw; }
+  .boite p { font-size:1.1vw; color:var(--doux); line-height:1.5; }
+  .ligne { display:flex; gap:1vw; flex-wrap:wrap; margin-top:1.6vw; }
+</style>
+</head>
+<body>
+<div class="grille">
+  <div class="carte"><canvas id="canvas"></canvas><div class="vide" id="carteVide">🗺️<br>Dites « nouvelle campagne » pour commencer,<br>ou décrivez votre action.</div></div>
+  <div class="recit" id="recit">
+    <h1>Le Maître du Jeu</h1>
+    <p class="seg narrateur">Sélectionnez le champ en bas, appuyez sur le bouton micro de la manette et parlez.</p>
+    <ul class="options">
+      <li><b>« Nouvelle campagne »</b> — trois chapitres au choix</li>
+      <li><b>« Option deux »</b> — choisir une proposition</li>
+      <li><b>« Lance un d20 plus 5 »</b> — jet de dés</li>
+      <li><b>« Répète »</b> — réécouter la dernière narration</li>
+      <li><b>« Réglages »</b> — clés et sauvegarde</li>
+    </ul>
+  </div>
+  <form class="barre" id="form">
+    <input id="cmd" autocomplete="off" placeholder="🎙️ Parlez ou tapez votre action…">
+    <button type="button" id="micro" hidden>🎙️ Parler</button>
+    <button type="submit">Envoyer</button>
+    <button type="button" id="rejouer" title="Réécouter">🔊</button>
+    <button type="button" id="ouvrirReglages" title="Réglages">⚙️</button>
+    <span class="statut" id="statut"></span>
+  </form>
+</div>
+
+<div class="reglages" id="reglages">
+  <form class="boite" id="formReglages">
+    <h1>⚙️ Réglages</h1>
+    <p>Les clés restent uniquement dans le navigateur de cet appareil : elles ne sont jamais envoyées sur GitHub.
+       Astuce : avec l'application Google TV de ton téléphone, tu peux coller du texte dans la TV au lieu de le taper.</p>
+    <label for="cleGemini">Clé Gemini</label>
+    <input id="cleGemini" autocomplete="off" spellcheck="false">
+    <label for="cleEleven">Clé ElevenLabs</label>
+    <input id="cleEleven" autocomplete="off" spellcheck="false">
+    <label for="modele">Modèle Gemini</label>
+    <input id="modele" autocomplete="off" spellcheck="false">
+    <div class="ligne">
+      <button type="submit">💾 Enregistrer</button>
+      <button type="button" id="exporter">📤 Exporter la partie</button>
+      <button type="button" id="importer">📥 Importer une partie</button>
+      <button type="button" id="effacer">🗑️ Nouvelle partie vierge</button>
+      <button type="button" id="fermerReglages">✖ Fermer</button>
+    </div>
+    <input type="file" id="fichierImport" accept=".json,application/json" hidden>
+  </form>
+</div>
+
+<script src="web/constantes.js"></script>
+<script src="web/moteur.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const cmd = $("cmd"), statut = $("statut");
+let occupe = false;
+
+const echapper = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+async function afficher(rep, entendu) {
+  let html = `<h1>Le Maître du Jeu</h1>`;
+  if (entendu) html += `<div class="entendu">Vous : « ${echapper(entendu)} »</div>`;
+  if (rep.type === "des") {
+    html += `<div class="des"><div class="titre">🎲 ${echapper(rep.titre)}</div><div class="total">${rep.total}</div><div class="detail">${echapper(rep.detail)}</div></div>`;
+  } else if (rep.type === "erreur") {
+    html += `<p class="seg">⚠️ ${echapper(rep.message)}</p>`;
+  } else {
+    (rep.notifications || []).forEach(n => html += `<div class="notif">${echapper(n)}</div>`);
+    (rep.segments || []).forEach(s => {
+      const nar = s.role === "narrateur";
+      const role = nar ? "" : `<span class="role">${echapper(s.role.replace(/_/g, " "))}</span>`;
+      html += `<p class="seg ${nar ? "narrateur" : ""}">${role}${echapper(s.texte)}</p>`;
+    });
+    if (rep.options?.length) html += `<ul class="options">` + rep.options.map((o, i) => `<li><b>Option ${i + 1}</b> — ${echapper(o.slice(0, 400))}</li>`).join("") + `</ul>`;
+  }
+  $("recit").innerHTML = html; $("recit").scrollTop = 0;
+
+  if (rep.type === "narration") {
+    $("carteVide").hidden = true;
+    Carte.dessiner($("canvas"), rep.nomCarte, rep.positions || []).catch(e => console.warn(e));
+    if (rep.rejouer && Son.derniere) Son.rejouer();
+    else {
+      statut.innerHTML = `<span class="attente">Le MJ prend la parole…</span>`;
+      const mode = await Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx);
+      statut.textContent = mode === "navigateur" ? "Voix ElevenLabs indisponibles : voix de secours" : "";
+    }
+  }
+}
+
+async function envoyer(texte) {
+  texte = texte.trim();
+  if (!texte || occupe) return;
+  Son.contexte(); // débloque le son (il faut une action de l'utilisateur)
+  if (/^(réglages?|reglages?|paramètres)$/i.test(texte)) { cmd.value = ""; ouvrirReglages(); return; }
+  if (!Reglages.complets()) { ouvrirReglages(); return; }
+  occupe = true; cmd.value = "";
+  statut.innerHTML = `<span class="attente">Le MJ réfléchit…</span>`;
+  try {
+    const rep = await traiterCommande(texte);
+    statut.textContent = "";
+    await afficher(rep, texte);
+  } catch (e) {
+    console.error(e);
+    statut.textContent = "";
+    afficher({ type: "erreur", message: `Les brumes obscurcissent ma vision… (${e.message})` }, texte);
+  } finally { occupe = false; cmd.focus(); }
+}
+
+// --- Réglages ---
+function ouvrirReglages() {
+  const r = Reglages.lire();
+  $("cleGemini").value = r.gemini || ""; $("cleEleven").value = r.eleven || ""; $("modele").value = r.modele || MJ.GEMINI_MODEL_DEFAUT;
+  $("reglages").classList.add("ouvert"); $("cleGemini").focus();
+}
+function fermerReglages() { $("reglages").classList.remove("ouvert"); cmd.focus(); }
+$("formReglages").addEventListener("submit", e => {
+  e.preventDefault();
+  Reglages.ecrire({ gemini: $("cleGemini").value.trim(), eleven: $("cleEleven").value.trim(), modele: $("modele").value.trim() || MJ.GEMINI_MODEL_DEFAUT });
+  fermerReglages();
+  statut.textContent = Reglages.complets() ? "Clés enregistrées ✔" : "Il manque une clé";
+});
+$("fermerReglages").addEventListener("click", fermerReglages);
+$("ouvrirReglages").addEventListener("click", ouvrirReglages);
+$("exporter").addEventListener("click", () => Partie.exporter());
+$("importer").addEventListener("click", () => $("fichierImport").click());
+$("fichierImport").addEventListener("change", async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { await Partie.importer(f); statut.textContent = "Partie importée ✔"; fermerReglages(); }
+  catch { statut.textContent = "Fichier de sauvegarde invalide"; }
+});
+$("effacer").addEventListener("click", () => {
+  if (confirm("Effacer la partie en cours sur cet appareil ? (Pense à l'exporter avant.)")) {
+    Partie.effacer(); statut.textContent = "Nouvelle partie vierge"; fermerReglages();
+  }
+});
+
+// --- Barre de commande ---
+$("form").addEventListener("submit", e => { e.preventDefault(); envoyer(cmd.value); });
+$("rejouer").addEventListener("click", () => { Son.contexte(); Son.rejouer(); });
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  const reco = new SR(); reco.lang = "fr-FR"; reco.interimResults = false;
+  $("micro").hidden = false;
+  $("micro").addEventListener("click", () => { statut.textContent = "J'écoute…"; try { reco.start(); } catch {} });
+  reco.onresult = e => envoyer(e.results[0][0].transcript);
+  reco.onerror = () => statut.textContent = "Micro indisponible : utilisez le champ texte";
+  reco.onend = () => { if (statut.textContent === "J'écoute…") statut.textContent = ""; };
+}
+
+// --- Navigation à la croix directionnelle ---
+document.addEventListener("keydown", e => {
+  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+  const zone = $("reglages").classList.contains("ouvert") ? $("reglages") : document.querySelector(".barre");
+  const liste = [...zone.querySelectorAll("input:not([type=file]), button:not([hidden])")];
+  const actif = document.activeElement, i = liste.indexOf(actif);
+  if (actif?.tagName === "INPUT" && actif.value && ["ArrowLeft", "ArrowRight"].includes(e.key)) return; // déplacer le curseur
+  e.preventDefault();
+  if (i < 0) { liste[0]?.focus(); return; }
+  const avance = e.key === "ArrowRight" || e.key === "ArrowDown";
+  liste[Math.max(0, Math.min(liste.length - 1, i + (avance ? 1 : -1)))].focus();
+});
+
+// --- Démarrage ---
+(async () => {
+  await Partie.charger();
+  if (Partie.d.dernier?.type === "narration") {
+    $("carteVide").hidden = true;
+    Carte.dessiner($("canvas"), Partie.d.dernier.nomCarte, Partie.d.dernier.positions || []).catch(() => {});
+  }
+  if (!Reglages.complets()) ouvrirReglages(); else cmd.focus();
+})();
+</script>
+</body>
+</html>
