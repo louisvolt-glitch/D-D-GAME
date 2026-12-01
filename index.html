@@ -48,6 +48,14 @@
   .ligne { display:flex; gap:1vw; flex-wrap:wrap; margin-top:1.4vw; }
   .resultat { font-size:1.25vw; margin-top:1vw; min-height:1.6em; line-height:1.5; }
   .ok { color:#8fd18f; } .ko { color:#ff9b8a; }
+  .champ { display:block; width:100%; text-align:left; margin:.3vw 0 0; font-size:1.4vw; padding:.6vw 1vw;
+    font-family:"Roboto Mono","Droid Sans Mono","DejaVu Sans Mono",Consolas,monospace; font-variant-numeric:slashed-zero; }
+  .champ .vide { color:var(--doux); font-family:Georgia,serif; font-style:italic; }
+  .editeur { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:flex-start; justify-content:center; z-index:20; padding-top:8vh; }
+  .editeur.ouvert { display:flex; }
+  .editeur .boite { width:min(84vw,1500px); }
+  .editeur input { width:100%; font-size:1.7vw; padding:.7vw 1vw;
+    font-family:"Roboto Mono","Droid Sans Mono","DejaVu Sans Mono",Consolas,monospace; font-variant-numeric:slashed-zero; letter-spacing:.03em; }
 </style>
 </head>
 <body>
@@ -82,12 +90,12 @@
     <h1>⚙️ Réglages</h1>
     <p>Les clés restent uniquement sur cet appareil, jamais sur GitHub. Astuce : l'application Google TV du téléphone permet de coller le texte au lieu de le taper.
        Dans les champs ci-dessous, le zéro est barré (<b>0</b>) pour ne pas le confondre avec la lettre O.</p>
-    <label for="cleGemini">Clé Gemini</label>
-    <input id="cleGemini" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <label for="cleEleven">Clé ElevenLabs</label>
-    <input id="cleEleven" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <label for="modele">Modèle Gemini</label>
-    <input id="modele" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <label>Clé Gemini</label>
+    <button type="button" class="champ" id="cleGemini" data-titre="Clé Gemini"></button>
+    <label>Clé ElevenLabs</label>
+    <button type="button" class="champ" id="cleEleven" data-titre="Clé ElevenLabs"></button>
+    <label>Modèle Gemini</label>
+    <button type="button" class="champ" id="modele" data-titre="Modèle Gemini"></button>
     <div class="resultat" id="resultatTest"></div>
     <div class="ligne">
       <button type="button" id="tester">✅ Enregistrer et tester</button>
@@ -100,6 +108,18 @@
     </div>
     <input type="file" id="fichierImport" accept=".json,application/json" hidden>
   </div>
+</div>
+
+<div class="editeur" id="editeur">
+  <form class="boite" id="formEditeur">
+    <h1 id="titreEditeur">Modifier</h1>
+    <p>Tape ou colle la valeur, puis appuie sur la touche Entrée (→) du clavier. Le zéro est barré (0) ; la lettre O ne l'est pas.</p>
+    <input id="valeurEditeur" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="ligne">
+      <button type="submit">✔ Valider</button>
+      <button type="button" id="annulerEditeur">✖ Annuler</button>
+    </div>
+  </form>
 </div>
 
 <script src="web/constantes.js"></script>
@@ -171,41 +191,95 @@ function debutEcoute() { $("parler").classList.add("ecoute"); $("parler").textCo
 function finEcoute() { $("parler").classList.remove("ecoute"); $("parler").textContent = "🎙️ Parler"; if (statut.textContent === "Parlez maintenant") statut.textContent = ""; }
 
 window.resultatVoix = texte => { finEcoute(); envoyer(texte); };
-window.erreurVoix = message => { finEcoute(); statut.textContent = message || ""; $("parler").focus(); };
+window.erreurVoix = message => {
+  finEcoute();
+  // Écoute directe impossible : on passe par la dictée du clavier (micro de la manette)
+  if (/introuvable/i.test(message || "")) { modeDictee(); return; }
+  statut.textContent = message || ""; $("parler").focus();
+};
+
+// Dictée : le clavier de la TV s'ouvre, on maintient le bouton micro de la manette et on parle.
+// La phrase est envoyée automatiquement après une courte pause.
+let minuterieDictee = null, dicteeActive = false;
+function modeDictee() {
+  dicteeActive = true;
+  ouvrirSaisie();
+  $("cmd").placeholder = "Maintiens le bouton 🎙️ de la manette et parle…";
+  statut.textContent = "Dictée : envoi automatique après ta phrase";
+}
+$("cmd").addEventListener("input", () => {
+  if (!dicteeActive) return;
+  clearTimeout(minuterieDictee);
+  if ($("cmd").value.trim()) minuterieDictee = setTimeout(() => envoyer($("cmd").value), 2500);
+});
 
 function ecouter() {
   if (occupe) return;
   Son.contexte();
   if (window.AndroidApp?.ecouter) { debutEcoute(); window.AndroidApp.ecouter(); return; }
+  // Ancienne version de l'appli ou navigateur de la TV : dictée par le clavier (micro de la manette)
+  if (window.AndroidApp || /Android/i.test(navigator.userAgent) || !SR) { modeDictee(); return; }
   if (SR) {
     if (!reco) {
       reco = new SR(); reco.lang = "fr-FR"; reco.interimResults = false; reco.maxAlternatives = 1;
       reco.onresult = e => window.resultatVoix(e.results[0][0].transcript);
       reco.onerror = e => window.erreurVoix(e.error === "no-speech" ? "Je n'ai rien entendu, réessaie."
-        : e.error === "not-allowed" ? "Micro refusé par le navigateur." : `Micro indisponible (${e.error}). Utilise l'application Table D&D.`);
+        : e.error === "not-allowed" || e.error === "service-not-allowed" ? "Le navigateur n'a pas accès au micro de la TV : utilise l'application Table D&D."
+        : `Micro indisponible (${e.error}). Utilise l'application Table D&D.`);
       reco.onend = () => finEcoute();
     }
     debutEcoute();
     try { reco.start(); } catch { finEcoute(); }
     return;
   }
-  statut.textContent = "Reconnaissance vocale indisponible ici : utilise l'application Table D&D, ou ⌨️.";
 }
 window.ecouterVoix = ecouter;
 $("parler").addEventListener("click", ecouter);
 
 // ================= Saisie au clavier (secours) =================
 function ouvrirSaisie() { $("saisie").classList.add("visible"); $("parler").hidden = true; $("cmd").focus(); }
-function fermerSaisie() { $("saisie").classList.remove("visible"); $("parler").hidden = false; $("cmd").value = ""; }
+function fermerSaisie() {
+  $("saisie").classList.remove("visible"); $("parler").hidden = false; $("cmd").value = "";
+  clearTimeout(minuterieDictee); dicteeActive = false; $("cmd").placeholder = "Écrivez votre action…";
+  if (/^Dictée/.test(statut.textContent)) statut.textContent = "";
+}
 $("ecrire").addEventListener("click", ouvrirSaisie);
 $("saisie").addEventListener("submit", e => { e.preventDefault(); envoyer($("cmd").value); });
 $("rejouer").addEventListener("click", () => { Son.contexte(); Son.rejouer(); });
 
 // ================= Réglages =================
 let confirmationEffacer = false;
+const valeursChamps = { cleGemini: "", cleEleven: "", modele: "" };
+function definirChamp(id, valeur) {
+  valeursChamps[id] = valeur || "";
+  $(id).innerHTML = valeur ? echapper(valeur) : `<span class="vide">Appuie sur OK pour entrer la valeur</span>`;
+}
+let champEnEdition = null;
+function ouvrirEditeur(id) {
+  champEnEdition = id;
+  $("titreEditeur").textContent = $(id).dataset.titre;
+  $("valeurEditeur").value = valeursChamps[id];
+  $("editeur").classList.add("ouvert");
+  $("valeurEditeur").focus();
+}
+function fermerEditeur() { $("editeur").classList.remove("ouvert"); if (champEnEdition) $(champEnEdition).focus(); champEnEdition = null; }
+const editeurOuvert = () => $("editeur").classList.contains("ouvert");
+["cleGemini", "cleEleven", "modele"].forEach(id => $(id).addEventListener("click", () => ouvrirEditeur(id)));
+$("formEditeur").addEventListener("submit", e => {
+  e.preventDefault();
+  const id = champEnEdition;
+  definirChamp(id, Reglages.nettoyer($("valeurEditeur").value));
+  fermerEditeur();
+  enregistrerCles();
+  // Après une clé, on passe directement à la suivante
+  const suivant = { cleGemini: "cleEleven", cleEleven: "tester", modele: "tester" }[id];
+  if (suivant) $(suivant).focus();
+});
+$("annulerEditeur").addEventListener("click", fermerEditeur);
+
 function ouvrirReglages(message) {
   const r = Reglages.lire();
-  $("cleGemini").value = r.gemini || ""; $("cleEleven").value = r.eleven || ""; $("modele").value = r.modele || MJ.GEMINI_MODEL_DEFAUT;
+  definirChamp("cleGemini", r.gemini); definirChamp("cleEleven", r.eleven); definirChamp("modele", r.modele || MJ.GEMINI_MODEL_DEFAUT);
   $("resultatTest").innerHTML = message ? `<span class="ko">${echapper(message)}</span>` : "";
   confirmationEffacer = false; $("effacer").textContent = "🗑️ Nouvelle partie vierge";
   $("reglages").classList.add("ouvert");
@@ -215,10 +289,8 @@ function fermerReglages() { $("reglages").classList.remove("ouvert"); $("parler"
 const reglagesOuverts = () => $("reglages").classList.contains("ouvert");
 
 function enregistrerCles() {
-  const r = { gemini: Reglages.nettoyer($("cleGemini").value), eleven: Reglages.nettoyer($("cleEleven").value),
-              modele: Reglages.nettoyer($("modele").value) || MJ.GEMINI_MODEL_DEFAUT };
+  const r = { gemini: valeursChamps.cleGemini, eleven: valeursChamps.cleEleven, modele: valeursChamps.modele || MJ.GEMINI_MODEL_DEFAUT };
   Reglages.ecrire(r);
-  $("cleGemini").value = r.gemini; $("cleEleven").value = r.eleven; $("modele").value = r.modele;
   return r;
 }
 
@@ -235,10 +307,6 @@ $("tester").addEventListener("click", async () => {
 });
 $("fermerReglages").addEventListener("click", () => { enregistrerCles(); fermerReglages(); });
 
-// Entrée dans un champ = champ suivant (ne ferme jamais les Réglages)
-["cleGemini", "cleEleven", "modele"].forEach((id, i, ids) => $(id).addEventListener("keydown", e => {
-  if (e.key === "Enter") { e.preventDefault(); (ids[i + 1] ? $(ids[i + 1]) : $("tester")).focus(); }
-}));
 
 $("exporter").addEventListener("click", () => { Partie.exporter(); $("resultatTest").innerHTML = `<span class="ok">Sauvegarde exportée.</span>`; });
 $("importer").addEventListener("click", () => $("fichierImport").click());
@@ -267,7 +335,7 @@ $("ouvrirReglages").addEventListener("click", () => ouvrirReglages());
 // ================= Navigation à la manette =================
 // Les flèches vont vers l'élément le plus proche dans leur direction.
 function elementsNavigables() {
-  const zone = reglagesOuverts() ? $("reglages") : document.querySelector(".barre");
+  const zone = editeurOuvert() ? $("editeur") : reglagesOuverts() ? $("reglages") : document.querySelector(".barre");
   return [...zone.querySelectorAll("input:not([type=file]), button")].filter(el => el.offsetParent !== null && !el.disabled);
 }
 function deplacer(direction) {
@@ -290,19 +358,22 @@ function deplacer(direction) {
   }
   meilleur?.focus();
 }
+const FLECHES = { 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown", 19: "ArrowUp", 20: "ArrowDown", 21: "ArrowLeft", 22: "ArrowRight" };
 document.addEventListener("keydown", e => {
-  if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+  const touche = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ? e.key : FLECHES[e.keyCode];
+  if (!touche) return;
   const actif = document.activeElement;
   // Dans un champ texte, gauche/droite déplacent le curseur, sauf au bord du texte
   if (actif?.tagName === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
     const debut = actif.selectionStart ?? 0, fin = actif.selectionEnd ?? 0, n = actif.value.length;
-    if ((e.key === "ArrowLeft" && debut > 0) || (e.key === "ArrowRight" && fin < n)) return;
+    if ((touche === "ArrowLeft" && debut > 0) || (touche === "ArrowRight" && fin < n)) return;
   }
-  e.preventDefault();
-  deplacer(e.key);
-});
+  e.preventDefault(); e.stopPropagation();
+  deplacer(touche);
+}, true);
 // Bouton Retour (appelé aussi par l'application Android) : renvoie true si la page l'a géré
 window.toucheRetour = () => {
+  if (editeurOuvert()) { fermerEditeur(); return true; }
   if (reglagesOuverts()) { fermerReglages(); return true; }
   if ($("saisie").classList.contains("visible")) { fermerSaisie(); $("parler").focus(); return true; }
   return false;
