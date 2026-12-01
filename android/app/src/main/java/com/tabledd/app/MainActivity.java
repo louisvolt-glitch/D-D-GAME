@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.MediaStore;
+import android.speech.RecognizerIntent;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
@@ -27,6 +28,9 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+
+import org.json.JSONObject;
 
 /**
  * Ouvre la table de jeu (GitHub Pages) en plein écran, pilotable à la manette.
@@ -34,6 +38,7 @@ import java.nio.charset.StandardCharsets;
 public class MainActivity extends Activity {
 
     private static final int CHOIX_FICHIER = 42;
+    private static final int RECONNAISSANCE_VOCALE = 43;
 
     private WebView webView;
     private ValueCallback<Uri[]> rappelFichier;
@@ -114,16 +119,56 @@ public class MainActivity extends Activity {
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
-        if (keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
-            webView.goBack();
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            // La page ferme d'abord les Réglages / la saisie ; sinon on quitte l'application
+            webView.evaluateJavascript("(window.toucheRetour && window.toucheRetour()) ? 'oui' : 'non'", resultat -> {
+                if (resultat == null || !resultat.contains("oui")) {
+                    if (webView.canGoBack()) webView.goBack(); else finish();
+                }
+            });
+            return true;
+        }
+        // Touches micro / recherche de la manette (si la TV les transmet à l'application)
+        if (keyCode == KeyEvent.KEYCODE_SEARCH || keyCode == KeyEvent.KEYCODE_VOICE_ASSIST) {
+            lancerReconnaissance();
             return true;
         }
         return super.onKeyDown(keyCode, event);
     }
 
+    /** Ouvre la reconnaissance vocale de la TV, puis envoie le texte à la page. */
+    private void lancerReconnaissance() {
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "fr-FR");
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Que faites-vous, aventuriers ?");
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        try {
+            startActivityForResult(intent, RECONNAISSANCE_VOCALE);
+        } catch (ActivityNotFoundException e) {
+            appelerPage("erreurVoix", "Reconnaissance vocale introuvable sur cette TV.");
+        }
+    }
+
+    private void appelerPage(String fonction, String texte) {
+        String js = "window." + fonction + " && window." + fonction + "(" + JSONObject.quote(texte) + ")";
+        webView.post(() -> webView.evaluateJavascript(js, null));
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == RECONNAISSANCE_VOCALE) {
+            ArrayList<String> textes = (resultCode == RESULT_OK && data != null)
+                    ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+            if (textes != null && !textes.isEmpty() && !textes.get(0).trim().isEmpty()) {
+                appelerPage("resultatVoix", textes.get(0));
+            } else {
+                appelerPage("erreurVoix", "Je n'ai rien entendu, réessaie.");
+            }
+            return;
+        }
         if (requestCode == CHOIX_FICHIER && rappelFichier != null) {
             Uri[] resultat = (resultCode == RESULT_OK && data != null && data.getData() != null)
                     ? new Uri[]{data.getData()} : null;
@@ -156,8 +201,13 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** Fonctions appelables depuis la page : window.AndroidApp.exporter(texte, nom) */
+    /** Fonctions appelables depuis la page : window.AndroidApp.ecouter(), window.AndroidApp.exporter(texte, nom) */
     private class PontAndroid {
+        @JavascriptInterface
+        public void ecouter() {
+            runOnUiThread(MainActivity.this::lancerReconnaissance);
+        }
+
         @JavascriptInterface
         public void exporter(String texte, String nomFichier) {
             String message;
