@@ -7,6 +7,8 @@ const Reglages = {
     try { return JSON.parse(localStorage.getItem("dnd_cles") || "{}"); } catch { return {}; }
   },
   ecrire(r) { try { localStorage.setItem("dnd_cles", JSON.stringify(r)); } catch {} },
+  // Enlève espaces, guillemets et « CLE = » collés par erreur (ex. ligne copiée depuis .env)
+  nettoyer(v) { return (v || "").replace(/^[\s\S]*?=\s*/, m => /^[A-Z_ ]+=\s*$/.test(m) ? "" : m).replace(/["'\s]/g, ""); },
   complets() { const r = this.lire(); return !!(r.gemini && r.eleven); },
 };
 
@@ -39,10 +41,14 @@ const Partie = {
   ajouterHistorique(ligne) { this.d.historique += (this.d.historique && !this.d.historique.endsWith("\n") ? "\n" : "") + ligne + "\n"; },
   historiqueRecent(n = 20) { return this.d.historique.split("\n").filter(Boolean).slice(-n).join("\n"); },
   exporter() {
-    const blob = new Blob([JSON.stringify(this.d, null, 2)], { type: "application/json" });
+    const json = JSON.stringify(this.d, null, 2);
+    const nom = `sauvegarde_dnd_${new Date().toISOString().slice(0, 10)}.json`;
+    // Dans l'application Google TV, c'est l'appli qui enregistre le fichier (dossier Téléchargements)
+    if (window.AndroidApp?.exporter) { window.AndroidApp.exporter(json, nom); return; }
+    const blob = new Blob([json], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = `sauvegarde_dnd_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = nom;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   },
@@ -67,7 +73,14 @@ async function demanderIA(prompt) {
     headers: { "Content-Type": "application/json", "x-goog-api-key": r.gemini },
     body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }] }),
   });
-  if (!rep.ok) throw new Error(`Gemini ${rep.status} : ${(await rep.text()).slice(0, 200)}`);
+  if (!rep.ok) {
+    const detail = (await rep.text()).slice(0, 300);
+    if ([400, 401, 403].includes(rep.status) && /key|auth|credential/i.test(detail))
+      throw new Error("Clé Gemini refusée. Ouvre les Réglages et vérifie-la (attention aux 0 et aux O).");
+    if (rep.status === 404) throw new Error(`Modèle Gemini « ${modele} » introuvable. Vérifie son nom dans les Réglages.`);
+    if (rep.status === 429) throw new Error("Quota Gemini dépassé pour le moment. Réessaie dans une minute.");
+    throw new Error(`Gemini ${rep.status} : ${detail.slice(0, 150)}`);
+  }
   const json = await rep.json();
   const parts = json?.candidates?.[0]?.content?.parts || [];
   const texte = parts.map(p => p.text || "").join("");
@@ -98,7 +111,7 @@ async function syntheseVocale(texte, voiceId) {
     headers: { "Content-Type": "application/json", "xi-api-key": Reglages.lire().eleven, "Accept": "audio/mpeg" },
     body: JSON.stringify({ text: texte, model_id: "eleven_multilingual_v2" }),
   });
-  if (!rep.ok) throw new Error(`ElevenLabs ${rep.status}`);
+  if (!rep.ok) throw new Error(rep.status === 401 ? "Clé ElevenLabs refusée" : `ElevenLabs ${rep.status}`);
   const audio = await rep.arrayBuffer();
   if (cache) { try { await cache.put(`https://voix.local/${cle}.mp3`, new Response(audio.slice(0), { headers: { "Content-Type": "audio/mpeg" } })); } catch {} }
   return audio;
@@ -374,4 +387,17 @@ async function traiterCommande(commande) {
   }
 
   return jouerTour(`${contexteJeu()}\n\nAction joueur: ${commande}`, commande);
+}
+
+// ---------- Test des clés (bouton des Réglages) ----------
+async function testerCles() {
+  const res = { gemini: null, eleven: null };
+  try { await demanderIA("Réponds seulement : OK"); res.gemini = "ok"; }
+  catch (e) { res.gemini = e.message; }
+  try {
+    const audio = await syntheseVocale("Les clés fonctionnent. Que l'aventure commence.", MJ.VOIX_DEFAUT);
+    res.eleven = "ok";
+    try { const ctx = Son.contexte(); const b = await ctx.decodeAudioData(audio); Son.lireBuffers([b]); } catch {}
+  } catch (e) { res.eleven = /Failed to fetch|NetworkError|Load failed/i.test(e.message) ? "Service ElevenLabs injoignable depuis cet appareil" : e.message; }
+  return res;
 }
