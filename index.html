@@ -27,28 +27,35 @@
   .des .titre { font-size:2vw; } .des .detail { font-size:1.3vw; color:var(--doux); }
   .barre { grid-column:1 / span 2; display:flex; gap:1vw; padding:1vw 1.4vw; background:#0b0907; border-top:3px solid #3a2f22; align-items:center; }
   input, button { font-family:inherit; color:var(--texte); border:3px solid var(--bord); border-radius:.8vw; background:#1a1510; }
-  .barre input { flex:1; font-size:1.8vw; padding:.8vw 1.2vw; }
-  button { font-size:1.5vw; padding:.8vw 1.4vw; background:#2a221a; cursor:pointer; }
-  input:focus, button:focus { outline:none; border-color:var(--or); box-shadow:0 0 0 .3vw rgba(216,178,90,.35); }
-  .statut { font-size:1.1vw; color:var(--doux); min-width:13vw; text-align:right; }
+  button { font-size:1.5vw; padding:.8vw 1.4vw; background:#2a221a; cursor:pointer; white-space:nowrap; }
+  button.principal { font-size:2vw; padding:.8vw 3vw; background:#3a2c18; border-color:var(--or); }
+  button.principal.ecoute { background:#7a2a1a; animation:pulse 1.2s infinite; }
+  input:focus, button:focus { outline:none; border-color:#fff3c4; box-shadow:0 0 0 .35vw rgba(216,178,90,.6); background:#4a3a20; }
+  .statut { flex:1; font-size:1.2vw; color:var(--doux); text-align:right; }
   .attente { animation:pulse 1.4s infinite; color:var(--or); }
-  @keyframes pulse { 50% { opacity:.4; } }
+  @keyframes pulse { 50% { opacity:.55; } }
+  .saisie { display:none; flex:1; gap:1vw; }
+  .saisie.visible { display:flex; }
+  .saisie input { flex:1; font-size:1.8vw; padding:.8vw 1.2vw; }
   /* Réglages */
-  .reglages { position:fixed; inset:0; background:rgba(8,6,4,.96); display:none; align-items:center; justify-content:center; z-index:10; }
+  .reglages { position:fixed; inset:0; background:rgba(8,6,4,.97); display:none; align-items:center; justify-content:center; z-index:10; }
   .reglages.ouvert { display:flex; }
-  .boite { width:min(70vw,1100px); background:var(--panneau); border:3px solid var(--bord); border-radius:1vw; padding:2.4vw; }
-  .boite label { display:block; font-size:1.3vw; margin:1vw 0 .4vw; color:var(--or); }
-  .boite input { width:100%; font-size:1.4vw; padding:.7vw 1vw; }
-  .boite p { font-size:1.1vw; color:var(--doux); line-height:1.5; }
-  .ligne { display:flex; gap:1vw; flex-wrap:wrap; margin-top:1.6vw; }
+  .boite { width:min(76vw,1300px); background:var(--panneau); border:3px solid var(--bord); border-radius:1vw; padding:2vw 2.4vw; }
+  .boite label { display:block; font-size:1.3vw; margin:.9vw 0 .3vw; color:var(--or); }
+  .boite input { width:100%; font-size:1.5vw; padding:.6vw 1vw;
+    font-family:"Roboto Mono","Droid Sans Mono","DejaVu Sans Mono",Consolas,monospace; font-variant-numeric:slashed-zero; letter-spacing:.03em; }
+  .boite p { font-size:1.1vw; color:var(--doux); line-height:1.5; margin:.4vw 0; }
+  .ligne { display:flex; gap:1vw; flex-wrap:wrap; margin-top:1.4vw; }
+  .resultat { font-size:1.25vw; margin-top:1vw; min-height:1.6em; line-height:1.5; }
+  .ok { color:#8fd18f; } .ko { color:#ff9b8a; }
 </style>
 </head>
 <body>
 <div class="grille">
-  <div class="carte"><canvas id="canvas"></canvas><div class="vide" id="carteVide">🗺️<br>Dites « nouvelle campagne » pour commencer,<br>ou décrivez votre action.</div></div>
+  <div class="carte"><canvas id="canvas"></canvas><div class="vide" id="carteVide">🗺️<br>Appuyez sur « Parler » et dites<br>« nouvelle campagne » pour commencer.</div></div>
   <div class="recit" id="recit">
     <h1>Le Maître du Jeu</h1>
-    <p class="seg narrateur">Sélectionnez le champ en bas, appuyez sur le bouton micro de la manette et parlez.</p>
+    <p class="seg narrateur">Appuyez sur le bouton OK de la manette pour parler.</p>
     <ul class="options">
       <li><b>« Nouvelle campagne »</b> — trois chapitres au choix</li>
       <li><b>« Option deux »</b> — choisir une proposition</li>
@@ -57,47 +64,54 @@
       <li><b>« Réglages »</b> — clés et sauvegarde</li>
     </ul>
   </div>
-  <form class="barre" id="form">
-    <input id="cmd" autocomplete="off" placeholder="🎙️ Parlez ou tapez votre action…">
-    <button type="button" id="micro" hidden>🎙️ Parler</button>
-    <button type="submit">Envoyer</button>
-    <button type="button" id="rejouer" title="Réécouter">🔊</button>
+  <div class="barre">
+    <button type="button" id="parler" class="principal">🎙️ Parler</button>
+    <form class="saisie" id="saisie">
+      <input id="cmd" autocomplete="off" placeholder="Écrivez votre action…">
+      <button type="submit">Envoyer</button>
+    </form>
+    <button type="button" id="rejouer" title="Réécouter">🔊 Répéter</button>
+    <button type="button" id="ecrire" title="Écrire au clavier">⌨️</button>
     <button type="button" id="ouvrirReglages" title="Réglages">⚙️</button>
     <span class="statut" id="statut"></span>
-  </form>
+  </div>
 </div>
 
 <div class="reglages" id="reglages">
-  <form class="boite" id="formReglages">
+  <div class="boite">
     <h1>⚙️ Réglages</h1>
-    <p>Les clés restent uniquement dans le navigateur de cet appareil : elles ne sont jamais envoyées sur GitHub.
-       Astuce : avec l'application Google TV de ton téléphone, tu peux coller du texte dans la TV au lieu de le taper.</p>
+    <p>Les clés restent uniquement sur cet appareil, jamais sur GitHub. Astuce : l'application Google TV du téléphone permet de coller le texte au lieu de le taper.
+       Dans les champs ci-dessous, le zéro est barré (<b>0</b>) pour ne pas le confondre avec la lettre O.</p>
     <label for="cleGemini">Clé Gemini</label>
-    <input id="cleGemini" autocomplete="off" spellcheck="false">
+    <input id="cleGemini" autocomplete="off" autocapitalize="off" spellcheck="false">
     <label for="cleEleven">Clé ElevenLabs</label>
-    <input id="cleEleven" autocomplete="off" spellcheck="false">
+    <input id="cleEleven" autocomplete="off" autocapitalize="off" spellcheck="false">
     <label for="modele">Modèle Gemini</label>
-    <input id="modele" autocomplete="off" spellcheck="false">
+    <input id="modele" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <div class="resultat" id="resultatTest"></div>
     <div class="ligne">
-      <button type="submit">💾 Enregistrer</button>
+      <button type="button" id="tester">✅ Enregistrer et tester</button>
+      <button type="button" id="fermerReglages">↩️ Retour au jeu</button>
+    </div>
+    <div class="ligne">
       <button type="button" id="exporter">📤 Exporter la partie</button>
       <button type="button" id="importer">📥 Importer une partie</button>
       <button type="button" id="effacer">🗑️ Nouvelle partie vierge</button>
-      <button type="button" id="fermerReglages">✖ Fermer</button>
     </div>
     <input type="file" id="fichierImport" accept=".json,application/json" hidden>
-  </form>
+  </div>
 </div>
 
 <script src="web/constantes.js"></script>
 <script src="web/moteur.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const cmd = $("cmd"), statut = $("statut");
+const statut = $("statut");
 let occupe = false;
 
 const echapper = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
+// ================= Affichage =================
 async function afficher(rep, entendu) {
   let html = `<h1>Le Maître du Jeu</h1>`;
   if (entendu) html += `<div class="entendu">Vous : « ${echapper(entendu)} »</div>`;
@@ -129,12 +143,12 @@ async function afficher(rep, entendu) {
 }
 
 async function envoyer(texte) {
-  texte = texte.trim();
+  texte = (texte || "").trim();
   if (!texte || occupe) return;
-  Son.contexte(); // débloque le son (il faut une action de l'utilisateur)
-  if (/^(réglages?|reglages?|paramètres)$/i.test(texte)) { cmd.value = ""; ouvrirReglages(); return; }
-  if (!Reglages.complets()) { ouvrirReglages(); return; }
-  occupe = true; cmd.value = "";
+  Son.contexte(); // débloque le son
+  if (/^(réglages?|reglages?|paramètres?)\.?$/i.test(texte)) { ouvrirReglages(); return; }
+  if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
+  occupe = true;
   statut.innerHTML = `<span class="attente">Le MJ réfléchit…</span>`;
   try {
     const rep = await traiterCommande(texte);
@@ -143,73 +157,171 @@ async function envoyer(texte) {
   } catch (e) {
     console.error(e);
     statut.textContent = "";
-    afficher({ type: "erreur", message: `Les brumes obscurcissent ma vision… (${e.message})` }, texte);
-  } finally { occupe = false; cmd.focus(); }
+    afficher({ type: "erreur", message: e.message }, texte);
+  } finally { occupe = false; fermerSaisie(); $("parler").focus(); }
 }
 
-// --- Réglages ---
-function ouvrirReglages() {
+// ================= Voix =================
+// 1) Application Google TV : reconnaissance vocale de la TV (window.AndroidApp.ecouter)
+// 2) Navigateur compatible : Web Speech API
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let reco = null;
+
+function debutEcoute() { $("parler").classList.add("ecoute"); $("parler").textContent = "🎙️ J'écoute…"; statut.textContent = "Parlez maintenant"; }
+function finEcoute() { $("parler").classList.remove("ecoute"); $("parler").textContent = "🎙️ Parler"; if (statut.textContent === "Parlez maintenant") statut.textContent = ""; }
+
+window.resultatVoix = texte => { finEcoute(); envoyer(texte); };
+window.erreurVoix = message => { finEcoute(); statut.textContent = message || ""; $("parler").focus(); };
+
+function ecouter() {
+  if (occupe) return;
+  Son.contexte();
+  if (window.AndroidApp?.ecouter) { debutEcoute(); window.AndroidApp.ecouter(); return; }
+  if (SR) {
+    if (!reco) {
+      reco = new SR(); reco.lang = "fr-FR"; reco.interimResults = false; reco.maxAlternatives = 1;
+      reco.onresult = e => window.resultatVoix(e.results[0][0].transcript);
+      reco.onerror = e => window.erreurVoix(e.error === "no-speech" ? "Je n'ai rien entendu, réessaie."
+        : e.error === "not-allowed" ? "Micro refusé par le navigateur." : `Micro indisponible (${e.error}). Utilise l'application Table D&D.`);
+      reco.onend = () => finEcoute();
+    }
+    debutEcoute();
+    try { reco.start(); } catch { finEcoute(); }
+    return;
+  }
+  statut.textContent = "Reconnaissance vocale indisponible ici : utilise l'application Table D&D, ou ⌨️.";
+}
+window.ecouterVoix = ecouter;
+$("parler").addEventListener("click", ecouter);
+
+// ================= Saisie au clavier (secours) =================
+function ouvrirSaisie() { $("saisie").classList.add("visible"); $("parler").hidden = true; $("cmd").focus(); }
+function fermerSaisie() { $("saisie").classList.remove("visible"); $("parler").hidden = false; $("cmd").value = ""; }
+$("ecrire").addEventListener("click", ouvrirSaisie);
+$("saisie").addEventListener("submit", e => { e.preventDefault(); envoyer($("cmd").value); });
+$("rejouer").addEventListener("click", () => { Son.contexte(); Son.rejouer(); });
+
+// ================= Réglages =================
+let confirmationEffacer = false;
+function ouvrirReglages(message) {
   const r = Reglages.lire();
   $("cleGemini").value = r.gemini || ""; $("cleEleven").value = r.eleven || ""; $("modele").value = r.modele || MJ.GEMINI_MODEL_DEFAUT;
-  $("reglages").classList.add("ouvert"); $("cleGemini").focus();
+  $("resultatTest").innerHTML = message ? `<span class="ko">${echapper(message)}</span>` : "";
+  confirmationEffacer = false; $("effacer").textContent = "🗑️ Nouvelle partie vierge";
+  $("reglages").classList.add("ouvert");
+  (r.gemini ? $("tester") : $("cleGemini")).focus();
 }
-function fermerReglages() { $("reglages").classList.remove("ouvert"); cmd.focus(); }
-$("formReglages").addEventListener("submit", e => {
-  e.preventDefault();
-  Reglages.ecrire({ gemini: $("cleGemini").value.trim(), eleven: $("cleEleven").value.trim(), modele: $("modele").value.trim() || MJ.GEMINI_MODEL_DEFAUT });
-  fermerReglages();
-  statut.textContent = Reglages.complets() ? "Clés enregistrées ✔" : "Il manque une clé";
+function fermerReglages() { $("reglages").classList.remove("ouvert"); $("parler").focus(); }
+const reglagesOuverts = () => $("reglages").classList.contains("ouvert");
+
+function enregistrerCles() {
+  const r = { gemini: Reglages.nettoyer($("cleGemini").value), eleven: Reglages.nettoyer($("cleEleven").value),
+              modele: Reglages.nettoyer($("modele").value) || MJ.GEMINI_MODEL_DEFAUT };
+  Reglages.ecrire(r);
+  $("cleGemini").value = r.gemini; $("cleEleven").value = r.eleven; $("modele").value = r.modele;
+  return r;
+}
+
+$("tester").addEventListener("click", async () => {
+  const r = enregistrerCles();
+  if (!r.gemini || !r.eleven) { $("resultatTest").innerHTML = `<span class="ko">Il manque une clé.</span>`; return; }
+  Son.contexte();
+  $("resultatTest").innerHTML = `<span class="attente">Test des clés en cours…</span>`;
+  const res = await testerCles();
+  const ligne = (nom, v) => v === "ok" ? `<span class="ok">✔ ${nom} fonctionne</span>` : `<span class="ko">✘ ${nom} : ${echapper(v)}</span>`;
+  $("resultatTest").innerHTML = ligne("Gemini", res.gemini) + "<br>" + ligne("ElevenLabs", res.eleven) +
+    (res.gemini === "ok" ? `<br><span class="ok">Tout est prêt : choisis « Retour au jeu ».</span>` : "");
+  (res.gemini === "ok" ? $("fermerReglages") : $("cleGemini")).focus();
 });
-$("fermerReglages").addEventListener("click", fermerReglages);
-$("ouvrirReglages").addEventListener("click", ouvrirReglages);
-$("exporter").addEventListener("click", () => Partie.exporter());
+$("fermerReglages").addEventListener("click", () => { enregistrerCles(); fermerReglages(); });
+
+// Entrée dans un champ = champ suivant (ne ferme jamais les Réglages)
+["cleGemini", "cleEleven", "modele"].forEach((id, i, ids) => $(id).addEventListener("keydown", e => {
+  if (e.key === "Enter") { e.preventDefault(); (ids[i + 1] ? $(ids[i + 1]) : $("tester")).focus(); }
+}));
+
+$("exporter").addEventListener("click", () => { Partie.exporter(); $("resultatTest").innerHTML = `<span class="ok">Sauvegarde exportée.</span>`; });
 $("importer").addEventListener("click", () => $("fichierImport").click());
 $("fichierImport").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { await Partie.importer(f); statut.textContent = "Partie importée ✔"; fermerReglages(); }
-  catch { statut.textContent = "Fichier de sauvegarde invalide"; }
+  try { await Partie.importer(f); $("resultatTest").innerHTML = `<span class="ok">Partie importée ✔</span>`; }
+  catch { $("resultatTest").innerHTML = `<span class="ko">Fichier de sauvegarde invalide.</span>`; }
+  e.target.value = "";
 });
 $("effacer").addEventListener("click", () => {
-  if (confirm("Effacer la partie en cours sur cet appareil ? (Pense à l'exporter avant.)")) {
-    Partie.effacer(); statut.textContent = "Nouvelle partie vierge"; fermerReglages();
+  if (!confirmationEffacer) {
+    confirmationEffacer = true;
+    $("effacer").textContent = "⚠️ Appuie encore pour tout effacer";
+    $("resultatTest").innerHTML = `<span class="ko">La partie en cours sera effacée de cet appareil. Pense à l'exporter avant.</span>`;
+    return;
   }
+  confirmationEffacer = false;
+  Partie.effacer(); Son.derniere = null;
+  $("effacer").textContent = "🗑️ Nouvelle partie vierge";
+  $("resultatTest").innerHTML = `<span class="ok">Nouvelle partie vierge prête.</span>`;
+  $("recit").innerHTML = `<h1>Le Maître du Jeu</h1><p class="seg narrateur">Nouvelle partie. Dites « nouvelle campagne ».</p>`;
+  $("carteVide").hidden = false; const c = $("canvas"); c.width = c.height = 0;
 });
+$("ouvrirReglages").addEventListener("click", () => ouvrirReglages());
 
-// --- Barre de commande ---
-$("form").addEventListener("submit", e => { e.preventDefault(); envoyer(cmd.value); });
-$("rejouer").addEventListener("click", () => { Son.contexte(); Son.rejouer(); });
-
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-if (SR) {
-  const reco = new SR(); reco.lang = "fr-FR"; reco.interimResults = false;
-  $("micro").hidden = false;
-  $("micro").addEventListener("click", () => { statut.textContent = "J'écoute…"; try { reco.start(); } catch {} });
-  reco.onresult = e => envoyer(e.results[0][0].transcript);
-  reco.onerror = () => statut.textContent = "Micro indisponible : utilisez le champ texte";
-  reco.onend = () => { if (statut.textContent === "J'écoute…") statut.textContent = ""; };
+// ================= Navigation à la manette =================
+// Les flèches vont vers l'élément le plus proche dans leur direction.
+function elementsNavigables() {
+  const zone = reglagesOuverts() ? $("reglages") : document.querySelector(".barre");
+  return [...zone.querySelectorAll("input:not([type=file]), button")].filter(el => el.offsetParent !== null && !el.disabled);
 }
-
-// --- Navigation à la croix directionnelle ---
+function deplacer(direction) {
+  const liste = elementsNavigables();
+  const actif = document.activeElement;
+  if (!liste.includes(actif)) { liste[0]?.focus(); return; }
+  const horizontal = direction === "ArrowLeft" || direction === "ArrowRight";
+  const a = actif.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  let meilleur = null, score = Infinity;
+  for (const el of liste) {
+    if (el === actif) continue;
+    const b = el.getBoundingClientRect(), bx = b.left + b.width / 2, by = b.top + b.height / 2;
+    const dx = bx - ax, dy = by - ay;
+    const ok = direction === "ArrowRight" ? dx > 5 : direction === "ArrowLeft" ? dx < -5 : direction === "ArrowDown" ? dy > 5 : dy < -5;
+    if (!ok) continue;
+    // Même rangée (pour gauche/droite) ou même colonne (pour haut/bas) : fortement prioritaire
+    const aligne = horizontal ? (b.top < a.bottom && b.bottom > a.top) : (b.left < a.right && b.right > a.left);
+    const s = (aligne ? 0 : 100000) + (horizontal ? Math.abs(dx) + Math.abs(dy) * 2.5 : Math.abs(dy) + Math.abs(dx) * 0.5);
+    if (s < score) { score = s; meilleur = el; }
+  }
+  meilleur?.focus();
+}
 document.addEventListener("keydown", e => {
   if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-  const zone = $("reglages").classList.contains("ouvert") ? $("reglages") : document.querySelector(".barre");
-  const liste = [...zone.querySelectorAll("input:not([type=file]), button:not([hidden])")];
-  const actif = document.activeElement, i = liste.indexOf(actif);
-  if (actif?.tagName === "INPUT" && actif.value && ["ArrowLeft", "ArrowRight"].includes(e.key)) return; // déplacer le curseur
+  const actif = document.activeElement;
+  // Dans un champ texte, gauche/droite déplacent le curseur, sauf au bord du texte
+  if (actif?.tagName === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+    const debut = actif.selectionStart ?? 0, fin = actif.selectionEnd ?? 0, n = actif.value.length;
+    if ((e.key === "ArrowLeft" && debut > 0) || (e.key === "ArrowRight" && fin < n)) return;
+  }
   e.preventDefault();
-  if (i < 0) { liste[0]?.focus(); return; }
-  const avance = e.key === "ArrowRight" || e.key === "ArrowDown";
-  liste[Math.max(0, Math.min(liste.length - 1, i + (avance ? 1 : -1)))].focus();
+  deplacer(e.key);
+});
+// Bouton Retour (appelé aussi par l'application Android) : renvoie true si la page l'a géré
+window.toucheRetour = () => {
+  if (reglagesOuverts()) { fermerReglages(); return true; }
+  if ($("saisie").classList.contains("visible")) { fermerSaisie(); $("parler").focus(); return true; }
+  return false;
+};
+document.addEventListener("keydown", e => {
+  if (["Escape", "GoBack", "BrowserBack"].includes(e.key) && window.toucheRetour()) e.preventDefault();
+  // Si rien n'est sélectionné, OK donne la main au bouton Parler
+  if (e.key === "Enter" && (!document.activeElement || document.activeElement === document.body)) { e.preventDefault(); $("parler").focus(); }
 });
 
-// --- Démarrage ---
+// ================= Démarrage =================
 (async () => {
   await Partie.charger();
   if (Partie.d.dernier?.type === "narration") {
     $("carteVide").hidden = true;
     Carte.dessiner($("canvas"), Partie.d.dernier.nomCarte, Partie.d.dernier.positions || []).catch(() => {});
   }
-  if (!Reglages.complets()) ouvrirReglages(); else cmd.focus();
+  if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");
+  else $("parler").focus();
 })();
 </script>
 </body>
