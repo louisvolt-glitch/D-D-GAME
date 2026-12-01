@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Table D&amp;D</title>
+<style>
+  :root { --or:#d8b25a; --fond:#120f0c; --panneau:#1e1914; --texte:#efe6d6; --doux:#a89a85; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--fond); color:var(--texte);
+    font-family: Georgia, "Times New Roman", serif; overflow:hidden; }
+  .grille { display:grid; grid-template-columns: 58% 42%; grid-template-rows: 1fr auto; height:100vh; }
+  .carte { grid-row:1; display:flex; align-items:center; justify-content:center; background:#000; overflow:hidden; }
+  .carte img { max-width:100%; max-height:100%; object-fit:contain; }
+  .carte .vide { color:var(--doux); font-size:2.2vw; text-align:center; padding:2em; }
+  .recit { grid-row:1; padding:2.2vw 2.4vw; overflow-y:auto; background:var(--panneau); border-left:3px solid #3a2f22; }
+  .recit h1 { margin:0 0 .6em; font-size:1.6vw; color:var(--or); letter-spacing:.08em; text-transform:uppercase; }
+  .seg { font-size:1.55vw; line-height:1.5; margin:0 0 .9em; }
+  .seg .role { display:block; font-size:1vw; color:var(--or); text-transform:uppercase; letter-spacing:.1em; }
+  .seg.narrateur { font-style:italic; }
+  .entendu { color:var(--doux); font-size:1.1vw; margin-bottom:1em; }
+  .notif { color:#8fd18f; font-size:1.1vw; }
+  .options { list-style:none; padding:0; margin:1em 0 0; }
+  .options li { background:#2a221a; border:2px solid #4a3c2b; border-radius:.6vw; padding:.8vw 1vw; margin:.6vw 0; font-size:1.25vw; }
+  .options li b { color:var(--or); }
+  .des { text-align:center; margin-top:3vw; }
+  .des .total { font-size:9vw; color:var(--or); line-height:1; }
+  .des .titre { font-size:2vw; } .des .detail { font-size:1.3vw; color:var(--doux); }
+  .barre { grid-column:1 / span 2; display:flex; gap:1vw; padding:1vw 1.4vw; background:#0b0907; border-top:3px solid #3a2f22; align-items:center; }
+  .barre input { flex:1; font-size:1.8vw; padding:.8vw 1.2vw; border-radius:.8vw; border:3px solid #4a3c2b;
+    background:#1a1510; color:var(--texte); font-family:inherit; }
+  button { font-size:1.5vw; padding:.8vw 1.4vw; border-radius:.8vw; border:3px solid #4a3c2b; background:#2a221a; color:var(--texte); font-family:inherit; cursor:pointer; }
+  input:focus, button:focus { outline:none; border-color:var(--or); box-shadow:0 0 0 .3vw rgba(216,178,90,.35); }
+  .statut { font-size:1.1vw; color:var(--doux); min-width:14vw; text-align:right; }
+  .attente { animation: pulse 1.4s infinite; color:var(--or); }
+  @keyframes pulse { 50% { opacity:.4; } }
+</style>
+</head>
+<body>
+<div class="grille">
+  <div class="carte" id="carte"><div class="vide">🗺️<br>Dites « nouvelle campagne » pour commencer,<br>ou décrivez votre action.</div></div>
+  <div class="recit" id="recit">
+    <h1>Le Maître du Jeu</h1>
+    <div class="seg narrateur">Sélectionnez le champ en bas, appuyez sur le bouton micro de la manette et parlez.</div>
+    <ul class="options">
+      <li><b>« Nouvelle campagne »</b> — trois chapitres au choix</li>
+      <li><b>« Option deux »</b> — choisir une proposition</li>
+      <li><b>« Lance un d20 plus 5 »</b> — jet de dés</li>
+      <li><b>« Répète »</b> — réécouter la dernière narration</li>
+    </ul>
+  </div>
+  <form class="barre" id="form">
+    <input id="cmd" autocomplete="off" placeholder="🎙️ Parlez ou tapez votre action…" autofocus>
+    <button type="button" id="micro" hidden>🎙️ Parler</button>
+    <button type="submit">Envoyer</button>
+    <button type="button" id="rejouer">🔊</button>
+    <span class="statut" id="statut"></span>
+  </form>
+</div>
+<audio id="audio" preload="auto"></audio>
+<script>
+const $ = id => document.getElementById(id);
+const cmd = $("cmd"), statut = $("statut"), audio = $("audio");
+let occupe = false;
+
+function echapper(s) { return String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function afficher(rep) {
+  const r = $("recit");
+  let html = `<h1>Le Maître du Jeu</h1>`;
+  if (rep.entendu) html += `<div class="entendu">Vous : « ${echapper(rep.entendu)} »</div>`;
+  if (rep.type === "des") {
+    html += `<div class="des"><div class="titre">🎲 ${echapper(rep.titre)}</div><div class="total">${rep.total}</div><div class="detail">${echapper(rep.detail)}</div></div>`;
+  } else if (rep.type === "erreur") {
+    html += `<div class="seg">⚠️ ${echapper(rep.message)}</div>`;
+  } else {
+    (rep.notifications || []).forEach(n => html += `<div class="notif">${echapper(n)}</div>`);
+    (rep.segments || []).forEach(s => {
+      const role = s.role === "narrateur" ? "" : `<span class="role">${echapper(s.role)}</span>`;
+      html += `<p class="seg ${s.role === "narrateur" ? "narrateur" : ""}">${role}${echapper(s.texte)}</p>`;
+    });
+    if (rep.options && rep.options.length) {
+      html += `<ul class="options">` + rep.options.map((o, i) =>
+        `<li><b>Option ${i + 1}</b> — ${echapper(o.slice(0, 400))}</li>`).join("") + `</ul>`;
+    }
+  }
+  r.innerHTML = html; r.scrollTop = 0;
+  if (rep.carte) $("carte").innerHTML = `<img src="${rep.carte}" alt="Carte">`;
+  if (rep.audio) { audio.src = rep.audio; audio.play().catch(() => statut.textContent = "Appuyez sur 🔊 pour écouter"); }
+}
+
+async function envoyer(texte) {
+  texte = texte.trim();
+  if (!texte || occupe) return;
+  occupe = true; cmd.value = "";
+  statut.innerHTML = `<span class="attente">Le MJ réfléchit…</span>`;
+  try {
+    const rep = await fetch("/api/commande", { method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({ texte }) }).then(r => r.json());
+    afficher(rep);
+    statut.textContent = "";
+  } catch (e) {
+    statut.textContent = "Serveur injoignable";
+  } finally { occupe = false; cmd.focus(); }
+}
+
+$("form").addEventListener("submit", e => { e.preventDefault(); envoyer(cmd.value); });
+$("rejouer").addEventListener("click", () => { if (audio.src) { audio.currentTime = 0; audio.play(); } });
+
+// Reconnaissance vocale du navigateur, si disponible (sinon : micro du clavier de la TV)
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (SR) {
+  const reco = new SR(); reco.lang = "fr-FR"; reco.interimResults = false;
+  const btn = $("micro"); btn.hidden = false;
+  btn.addEventListener("click", () => { statut.textContent = "J'écoute…"; try { reco.start(); } catch (e) {} });
+  reco.onresult = e => envoyer(e.results[0][0].transcript);
+  reco.onerror = () => statut.textContent = "Micro indisponible : utilisez le champ texte";
+  reco.onend = () => { if (statut.textContent === "J'écoute…") statut.textContent = ""; };
+}
+
+// Navigation à la croix directionnelle entre les éléments de la barre
+const focusables = () => [...document.querySelectorAll(".barre input, .barre button:not([hidden])")];
+document.addEventListener("keydown", e => {
+  if (!["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+  const liste = focusables(), i = liste.indexOf(document.activeElement);
+  if (i < 0) return;
+  if (document.activeElement === cmd && cmd.value) return; // laisser bouger le curseur dans le texte
+  e.preventDefault();
+  const j = e.key === "ArrowRight" ? Math.min(i + 1, liste.length - 1) : Math.max(i - 1, 0);
+  liste[j].focus();
+});
+cmd.focus();
+</script>
+</body>
+</html>
