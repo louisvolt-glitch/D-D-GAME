@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Adresse de la table GitHub Pages : fournie par GitHub Actions (-PtableUrl=...)
+def tableUrl = (project.findProperty('tableUrl') ?: 'https://example.github.io/').toString()
+def numeroVersion = (project.findProperty('versionCode') ?: '1').toString().toInteger()
+def cleFichier = System.getenv('KEYSTORE_FILE')
+
+android {
+    namespace 'com.tabledd.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.tabledd.app'
+        minSdk 24
+        targetSdk 35
+        versionCode numeroVersion
+        versionName "1.${numeroVersion}"
+        buildConfigField 'String', 'TABLE_URL', "\"${tableUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            if (cleFichier) {
+                storeFile file(cleFichier)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Sans clé configurée, on signe avec une clé de test (les mises à jour devront alors être réinstallées)
+            signingConfig cleFichier ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
