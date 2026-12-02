@@ -8,7 +8,7 @@
   :root { --or:#d8b25a; --fond:#120f0c; --panneau:#1e1914; --texte:#efe6d6; --doux:#a89a85; --bord:#4a3c2b; }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--fond); color:var(--texte); font-family:Georgia,"Times New Roman",serif; overflow:hidden; }
-  .grille { display:grid; grid-template-columns:58% 42%; grid-template-rows:minmax(0,1fr) auto; height:100vh; }
+  .grille { display:grid; grid-template-columns:58% 42%; grid-template-rows:minmax(0,1fr) auto auto; height:100vh; }
   .carte { display:flex; align-items:center; justify-content:center; background:#000; overflow:hidden; position:relative; }
   .carte canvas { max-width:100%; max-height:100%; }
   .carte .vide { color:var(--doux); font-size:2.2vw; text-align:center; padding:2em; position:absolute; }
@@ -77,6 +77,51 @@
   .equipement { margin-top:1.2vw; font-size:1.15vw; line-height:1.45; background:var(--panneau); border:2px solid var(--bord); border-radius:.8vw; padding:.9vw 1.2vw; }
   .equipement b { color:var(--or); font-weight:normal; }
   .equipement ul { margin:.4vw 0 0; padding-left:1.3vw; }
+  .accueil { align-items:center; justify-content:center; text-align:center; background:radial-gradient(ellipse at center, #2a2016 0%, var(--fond) 70%); }
+  .accueil h1 { font-size:3.6vw; margin-bottom:.2em; }
+  .accueil .sous-titre { font-size:1.5vw; }
+  .menu { display:flex; flex-direction:column; gap:1.1vw; width:min(52vw,900px); margin-top:1.5vw; }
+  .menu button { font-size:1.9vw; padding:1.1vw 2vw; text-align:left; white-space:normal; }
+  .menu button small { display:block; font-size:.62em; color:var(--doux); margin-top:.25em; }
+  .liste-campagnes { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:.9vw; padding:.4vw; }
+  .ligne-campagne { display:flex; gap:1vw; }
+  .ligne-campagne .ouvrir { flex:1; text-align:left; white-space:normal; font-size:1.6vw; padding:1vw 1.6vw; }
+  .ligne-campagne .ouvrir small { display:block; font-size:.68em; color:var(--doux); margin-top:.2em; }
+  .ligne-campagne .active { color:var(--or); font-size:.7em; margin-left:.6em; }
+  .ligne-campagne .suppr { font-size:1.6vw; padding:0 1.6vw; }
+  /* Bande d'aide de jeu */
+  .guide { grid-column:1 / span 2; display:flex; gap:1vw; align-items:center; flex-wrap:wrap; padding:.7vw 1.4vw;
+    background:#17120d; border-top:3px solid #3a2f22; font-size:1.25vw; }
+  .guide[hidden] { display:none; }
+  .guide .qui { display:flex; flex-direction:column; gap:.2vw; margin-right:.6vw; min-width:14vw; }
+  .guide .tour { color:var(--or); font-size:1.35em; font-weight:bold; }
+  .guide .initiative { color:var(--doux); font-size:.9em; }
+  .guide .initiative .actif { color:#fff3dc; font-weight:bold; text-decoration:underline; }
+  .guide button { font-size:1em; padding:.6vw 1.1vw; white-space:normal; text-align:left; max-width:30vw; }
+  .guide .jet { background:#3b1f14; border-color:#b0603a; font-weight:bold; }
+  .guide .jet.fait { background:#1f2b1a; border-color:#5d8a4a; font-weight:normal; }
+  .guide .suggestion { background:#231c14; }
+  .toast-de { position:fixed; left:29%; top:42%; transform:translate(-50%,-50%) scale(.9); background:rgba(18,15,12,.94); border:4px solid var(--or);
+    border-radius:1.4vw; padding:1.6vw 3vw; text-align:center; z-index:12; opacity:0; transition:opacity .25s, transform .25s; pointer-events:none; }
+  .toast-de.visible { opacity:1; transform:translate(-50%,-50%) scale(1); }
+  .toast-de .qui { font-size:1.6vw; color:var(--doux); }
+  .toast-de .total { font-size:8vw; line-height:1.05; color:var(--or); }
+  .toast-de .detail { font-size:1.2vw; color:var(--doux); }
+  .toast-de .critique { font-size:1.8vw; color:#8fd18f; } .toast-de .echec { font-size:1.8vw; color:#ff9b8a; }
+  /* Aide */
+  .aide-corps { flex:1; min-height:0; display:grid; grid-template-columns:24vw 1fr; gap:2vw; }
+  .aide-sujets { display:flex; flex-direction:column; gap:.3vw; overflow-y:auto; padding:.4vw; }
+  .aide-sujets button { text-align:left; font-size:1.15vw; padding:.3vw 1vw; flex-shrink:0; border-width:2px; }
+  .aide-sujets button.choisi { border-color:var(--or); color:#fff3dc; }
+  .aide-texte { background:var(--panneau); border:3px solid var(--bord); border-radius:1vw; padding:1.4vw 2vw; overflow-y:auto; font-size:1.45vw; line-height:1.55; scroll-behavior:smooth; }
+  .aide-texte:focus { outline:none; border-color:#fff3c4; box-shadow:0 0 0 .35vw rgba(216,178,90,.6); }
+  .aide-indice { font-size:1.2vw; color:var(--or); min-height:1.5em; }
+  .aide-texte h2 { margin:0 0 .5em; color:var(--or); font-size:1.5em; }
+  .aide-texte p { margin:.45em 0; } .aide-texte ul { margin:.4em 0; padding-left:1.4em; } .aide-texte li { margin:.25em 0; }
+  .aide-texte table { border-collapse:collapse; margin:.4em 0; width:100%; }
+  .aide-texte td { padding:.25em .6em; border-bottom:1px solid #3a2f22; vertical-align:top; }
+  .aide-texte b { color:#fff3dc; }
+  .aide-texte mark { background:#7a5a1a; color:#fff; padding:0 .2em; border-radius:.2em; }
   .chargement { flex:1; display:flex; align-items:center; justify-content:center; font-size:2vw; color:var(--or); text-align:center; }
 
   /* Réglages */
@@ -110,13 +155,45 @@
       <li><b>« Réglages »</b> — clés et sauvegarde</li>
     </ul>
   </div>
+  <div class="guide" id="guide" hidden></div>
   <div class="barre">
     <button type="button" id="parler" class="principal">🎙️ Parler</button>
     <button type="button" id="rejouer" title="Réécouter">🔊 Répéter</button>
     <button type="button" id="ecrire" title="Écrire au clavier">⌨️</button>
+    <button type="button" id="ouvrirAide" title="Aide et règles">📖</button>
+    <button type="button" id="ouvrirMenu" title="Menu principal">🏠</button>
     <button type="button" id="ouvrirReglages" title="Réglages">⚙️</button>
     <span class="statut" id="statut"></span>
   </div>
+</div>
+
+<div class="toast-de" id="toastDe"></div>
+
+<!-- Accueil -->
+<div class="ecran accueil" id="ecranAccueil">
+  <h1>🐉 Table D&amp;D</h1>
+  <p class="sous-titre">Le Maître du Jeu vous attend.</p>
+  <div class="menu" id="menuAccueil"></div>
+  <div class="statut-ecran"></div>
+</div>
+
+<!-- Aide et règles -->
+<div class="ecran" id="ecranAide">
+  <h1>📖 Aide et règles de D&amp;D</h1>
+  <p class="sous-titre">▲▼ pour choisir un sujet · ▶ pour lire le texte et le faire défiler · ◀ pour revenir aux sujets.</p>
+  <div class="aide-corps">
+    <div class="aide-sujets" id="aideSujets"></div>
+    <div class="aide-texte" id="aideTexte" tabindex="0"></div>
+  </div>
+  <div class="ligne"><button type="button" id="fermerAide">↩️ Retour</button><span class="aide-indice" id="aideIndice"></span></div>
+</div>
+
+<!-- Liste des campagnes -->
+<div class="ecran" id="ecranCampagnes">
+  <h1>📚 Charger une campagne</h1>
+  <p class="sous-titre">OK pour reprendre une campagne. 🗑️ pour la supprimer (deux appuis).</p>
+  <div class="liste-campagnes" id="listeCampagnes"></div>
+  <div class="ligne"><button type="button" id="fermerCampagnes">↩️ Retour</button><span class="statut-ecran"></span></div>
 </div>
 
 <!-- Préparation du groupe -->
@@ -153,7 +230,7 @@
     <div class="ligne">
       <button type="button" id="exporter">📤 Exporter la partie</button>
       <button type="button" id="importer">📥 Importer une partie</button>
-      <button type="button" id="effacer">🗑️ Nouvelle partie vierge</button>
+      <button type="button" id="menuDepuisReglages">🏠 Menu principal</button>
     </div>
     <input type="file" id="fichierImport" accept=".json,application/json" hidden>
   </div>
@@ -175,6 +252,7 @@
 <script src="web/constantes.js"></script>
 <script src="web/moteur.js"></script>
 <script src="web/regles.js"></script>
+<script src="web/aide.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -208,6 +286,7 @@ async function afficher(rep, entendu) {
   if (rep.type === "narration") {
     $("carteVide").hidden = true;
     Carte.dessiner($("canvas"), rep.nomCarte, rep.positions || []).catch(e => console.warn(e));
+    afficherGuide(rep.aides, true);
     if (rep.rejouer && Son.derniere) { Son.rejouer(); return; }
     statut(attenteHtml("Le MJ prend la parole…"));
     const res = await Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx);
@@ -217,26 +296,105 @@ async function afficher(rep, entendu) {
   }
 }
 
-async function envoyer(texte) {
+async function envoyer(texte, direct = false) {
   texte = (texte || "").trim();
   if (!texte || occupe) return;
   Son.contexte();
   if (/^(réglages?|reglages?|paramètres?)\.?$/i.test(texte)) { ouvrirReglages(); return; }
+  if (/^(aide|les règles|règles?|regles?|comment (on )?joue(r)?)\s*\.?\??$/i.test(texte)) { ouvrirAide(); return; }
   if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
+  if (!direct) {
+    const t = sansAccents(texte);
+    // « Lance le dé » alors qu'un jet est demandé : on lance le prochain jet en attente
+    const enAttente = guide.jets.findIndex(j => !j.resultat);
+    if (enAttente >= 0 && /\b(lance|lancer|jette|jeter|roule|rouler)\b/.test(t) && !/\bd ?\d/.test(t)) { lancerJetGuide(enAttente); return; }
+    // « Suggestion deux », « action 3 »
+    const m = t.match(/\b(suggestion|idee|action)\s*(?:numero\s*)?(1|2|3|un|une|deux|trois)\b/);
+    if (m && guide.suggestions.length) {
+      const k = { 1: 0, un: 0, une: 0, 2: 1, deux: 1, 3: 2, trois: 2 }[m[2]];
+      if (guide.suggestions[k]) { texte = sansEmoji(guide.suggestions[k]); direct = true; }
+    }
+  }
   occupe = true;
+  cacherGuide();
   statut(attenteHtml("Le MJ réfléchit…"));
   try {
-    const rep = await traiterCommande(texte);
+    const rep = direct ? await actionDirecte(texte) : await traiterCommande(texte);
     statut("");
     await afficher(rep, texte);
   } catch (e) {
     console.error(e);
     statut("");
     afficher({ type: "erreur", message: e.message }, texte);
+    afficherGuide(Partie.d.dernier?.aides);     // l'erreur ne fait pas perdre les aides précédentes
   } finally {
     occupe = false;
-    if (!zoneOuverte()) $("parler").focus();
+    if (!zoneOuverte()) (premierJetEnAttente() || $("parler")).focus();
   }
+}
+
+// ================= Aides de jeu : tour, initiative, jets, suggestions =================
+const guide = { jets: [], suggestions: [] };
+const sansEmoji = t => t.replace(/^[^\p{L}\p{N}«"]+/u, "").trim();
+const premierJetEnAttente = () => $("guide").querySelector(".jet:not(.fait)");
+
+function cacherGuide() { $("guide").hidden = true; }
+function afficherGuide(aides, focus = false) {
+  const g = $("guide");
+  guide.jets = (aides?.jets || []).map(j => ({ ...j }));
+  guide.suggestions = aides?.suggestions || [];
+  const tour = aides?.tour || "";
+  const init = aides?.initiative || [];
+  if (!tour && !init.length && !guide.jets.length && !guide.suggestions.length) { g.hidden = true; return; }
+  const groupe = !tour || /^(groupe|tous|tout le monde)$/i.test(tour);
+  const actif = n => sansAccents(n) === sansAccents(tour);
+  g.innerHTML = `
+    <div class="qui">
+      <span class="tour">🎯 ${groupe ? "À vous, aventuriers" : "À toi, " + echapper(tour)}</span>
+      ${init.length ? `<span class="initiative">⚔️ ${init.map(n => `<span class="${actif(n) ? "actif" : ""}">${echapper(n)}</span>`).join(" › ")}</span>` : ""}
+    </div>
+    ${guide.jets.map((j, i) => `<button type="button" class="jet" data-jet="${i}">🎲 ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})</button>`).join("")}
+    ${guide.jets.length ? `<button type="button" id="aideJet" title="Expliquer ce jet">❓</button>` : ""}
+    ${guide.suggestions.map((t, i) => `<button type="button" class="suggestion" data-sugg="${i}">${echapper(t)}</button>`).join("")}`;
+  g.querySelectorAll("[data-jet]").forEach(b => b.addEventListener("click", () => lancerJetGuide(+b.dataset.jet)));
+  $("aideJet")?.addEventListener("click", () => {
+    const j = guide.jets.find(x => !x.resultat) || guide.jets[0];
+    ouvrirAide(sectionPourJet(j.nom), j.nom);
+  });
+  g.querySelectorAll("[data-sugg]").forEach(b => b.addEventListener("click", () => envoyer(sansEmoji(guide.suggestions[+b.dataset.sugg]), true)));
+  g.hidden = false;
+  if (focus && !zoneOuverte()) (premierJetEnAttente() || $("parler")).focus();
+}
+
+let minuterieToast = null;
+function lancerJetGuide(i) {
+  const j = guide.jets[i];
+  if (!j || j.resultat || occupe) return;
+  Son.contexte();
+  const res = lancerJetMJ(j);
+  j.resultat = res;
+  Partie.ajouterHistorique(`Jet (Table): ${j.perso} — ${j.nom} = ${res.total}`); Partie.sauver();
+  // Grand affichage du résultat
+  const t = $("toastDe");
+  t.innerHTML = `<div class="qui">🎲 ${echapper(j.perso)} — ${echapper(j.nom)}</div><div class="total">${res.total}</div>
+    ${res.naturel === 20 ? `<div class="critique">20 naturel ! Réussite critique</div>` : res.naturel === 1 ? `<div class="echec">1 naturel… Échec critique</div>` : ""}
+    <div class="detail">${echapper(res.detail)}</div>`;
+  t.classList.add("visible");
+  clearTimeout(minuterieToast);
+  const b = $("guide").querySelector(`[data-jet="${i}"]`);
+  if (b) { b.classList.add("fait"); b.textContent = `✔ ${j.perso} · ${j.nom} : ${res.total}`; }
+  const reste = guide.jets.filter(x => !x.resultat).length;
+  statut(reste ? `Encore ${reste} jet${reste > 1 ? "s" : ""} à lancer.` : "");
+  (premierJetEnAttente() || $("parler")).focus();
+  minuterieToast = setTimeout(() => {
+    t.classList.remove("visible");
+    if (!reste) {
+      // Tous les jets demandés sont faits : on envoie les résultats au MJ
+      const texte = "Résultats des jets : " + guide.jets.map(x =>
+        `${x.perso} — ${x.nom} : ${x.resultat.total}${x.resultat.naturel === 20 ? " (20 naturel)" : x.resultat.naturel === 1 ? " (1 naturel)" : ""}`).join(" ; ") + ".";
+      envoyer(texte, true);
+    }
+  }, 2600);
 }
 
 // ================= Voix =================
@@ -249,10 +407,12 @@ let reco = null, destinationVoix = null, boutonEcoute = null;
 function debutEcoute() {
   boutonEcoute = document.activeElement?.tagName === "BUTTON" ? document.activeElement : $("parler");
   boutonEcoute.classList.add("ecoute");
+  Son.arreterVoix(); Son.sourdine(true);      // on coupe le MJ et la musique pendant qu'on parle
   statut("🎙️ Parlez maintenant");
 }
 function finEcoute() {
   document.querySelectorAll(".ecoute").forEach(b => b.classList.remove("ecoute"));
+  if (!ouvert("editeur")) Son.sourdine(false);
   if (/Parlez maintenant/.test($("statut").textContent)) statut("");
 }
 
@@ -290,7 +450,12 @@ window.ecouterVoix = () => { if (!zoneOuverte()) demanderVoix(envoyer); };
 
 $("parler").addEventListener("click", () => demanderVoix(envoyer));
 $("ecrire").addEventListener("click", () => ouvrirEditeur({ titre: "⌨️ Votre action", aide: "Écris ce que font les aventuriers, puis valide.", surValider: envoyer }));
-$("rejouer").addEventListener("click", () => { Son.contexte(); Son.rejouer(); });
+$("rejouer").addEventListener("click", () => {
+  Son.contexte();
+  const d = Partie.d.dernier;
+  if (Son.derniere) Son.rejouer();
+  else if (d?.type === "narration") Son.jouerScene(d.segments, d.nomCarte, d.sfx);
+});
 
 // ================= Fenêtre de texte (clés, dictée, clavier) =================
 let editeurCfg = null, retourFocus = null, minuterieDictee = null;
@@ -302,11 +467,13 @@ function ouvrirEditeur(cfg) {
   $("valeurEditeur").classList.toggle("mono", !!cfg.mono);
   $("valeurEditeur").placeholder = cfg.dictee ? "Maintiens 🎙️ sur la manette et parle…" : "";
   $("editeur").classList.add("ouvert");
+  if (cfg.dictee) { Son.arreterVoix(); Son.sourdine(true); }
   $("valeurEditeur").focus();
 }
 function fermerEditeur() {
   clearTimeout(minuterieDictee);
   $("editeur").classList.remove("ouvert"); editeurCfg = null;
+  Son.sourdine(false);
   (retourFocus && retourFocus.offsetParent !== null ? retourFocus : $("parler")).focus();
 }
 $("valeurEditeur").addEventListener("input", () => {
@@ -327,11 +494,12 @@ const prep = { etape: "nombre", n: 0, i: 0, q: 0, libre: false, descriptions: []
 
 function demarrerPreparation() {
   if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
+  fermerEcrans(); Son.musiqueMenu();
   Object.assign(prep, { etape: "nombre", n: 0, i: 0, q: 0, libre: false, descriptions: [], choix: [], libres: [] });
   $("ecranGroupe").classList.add("ouvert");
   dessinerPreparation();
 }
-function fermerPreparation() { $("ecranGroupe").classList.remove("ouvert"); $("parler").focus(); }
+function fermerPreparation() { $("ecranGroupe").classList.remove("ouvert"); }
 
 function nomsPersonnagesActuels() {
   const noms = [...(Partie.d.personnages || "").matchAll(/(?:Nom|NOM)\s*:\s*([^\n]+)/g)].map(m => m[1].trim());
@@ -356,8 +524,10 @@ function dessinerPreparation() {
       prep.descriptions = Array(prep.n).fill(""); prep.choix = Array.from({ length: prep.n }, () => ({})); prep.libres = [];
       prep.etape = "joueur"; dessinerPreparation();
     }));
-    $("garderPersos")?.addEventListener("click", () => { Partie.d.garderPersonnages = true; Partie.sauver(); fermerPreparation(); proposerChapitres(); });
-    $("annulerPrep").addEventListener("click", fermerPreparation);
+    $("garderPersos")?.addEventListener("click", () => {
+      Preparation.d.garderPersonnages = true; Preparation.d.joueurs = []; Preparation.sauver(); fermerPreparation(); proposerChapitres();
+    });
+    $("annulerPrep").addEventListener("click", () => { fermerPreparation(); ouvrirAccueil(); });
     e.querySelector("[data-n]").focus();
     return;
   }
@@ -370,7 +540,7 @@ function etapesPersonnage(c) {
   const peuple = trouver(REGLES.peuples, c.peuple);
   const classe = trouver(REGLES.classes, c.classe);
   const equip = (classe?.equipement || []).map((_, k) => "equip" + k);
-  return ["peuple", ...(peuple?.sousRaces ? ["sousRace"] : []), "classe", "historique", ...equip, "alignement", "nom", "trait", "recap"];
+  return ["peuple", ...(peuple?.sousRaces ? ["sousRace"] : []), "classe", "historique", ...equip, "alignement", "nom", "trait", "passe", "recap"];
 }
 const sansAccents = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[-'’()]/g, " ").replace(/\s+/g, " ").trim();
 
@@ -409,6 +579,9 @@ function questionCourante() {
     case "nom": return { etape, titre: "Comment s'appelle ton personnage ?", libre: true,
       aide: `Choisis une idée de nom ${peuple.nom.toLowerCase()}, ou dis le tien avec 🎙️.`,
       options: peuple.noms.map(n => ({ id: n, nom: n, desc: "" })) };
+    case "passe": return { etape, titre: "Que lui est-il arrivé avant l'aventure ?", libre: true,
+      aide: `Raconte son passé en une ou deux phrases avec 🎙️, ou choisis une idée pour un ${(hist?.nom || "aventurier").toLowerCase()}. Exemple : « Mon village a brûlé et je cherche le coupable. »`,
+      options: (hist?.passes || []).map(t => ({ id: t, nom: t, desc: "" })) };
     case "trait": return { etape, titre: "Un trait de caractère ?", libre: true,
       aide: `Idées pour un ${(hist?.nom || "aventurier").toLowerCase()}, ou dis le tien avec 🎙️. Exemple : « curieux mais peureux ».`,
       options: (hist?.traits || []).map(t => ({ id: t, nom: t, desc: "" })) };
@@ -476,6 +649,7 @@ function dessinerQuestion() {
           <b>Historique :</b> ${echapper(trouver(REGLES.historiques, c.historique).nom)}<br>
           <b>Alignement :</b> ${echapper(trouver(REGLES.alignements, c.alignement).nom)}<br>
           <b>Trait :</b> ${echapper(c.trait)}<br>
+          <b>Passé :</b> ${echapper(c.passe)}<br>
           <b>Points de vie :</b> ${pv} (dé de vie d${de})
           <p class="recap">Caractéristiques : tableau standard (15, 14, 13, 12, 10, 8) réparti selon la classe, plus les bonus du peuple. Le Maître du Jeu complétera la fiche (compétences, sorts, capacités).</p>
         </div>
@@ -513,7 +687,7 @@ function dessinerQuestion() {
         </button>`).join("")}
     </div>
     <div class="ligne">
-      <button type="button" id="repondreVoix">🎙️ ${q.libre ? (q.etape === "nom" ? "Dire un autre nom" : "Dire mon propre trait") : "Répondre à voix haute"}</button>
+      <button type="button" id="repondreVoix">🎙️ ${q.libre ? ({ nom: "Dire un autre nom", trait: "Dire mon propre trait", passe: "Raconter son passé" })[q.etape] : "Répondre à voix haute"}</button>
       ${q.libre ? `<button type="button" id="ecrireReponse">⌨️</button>` : ""}
       <button type="button" id="precedent">↩️ ${prep.q ? "Question précédente" : (prep.i ? "Personnage précédent" : "Nombre de joueurs")}</button>
       ${prep.q === 0 ? `<button type="button" id="modeLibre">💬 Décrire librement à la place</button>` : ""}
@@ -538,7 +712,7 @@ function reculer() {
 }
 
 function terminerGroupe() {
-  Partie.d.joueurs = prep.descriptions.slice(); Partie.d.garderPersonnages = false; Partie.sauver();
+  Preparation.d.joueurs = prep.descriptions.slice(); Preparation.d.garderPersonnages = false; Preparation.sauver();
   fermerPreparation(); proposerChapitres();
 }
 
@@ -582,6 +756,7 @@ function ajusterTaille(conteneur, selecteur, depart) {
 
 // ================= Choix du chapitre =================
 async function proposerChapitres() {
+  fermerEcrans(); Son.musiqueMenu();
   $("ecranOptions").classList.add("ouvert");
   $("listeOptions").innerHTML = `<div class="chargement attente" style="grid-column:1 / span 3">Le Maître du Jeu prépare trois aventures pour votre groupe…</div>`;
   statut("");
@@ -628,9 +803,10 @@ async function choisirOption(num) {
   occupe = true;
   statut(attenteHtml("Le Maître du Jeu commence l'histoire…"));
   $("recit").innerHTML = `<h1>Le Maître du Jeu</h1><p class="seg narrateur attente">L'aventure commence…</p>`;
+  effacerCarte("📜<br>L'aventure commence…"); cacherGuide();
   $("parler").focus();
   try {
-    const rep = await lancerAventure(num, Partie.d.garderPersonnages);
+    const rep = await lancerAventure(num);
     statut("");
     await afficher(rep, `Option ${num}`);
   } catch (e) {
@@ -639,7 +815,7 @@ async function choisirOption(num) {
   } finally { occupe = false; if (!zoneOuverte()) $("parler").focus(); }
 }
 $("autresOptions").addEventListener("click", () => { if (!occupe) proposerChapitres(); });
-$("fermerOptions").addEventListener("click", () => { $("ecranOptions").classList.remove("ouvert"); $("parler").focus(); });
+$("fermerOptions").addEventListener("click", () => { $("ecranOptions").classList.remove("ouvert"); ouvrirAccueil(); });
 
 // ================= Réglages =================
 const valeursChamps = { cleGemini: "", cleEleven: "", modele: "" };
@@ -656,12 +832,10 @@ function definirChamp(id, valeur) {
   },
 })));
 
-let confirmationEffacer = false;
 function ouvrirReglages(message) {
   const r = Reglages.lire();
   definirChamp("cleGemini", r.gemini); definirChamp("cleEleven", r.eleven); definirChamp("modele", r.modele || MJ.GEMINI_MODEL_DEFAUT);
   $("resultatTest").innerHTML = message ? `<span class="ko">${echapper(message)}</span>` : "";
-  confirmationEffacer = false; $("effacer").textContent = "🗑️ Nouvelle partie vierge";
   $("reglages").classList.add("ouvert");
   (r.gemini ? $("tester") : $("cleGemini")).focus();
 }
@@ -690,33 +864,20 @@ $("exporter").addEventListener("click", () => { Partie.exporter(); $("resultatTe
 $("importer").addEventListener("click", () => $("fichierImport").click());
 $("fichierImport").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { await Partie.importer(f); $("resultatTest").innerHTML = `<span class="ok">Partie importée ✔</span>`; }
+  try { await Partie.importer(f); $("resultatTest").innerHTML = `<span class="ok">Campagne « ${echapper(Partie.d.titre)} » importée ✔ (elle est maintenant en cours)</span>`; afficherDernierEtat(); }
   catch { $("resultatTest").innerHTML = `<span class="ko">Fichier de sauvegarde invalide.</span>`; }
   e.target.value = "";
 });
-$("effacer").addEventListener("click", () => {
-  if (!confirmationEffacer) {
-    confirmationEffacer = true;
-    $("effacer").textContent = "⚠️ Appuie encore pour tout effacer";
-    $("resultatTest").innerHTML = `<span class="ko">La partie en cours sera effacée de cet appareil. Pense à l'exporter avant.</span>`;
-    return;
-  }
-  confirmationEffacer = false;
-  Son.arreterVoix(); Partie.effacer(); Son.derniere = null;
-  $("effacer").textContent = "🗑️ Nouvelle partie vierge";
-  $("resultatTest").innerHTML = `<span class="ok">Nouvelle partie vierge prête.</span>`;
-  $("recit").innerHTML = `<h1>Le Maître du Jeu</h1><p class="seg narrateur">Nouvelle partie. Dites « nouvelle campagne ».</p>`;
-  $("carteVide").hidden = false; const c = $("canvas"); c.width = c.height = 0;
-});
+$("menuDepuisReglages").addEventListener("click", () => { enregistrerCles(); $("reglages").classList.remove("ouvert"); ouvrirAccueil(); });
 $("ouvrirReglages").addEventListener("click", () => ouvrirReglages());
 
 // ================= Navigation à la manette =================
 const ouvert = id => $(id).classList.contains("ouvert");
-const zoneOuverte = () => ["editeur", "reglages", "ecranOptions", "ecranGroupe"].find(ouvert) || null;
+const zoneOuverte = () => ["editeur", "reglages", "ecranAide", "ecranOptions", "ecranGroupe", "ecranCampagnes", "ecranAccueil"].find(ouvert) || null;
 function elementsNavigables() {
   const z = zoneOuverte();
-  const zone = z ? $(z) : document.querySelector(".barre");
-  return [...zone.querySelectorAll("input:not([type=file]), button")].filter(el => el.offsetParent !== null && !el.disabled);
+  const zones = z ? [$(z)] : [$("guide"), document.querySelector(".barre")];
+  return zones.flatMap(zone => [...zone.querySelectorAll("input:not([type=file]), button")]).filter(el => el.offsetParent !== null && !el.disabled);
 }
 function deplacer(direction) {
   const liste = elementsNavigables();
@@ -746,6 +907,7 @@ const FLECHES = { 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDo
 document.addEventListener("keydown", e => {
   const touche = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ? e.key : FLECHES[e.keyCode];
   if (!touche) return;
+  if (zoneOuverte() === "ecranAide" && toucheAide(e, touche)) return;
   const actif = document.activeElement;
   if (actif?.tagName === "INPUT" && (touche === "ArrowLeft" || touche === "ArrowRight")) {
     const debut = actif.selectionStart ?? 0, fin = actif.selectionEnd ?? 0, n = actif.value.length;
@@ -759,10 +921,14 @@ document.addEventListener("keydown", e => {
 window.toucheRetour = () => {
   if (ouvert("editeur")) { fermerEditeur(); return true; }
   if (ouvert("reglages")) { fermerReglages(); return true; }
-  if (ouvert("ecranOptions")) { $("ecranOptions").classList.remove("ouvert"); $("parler").focus(); return true; }
+  if (ouvert("ecranAide")) { fermerAide(); return true; }
+  if (ouvert("ecranOptions")) { $("ecranOptions").classList.remove("ouvert"); ouvrirAccueil(); return true; }
+  if (ouvert("ecranCampagnes")) { ouvrirAccueil(); return true; }
+  if (ouvert("ecranAccueil")) return false;            // depuis l'accueil, Retour quitte l'application
+  ouvrirAccueil(); return true;                         // depuis le jeu, Retour ouvre l'accueil
   if (ouvert("ecranGroupe")) {
     if (prep.etape === "joueur") reculer();
-    else fermerPreparation();
+    else { fermerPreparation(); ouvrirAccueil(); }
     return true;
   }
   return false;
@@ -772,15 +938,165 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && (!document.activeElement || document.activeElement === document.body)) { e.preventDefault(); (elementsNavigables()[0] || $("parler")).focus(); }
 });
 
+// ================= Aide et règles =================
+let aideRetour = null, aideSurligner = "";
+function ouvrirAide(section = "debuter", surligner = "") {
+  aideRetour = document.activeElement; aideSurligner = surligner;
+  $("aideSujets").innerHTML = AIDE.map(a => `<button type="button" data-aide="${a.id}">${a.titre}</button>`).join("");
+  $("aideSujets").querySelectorAll("[data-aide]").forEach(b => {
+    b.addEventListener("focus", () => montrerAide(b.dataset.aide));
+    b.addEventListener("click", () => montrerAide(b.dataset.aide));
+  });
+  $("ecranAide").classList.add("ouvert");
+  ($("aideSujets").querySelector(`[data-aide="${section}"]`) || $("aideSujets").querySelector("[data-aide]")).focus();
+}
+function montrerAide(id) {
+  const a = AIDE.find(x => x.id === id);
+  if (!a) return;
+  $("aideSujets").querySelectorAll("[data-aide]").forEach(b => b.classList.toggle("choisi", b.dataset.aide === id));
+  let html = `<h2>${a.titre}</h2>${a.html}`;
+  // Met en évidence les mots du jet demandé (ex. « Perception », « Dextérité »)
+  const mots = sansAccents(aideSurligner).split(" ").filter(m => m.length > 3 && !["avec", "jet", "sauvegarde", "attaque"].includes(m));
+  if (mots.length) html = html.replace(/>([^<]+)</g, (tout, texte) => ">" + texte.replace(/[\p{L}-]+/gu, mot => mots.includes(sansAccents(mot)) ? `<mark>${mot}</mark>` : mot) + "<");
+  $("aideTexte").innerHTML = html;
+  $("aideTexte").scrollTop = 0;
+  // Fait défiler jusqu'au mot surligné (ex. la ligne « Perception » du tableau)
+  const marque = $("aideTexte").querySelector("mark");
+  if (marque) {
+    const t = $("aideTexte");
+    const haut = marque.getBoundingClientRect().top - t.getBoundingClientRect().top + t.scrollTop;
+    t.scrollTo({ top: Math.max(0, haut - t.clientHeight / 3), behavior: "instant" });
+  }
+  indiceAide();
+}
+function indiceAide() {
+  const t = $("aideTexte"), dansTexte = document.activeElement === t;
+  const suite = t.scrollHeight > t.clientHeight + 4;
+  const fin = t.scrollTop + t.clientHeight >= t.scrollHeight - 4;
+  $("aideIndice").textContent = !suite ? "" : dansTexte ? (fin ? "Fin du texte · ◀ retour aux sujets" : "▼ la suite · ▲ remonter · ◀ retour aux sujets") : "▶ Lire la suite";
+}
+// Dans l'aide : ▶ entre dans le texte, ▲▼ le font défiler, ◀ revient au sujet (renvoie true si géré)
+function toucheAide(e, touche) {
+  const t = $("aideTexte"), actif = document.activeElement;
+  if (actif === t) {
+    e.preventDefault(); e.stopPropagation();
+    if (touche === "ArrowDown") t.scrollTop += t.clientHeight * 0.6;
+    else if (touche === "ArrowUp") t.scrollTop -= t.clientHeight * 0.6;
+    else if (touche === "ArrowLeft") $("aideSujets").querySelector(".choisi")?.focus();
+    setTimeout(indiceAide, 350);
+    return true;
+  }
+  if (touche === "ArrowRight" && actif?.dataset?.aide) {
+    e.preventDefault(); e.stopPropagation();
+    t.focus(); indiceAide();
+    return true;
+  }
+  return false;
+}
+function fermerAide() {
+  $("ecranAide").classList.remove("ouvert");
+  (aideRetour && aideRetour.offsetParent !== null ? aideRetour : (elementsNavigables()[0] || $("parler"))).focus();
+}
+$("fermerAide").addEventListener("click", fermerAide);
+$("ouvrirAide").addEventListener("click", () => ouvrirAide());
+
+// ================= Accueil et campagnes =================
+function fermerEcrans() { ["ecranAccueil", "ecranCampagnes", "ecranGroupe", "ecranOptions"].forEach(id => $(id).classList.remove("ouvert")); }
+const dateLisible = iso => { try { return new Date(iso).toLocaleDateString("fr-CA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+
+function ouvrirAccueil() {
+  fermerEcrans();
+  Son.musiqueMenu();
+  const enCours = Partie.aDuContenu(), autres = Partie.index().filter(c => c.id !== Partie.id).length;
+  const groupe = nomsGroupe(Partie.d);
+  $("menuAccueil").innerHTML = `
+    ${enCours ? `<button type="button" id="continuer" class="principal">▶️ Continuer : ${echapper(Partie.d.titre || "campagne en cours")}
+      <small>${groupe ? echapper(groupe) + " · " : ""}dernière partie le ${dateLisible(Partie.d.majLe)}</small></button>` : ""}
+    <button type="button" id="menuNouvelle">🛡️ Nouvelle campagne<small>Créer le groupe et choisir une aventure</small></button>
+    ${autres || (enCours && Partie.index().length > 1) ? `<button type="button" id="menuCharger">📚 Charger une autre campagne<small>${autres} campagne${autres > 1 ? "s" : ""} sauvegardée${autres > 1 ? "s" : ""}</small></button>` : ""}
+    <button type="button" id="menuAide">📖 Aide et règles<small>Les dés, les caractéristiques, le combat…</small></button>
+    <button type="button" id="menuReglages">⚙️ Réglages<small>Clés, export et import des sauvegardes</small></button>`;
+  $("continuer")?.addEventListener("click", reprendrePartie);
+  $("menuNouvelle").addEventListener("click", demarrerPreparation);
+  $("menuCharger")?.addEventListener("click", ouvrirCampagnes);
+  $("menuReglages").addEventListener("click", () => ouvrirReglages());
+  $("menuAide").addEventListener("click", () => ouvrirAide());
+  $("ecranAccueil").classList.add("ouvert");
+  ($("continuer") || $("menuNouvelle")).focus();
+}
+
+function ouvrirCampagnes() {
+  fermerEcrans(); Son.musiqueMenu();
+  const liste = Partie.index();
+  let aConfirmer = null;
+  $("listeCampagnes").innerHTML = liste.length ? liste.map(c => `
+    <div class="ligne-campagne">
+      <button type="button" class="ouvrir" data-id="${c.id}">${echapper(c.titre)}${c.id === Partie.id ? `<span class="active">• en cours</span>` : ""}
+        <small>${c.groupe ? echapper(c.groupe) + " · " : ""}${dateLisible(c.majLe)}</small></button>
+      <button type="button" class="suppr" data-suppr="${c.id}" title="Supprimer">🗑️</button>
+    </div>`).join("") : `<p class="sous-titre">Aucune campagne sauvegardée pour l'instant.</p>`;
+  $("listeCampagnes").querySelectorAll("[data-id]").forEach(b => b.addEventListener("click", () => {
+    if (Partie.ouvrir(b.dataset.id)) { Son.arreterVoix(); Son.derniere = null; reprendrePartie(); }
+  }));
+  $("listeCampagnes").querySelectorAll("[data-suppr]").forEach(b => b.addEventListener("click", () => {
+    const id = b.dataset.suppr;
+    if (aConfirmer !== id) {
+      aConfirmer = id; b.textContent = "⚠️ Encore";
+      statut(`Appuie encore sur ⚠️ pour supprimer « ${echapper(liste.find(c => c.id === id)?.titre)} » définitivement.`);
+      return;
+    }
+    Partie.supprimer(id); if (!Partie.id) { Son.derniere = null; afficherDernierEtat(); }
+    ouvrirCampagnes(); statut("Campagne supprimée.");
+  }));
+  $("ecranCampagnes").classList.add("ouvert");
+  ($("listeCampagnes").querySelector("[data-id]") || $("fermerCampagnes")).focus();
+}
+$("fermerCampagnes").addEventListener("click", ouvrirAccueil);
+$("ouvrirMenu").addEventListener("click", ouvrirAccueil);
+
+function effacerCarte(message) {
+  const c = $("canvas"); c.width = c.height = 0;
+  $("carteVide").innerHTML = message; $("carteVide").hidden = false;
+}
+
+// Affiche la dernière scène de la campagne en cours (texte et carte), sans relancer la voix
+function afficherDernierEtat() {
+  const d = Partie.d.dernier;
+  if (d?.type === "narration") {
+    $("carteVide").hidden = true;
+    Carte.dessiner($("canvas"), d.nomCarte, d.positions || []).catch(() => {});
+    let html = `<h1>${echapper(Partie.d.titre || "Le Maître du Jeu")}</h1>`;
+    (d.segments || []).forEach(s => {
+      const nar = s.role === "narrateur";
+      html += `<p class="seg ${nar ? "narrateur" : ""}">${nar ? "" : `<span class="role">${echapper(s.role.replace(/_/g, " "))}</span>`}${formater(s.texte)}</p>`;
+    });
+    $("recit").innerHTML = html;
+    afficherGuide(d.aides);
+  } else {
+    cacherGuide();
+    effacerCarte("🗺️<br>Appuyez sur « Parler » et dites<br>« nouvelle campagne » pour commencer.");
+    $("recit").innerHTML = `<h1>Le Maître du Jeu</h1><p class="seg narrateur">Dites « nouvelle campagne » pour commencer.</p>`;
+  }
+}
+
+function reprendrePartie() {
+  fermerEcrans();
+  afficherDernierEtat();
+  const d = Partie.d.dernier;
+  if (d?.type === "narration") Son.changerAmbiance(d.nomCarte);
+  statut("Reprise de la partie. 🔊 Répéter pour réécouter la dernière scène.");
+  $("parler").focus();
+}
+
+// Le son ne peut démarrer qu'après une première touche de la manette
+document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended") Son.ctx.resume(); }, true);
+
 // ================= Démarrage =================
 (async () => {
   await Partie.charger();
-  if (Partie.d.dernier?.type === "narration") {
-    $("carteVide").hidden = true;
-    Carte.dessiner($("canvas"), Partie.d.dernier.nomCarte, Partie.d.dernier.positions || []).catch(() => {});
-  }
+  effacerCarte("🗺️");
+  ouvrirAccueil();
   if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");
-  else $("parler").focus();
 })();
 </script>
 </body>
