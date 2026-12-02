@@ -12,39 +12,98 @@ const Reglages = {
   complets() { const r = this.lire(); return !!(r.gemini && r.eleven); },
 };
 
-// ---------- Sauvegarde de la partie ----------
+// ---------- Sauvegarde : plusieurs campagnes ----------
+// localStorage : "dnd_campagnes" (index), "dnd_campagne_<id>" (données), "dnd_active" (campagne en cours)
 const Partie = {
-  d: null,
+  d: null, id: null,
   vide() {
-    return { historique: "", personnages: "", inventaire: "", etatCombat: "Aucun combat en cours.",
-             optionsScenes: {}, optionsListe: [], dernier: null,
-             joueurs: [],            // descriptions des personnages, une par joueur
-             archive: null };        // campagne précédente (sauvegardée au lancement d'une nouvelle)
+    const maintenant = new Date().toISOString();
+    return { titre: "", creeLe: maintenant, majLe: maintenant,
+             historique: "", personnages: "", inventaire: "", etatCombat: "Aucun combat en cours.",
+             dernier: null, joueurs: [] };
   },
+  index() { try { return JSON.parse(localStorage.getItem("dnd_campagnes") || "[]"); } catch { return []; } },
+  ecrireIndex(liste) { try { localStorage.setItem("dnd_campagnes", JSON.stringify(liste)); } catch {} },
+  lire(id) { try { return Object.assign(this.vide(), JSON.parse(localStorage.getItem("dnd_campagne_" + id) || "null")); } catch { return null; } },
+  nouvelId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); },
+
   async charger() {
-    try { this.d = JSON.parse(localStorage.getItem("dnd_partie") || "null"); } catch { this.d = null; }
-    if (!this.d) {
-      this.d = this.vide();
-      // Première visite : on part des fichiers du dépôt, s'ils existent.
-      this.d.personnages = await lireFichierDepot("donnees/personnages.txt");
-      this.d.inventaire = await lireFichierDepot("donnees/inventaire.txt");
-      this.d.historique = await lireFichierDepot("donnees/memoire_campagne.txt");
-      this.sauver();
+    if (!this.index().length) await this.migrer();
+    this.id = localStorage.getItem("dnd_active");
+    const d = this.id && localStorage.getItem("dnd_campagne_" + this.id) ? this.lire(this.id) : null;
+    if (d) this.d = d; else { this.id = null; this.d = this.vide(); }
+  },
+  // Ancienne sauvegarde unique (versions précédentes) ou fichiers du dépôt → campagnes
+  async migrer() {
+    let ancien = null;
+    try { ancien = JSON.parse(localStorage.getItem("dnd_partie") || "null"); } catch {}
+    if (!ancien) {
+      ancien = this.vide();
+      ancien.personnages = await lireFichierDepot("donnees/personnages.txt");
+      ancien.inventaire = await lireFichierDepot("donnees/inventaire.txt");
+      ancien.historique = await lireFichierDepot("donnees/memoire_campagne.txt");
     }
+    if (ancien.archive?.historique?.trim()) {
+      const a = Object.assign(this.vide(), { historique: ancien.archive.historique, majLe: ancien.archive.date || new Date().toISOString() });
+      a.titre = titreDepuisHistorique(a.historique) || "Campagne précédente";
+      this.enregistrer(this.nouvelId(), a);
+    }
+    if ((ancien.historique || "").trim() || ancien.dernier) {
+      const d = Object.assign(this.vide(), ancien);
+      delete d.archive; delete d.optionsScenes; delete d.optionsListe; delete d.garderPersonnages;
+      d.titre = d.titre || titreDepuisHistorique(d.historique) || "Campagne en cours";
+      const id = this.nouvelId();
+      this.enregistrer(id, d);
+      try { localStorage.setItem("dnd_active", id); } catch {}
+    }
+    try { localStorage.removeItem("dnd_partie"); } catch {}
+  },
+  enregistrer(id, d) {
+    d.majLe = new Date().toISOString();
+    const ecrire = () => localStorage.setItem("dnd_campagne_" + id, JSON.stringify(d));
+    try { ecrire(); }
+    catch {
+      // Stockage plein : on raccourcit l'historique et on réessaie.
+      d.historique = d.historique.split("\n").slice(-400).join("\n");
+      try { ecrire(); } catch {}
+    }
+    const liste = this.index().filter(c => c.id !== id);
+    liste.unshift({ id, titre: d.titre || "Campagne sans titre", majLe: d.majLe, groupe: nomsGroupe(d) });
+    this.ecrireIndex(liste);
   },
   sauver() {
-    try { localStorage.setItem("dnd_partie", JSON.stringify(this.d)); }
-    catch (e) {
-      // Stockage plein : on raccourcit l'historique et on réessaie.
-      this.d.historique = this.d.historique.split("\n").slice(-400).join("\n");
-      try { localStorage.setItem("dnd_partie", JSON.stringify(this.d)); } catch {}
+    if (!this.id) {
+      if (!this.aDuContenu()) return;            // rien à garder pour l'instant
+      this.id = this.nouvelId();
+      try { localStorage.setItem("dnd_active", this.id); } catch {}
     }
+    this.enregistrer(this.id, this.d);
+  },
+  aDuContenu() { return !!(this.d && (this.d.historique.trim() || this.d.dernier)); },
+  nouvelle(donnees) {
+    this.d = Object.assign(this.vide(), donnees);
+    this.id = this.nouvelId();
+    try { localStorage.setItem("dnd_active", this.id); } catch {}
+    this.enregistrer(this.id, this.d);
+  },
+  ouvrir(id) {
+    const d = this.lire(id);
+    if (!d) return false;
+    this.d = d; this.id = id;
+    try { localStorage.setItem("dnd_active", id); } catch {}
+    return true;
+  },
+  supprimer(id) {
+    try { localStorage.removeItem("dnd_campagne_" + id); } catch {}
+    this.ecrireIndex(this.index().filter(c => c.id !== id));
+    if (id === this.id) { this.id = null; this.d = this.vide(); try { localStorage.removeItem("dnd_active"); } catch {} }
   },
   ajouterHistorique(ligne) { this.d.historique += (this.d.historique && !this.d.historique.endsWith("\n") ? "\n" : "") + ligne + "\n"; },
   historiqueRecent(n = 20) { return this.d.historique.split("\n").filter(Boolean).slice(-n).join("\n"); },
   exporter() {
     const json = JSON.stringify(this.d, null, 2);
-    const nom = `sauvegarde_dnd_${new Date().toISOString().slice(0, 10)}.json`;
+    const titre = (this.d.titre || "campagne").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/gi, "_").slice(0, 40);
+    const nom = `dnd_${titre}_${new Date().toISOString().slice(0, 10)}.json`;
     // Dans l'application Google TV, c'est l'appli qui enregistre le fichier (dossier Téléchargements)
     if (window.AndroidApp?.exporter) { window.AndroidApp.exporter(json, nom); return; }
     const blob = new Blob([json], { type: "application/json" });
@@ -54,13 +113,33 @@ const Partie = {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   },
+  // Une sauvegarde importée devient une nouvelle campagne (elle n'écrase rien)
   async importer(fichier) {
     const d = JSON.parse(await fichier.text());
-    this.d = Object.assign(this.vide(), d);
-    this.sauver();
+    delete d.archive; delete d.optionsScenes; delete d.optionsListe;
+    d.titre = d.titre || titreDepuisHistorique(d.historique || "") || "Campagne importée";
+    this.nouvelle(d);
   },
-  effacer() { this.d = this.vide(); this.sauver(); },
 };
+
+function titreDepuisHistorique(h) {
+  const m = (h || "").match(/Début de campagne : ([^\n]+)/g);
+  return m ? m[m.length - 1].replace("Début de campagne : ", "").trim() : "";
+}
+// Noms des personnages : fiches (« Nom : … ») sinon descriptions de l'assistant (« Nom — … »)
+function nomsGroupe(d) {
+  const fiches = [...(d.personnages || "").matchAll(/(?:^|\n)\s*(?:\*\*)?Nom(?:\*\*)?\s*:\s*\**([^\n*]+)/gi)].map(m => m[1].trim());
+  if (fiches.length) return fiches.join(", ");
+  return (d.joueurs || []).map(j => j.includes(" — ") ? j.split(" — ")[0] : "").filter(Boolean).join(", ");
+}
+
+// Préparation d'une nouvelle campagne (groupe et propositions), gardée à part
+const Preparation = {
+  d: { joueurs: [], garderPersonnages: false, options: [] },
+  charger() { try { Object.assign(this.d, JSON.parse(localStorage.getItem("dnd_preparation") || "{}")); } catch {} },
+  sauver() { try { localStorage.setItem("dnd_preparation", JSON.stringify(this.d)); } catch {} },
+};
+Preparation.charger();
 
 async function lireFichierDepot(nom) {
   try { const r = await fetch(nom, { cache: "no-store" }); return r.ok ? await r.text() : ""; } catch { return ""; }
@@ -137,6 +216,7 @@ async function syntheseVocale(texte, voiceId, essai = 0) {
 }
 
 // ---------- Son : voix + ambiance en boucle + effet sonore ----------
+const MUSIQUE_MENU = "ambiance_base.mp3";   // musique des menus et de la préparation (dossier assets/ambiances)
 const Son = {
   ctx: null, ambiance: null, ambianceNom: null, sources: [], buffersCache: {}, derniere: null, jeton: 0, minuterie: null,
 
@@ -153,20 +233,33 @@ const Son = {
     }
     return this.buffersCache[nom];
   },
-  async changerAmbiance(nomCarte) {
-    const nom = MJ.AMBIANCES_CONFIG[nomCarte] || MJ.AMBIANCE_DEFAUT;
-    if (nom === this.ambianceNom) return;
+  volumeFond: 0.15, enSourdine: false,
+  // Boucle de fond (ambiance de la carte en jeu, musique des menus)
+  async fond(nom, volume) {
     const ctx = this.contexte();
-    if (this.ambiance) { try { this.ambiance.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.5); this.ambiance.src.stop(ctx.currentTime + 2); } catch {} }
+    this.volumeFond = volume;
+    if (nom === this.ambianceNom) {
+      if (this.ambiance) this.ambiance.gain.gain.setTargetAtTime(this.enSourdine ? 0 : volume, ctx.currentTime, 0.6);
+      return;
+    }
+    if (this.ambiance) { const a = this.ambiance; try { a.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.5); a.src.stop(ctx.currentTime + 2.5); } catch {} }
     this.ambianceNom = nom; this.ambiance = null;
     try {
       const buf = await this.fichier(`assets/ambiances/${nom}`);
+      if (this.ambianceNom !== nom) return;      // une autre musique a été demandée entre-temps
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       src.buffer = buf; src.loop = true; gain.gain.value = 0;
-      gain.gain.setTargetAtTime(0.15, ctx.currentTime, 1);
+      gain.gain.setTargetAtTime(this.enSourdine ? 0 : this.volumeFond, ctx.currentTime, 1);
       src.connect(gain).connect(ctx.destination); src.start();
       this.ambiance = { src, gain };
     } catch (e) { console.warn(e); }
+  },
+  changerAmbiance(nomCarte) { return this.fond(MJ.AMBIANCES_CONFIG[nomCarte] || MJ.AMBIANCE_DEFAUT, 0.15); },
+  musiqueMenu() { return this.fond(MUSIQUE_MENU, 0.4); },
+  // Coupe la musique pendant qu'on parle dans la manette
+  sourdine(active) {
+    this.enSourdine = active;
+    if (this.ambiance && this.ctx) this.ambiance.gain.gain.setTargetAtTime(active ? 0 : this.volumeFond, this.ctx.currentTime, active ? 0.08 : 0.8);
   },
   arreterVoix() {
     this.jeton++;                       // annule une scène encore en préparation
@@ -303,9 +396,47 @@ function decouperSegments(texte) {
   return segments;
 }
 
+// Blocs d'aide de jeu : [SUGGESTIONS], [TOUR], [INITIATIVE], [JET] (affichés à l'écran, jamais lus)
+function extraireAides(texte) {
+  const aides = { suggestions: [], tour: "", initiative: [], jets: [] };
+  const bloc = nom => new RegExp(`\\[${nom}\\]([\\s\\S]*?)\\[\\/${nom}\\]`, "gi");
+  texte = texte.replace(bloc("SUGGESTIONS"), (_, c) => {
+    aides.suggestions = c.split("\n").map(l => l.replace(/^\s*(?:\d+[.)]|[-•*])\s*/, "").replace(/\*\*/g, "").trim()).filter(Boolean).slice(0, 3);
+    return "";
+  });
+  texte = texte.replace(bloc("TOUR"), (_, c) => { aides.tour = c.replace(/\*\*/g, "").trim(); return ""; });
+  texte = texte.replace(bloc("INITIATIVE"), (_, c) => { aides.initiative = c.split(/[,;\n>›]+/).map(x => x.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean); return ""; });
+  texte = texte.replace(bloc("JET"), (_, c) => {
+    const [perso, nom, expr] = c.split("|").map(x => (x || "").replace(/\*\*/g, "").trim());
+    if (nom) aides.jets.push({ perso: perso || "Groupe", nom, expr: expr || "+0" });
+    return "";
+  });
+  return { texte, aides };
+}
+
+// Lance un jet demandé par le MJ : « +3 » = d20 + 3 ; « 1d8+3 » = dégâts ; avantage / désavantage dans le nom
+function lancerJetMJ(jet) {
+  const expr = jet.expr.replace(/\s+/g, "").replace(/^\(|\)$/g, "");
+  const avantage = /d[ée]savantage/i.test(jet.nom) ? -1 : /avantage/i.test(jet.nom) ? 1 : 0;
+  const de = (n, f) => Array.from({ length: n }, () => 1 + Math.floor(Math.random() * f));
+  const m = expr.match(/^(\d*)d(\d+)([+-]\d+)?$/i);
+  if (m) {
+    const des = de(+m[1] || 1, +m[2]), mod = +(m[3] || 0);
+    const total = des.reduce((a, b) => a + b, 0) + mod;
+    return { total, detail: `${expr} → [${des.join(", ")}]${mod ? ` ${mod > 0 ? "+" : ""}${mod}` : ""}`, naturel: null };
+  }
+  const mod = +((expr.match(/[+-]?\d+/) || ["0"])[0]);
+  const tirages = de(avantage ? 2 : 1, 20);
+  const d20 = avantage > 0 ? Math.max(...tirages) : avantage < 0 ? Math.min(...tirages) : tirages[0];
+  const total = d20 + mod;
+  const detail = `d20${avantage ? ` (${tirages.join(" et ")}, ${avantage > 0 ? "avantage" : "désavantage"})` : ""} = ${d20}, ${mod >= 0 ? "+" : ""}${mod}`;
+  return { total, detail, naturel: d20 === 20 ? 20 : d20 === 1 ? 1 : null };
+}
+
 function analyserReponse(brute) {
   const sfx = (brute.match(/\[SFX:\s*([a-zA-Z0-9_-]+)\]/i) || [])[1]?.toLowerCase() || null;
-  let texte = brute.replace(/\[SFX:.*?\]/gi, "").trim();
+  const { texte: sansAides, aides } = extraireAides(brute);
+  let texte = sansAides.replace(/\[SFX:.*?\]/gi, "").trim();
   const notifications = [];
 
   const majFiche = texte.match(/\[MAJ_FICHE\]([\s\S]*?)\[\/MAJ_FICHE\]/i);
@@ -327,7 +458,7 @@ function analyserReponse(brute) {
     let m;
     while ((m = rePos.exec(bloc[2]))) positions.push({ nom: m[1].trim(), x: +m[2], y: +m[3], type: m[5].toLowerCase() });
   }
-  return { segments: decouperSegments(texte), nomCarte, positions, sfx, notifications };
+  return { segments: decouperSegments(texte), nomCarte, positions, sfx, notifications, aides };
 }
 
 // ---------- Prompts ----------
@@ -343,8 +474,25 @@ ${Partie.d.personnages || "(aucune fiche)"}
 ${Partie.d.inventaire || "(vide)"}
 
 [HISTORIQUE RÉCENT DE LA PARTIE]
-${Partie.historiqueRecent(20)}`;
+${Partie.historiqueRecent(20)}
+
+${CONSIGNES_AIDES}`;
 }
+
+const CONSIGNES_AIDES = `[AIDES DE JEU AFFICHÉES À L'ÉCRAN — OBLIGATOIRE]
+À la toute fin de CHAQUE réponse, ajoute ces blocs. Ils s'affichent à l'écran et ne sont jamais lus à voix haute : ne les mets pas dans les balises de personnages.
+[SUGGESTIONS]
+1. (une action possible, 3 à 8 mots, qui commence par un emoji)
+2. (une autre action, d'un genre différent : parler, observer, agir, fuir, utiliser un objet ou un sort…)
+3. (une troisième action)
+[/SUGGESTIONS]
+[TOUR] (le nom du personnage joueur qui doit agir maintenant, ou « Groupe » si tout le monde peut agir) [/TOUR]
+En combat seulement : [INITIATIVE] l'ordre de tour complet, noms séparés par des virgules [/INITIATIVE]
+Les suggestions doivent coller à la scène et aux capacités des personnages ; les joueurs restent libres de faire autre chose.
+JETS DE DÉS : ne lance JAMAIS toi-même un dé pour un personnage joueur. Quand une action en exige un, demande-le dans le récit, ajoute un bloc par jet, puis ARRÊTE-TOI et attends le résultat avant de raconter la suite :
+[JET] Nom du personnage | Type de jet | bonus [/JET]
+Exemples : [JET] Lorien | Perception | +3 [/JET]   [JET] Varga | Attaque à la hache à deux mains | +5 [/JET]   [JET] Varga | Dégâts de la hache | 1d12+3 [/JET]   [JET] Lorien | Sauvegarde de Dextérité avec désavantage | +0 [/JET]
+Calcule le bonus d'après la fiche (modificateur de caractéristique + bonus de maîtrise s'il s'applique). Écris « avec avantage » ou « avec désavantage » dans le type quand c'est le cas. Ne donne pas le degré de difficulté. Les jets des monstres et des personnages non joueurs, c'est toi qui les fais.`;
 
 function avecEtat(prompt) {
   return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${Partie.d.etatCombat}\n`;
@@ -357,7 +505,7 @@ async function jouerTour(prompt, action) {
   if (action) Partie.ajouterHistorique(`Joueur (Table): ${action}`);
   Partie.ajouterHistorique(`MJ: ${brute}`);
   const rep = { type: "narration", segments: res.segments, nomCarte: res.nomCarte, positions: res.positions,
-                sfx: res.sfx, notifications: res.notifications, options: [] };
+                sfx: res.sfx, notifications: res.notifications, options: [], aides: res.aides };
   Partie.d.dernier = rep;
   Partie.sauver();
   return rep;
@@ -407,17 +555,25 @@ function analyserOption(brut) {
 }
 
 // ---------- Préparation d'une nouvelle campagne ----------
-function descriptionGroupe() {
-  const j = Partie.d.joueurs || [];
+function descriptionGroupe(joueurs) {
+  const j = joueurs || Partie.d.joueurs || [];
   if (!j.length) return "[GROUPE]\n(Nombre de joueurs non précisé : utilise les fiches de personnages.)";
   return `[GROUPE] ${j.length} joueur${j.length > 1 ? "s" : ""}, donc ${j.length} personnage${j.length > 1 ? "s" : ""} joueur${j.length > 1 ? "s" : ""} :\n` +
     j.map((d, i) => `- Joueur ${i + 1} : ${d}`).join("\n");
 }
 
+// Groupe utilisé pour la prochaine campagne (nouveaux personnages, ou ceux de la campagne en cours)
+function joueursPreparation() {
+  return Preparation.d.garderPersonnages ? (Partie.d.joueurs || []) : (Preparation.d.joueurs || []);
+}
+
 async function genererChapitres() {
+  const groupe = Preparation.d.garderPersonnages
+    ? `${descriptionGroupe(Partie.d.joueurs)}\n[FICHES DES PERSONNAGES]\n${Partie.d.personnages}`
+    : descriptionGroupe(Preparation.d.joueurs);
   const texte = await demanderIA(`${MJ.PROMPT_CHAPITRES}
 
-${descriptionGroupe()}
+${groupe}
 
 Adapte les trois propositions à ce groupe. FORMAT STRICT pour chaque option, sans gras ni astérisques :
 ### Option 1
@@ -428,25 +584,26 @@ Ambiance : (quelques mots)
 (même format)
 ### Option 3
 (même format)`);
-  Partie.d.optionsScenes = decouperOptionsChapitres(texte);
-  Partie.d.optionsListe = [1, 2, 3].map(k => analyserOption(Partie.d.optionsScenes[k] || ""));
-  const rep = { type: "choix", options: Partie.d.optionsListe, segments: [], notifications: [] };
-  Partie.d.dernier = rep; Partie.sauver();
-  return rep;
+  const brut = decouperOptionsChapitres(texte);
+  Preparation.d.options = [1, 2, 3].map(k => analyserOption(brut[k] || ""));
+  Preparation.sauver();
+  return { type: "choix", options: Preparation.d.options, segments: [], notifications: [] };
 }
 
-// Lance l'option choisie : nouvelle campagne qui commence au tout début de l'histoire.
-async function lancerAventure(num, garderPersonnages) {
-  const opt = Partie.d.optionsListe?.[num - 1] || analyserOption(Partie.d.optionsScenes?.[num] || "");
-  // La campagne précédente est mise de côté, puis on repart d'une histoire vierge
-  if (Partie.d.historique.trim()) Partie.d.archive = { date: new Date().toISOString(), historique: Partie.d.historique };
-  Partie.d.historique = "";
-  Partie.d.etatCombat = "Aucun combat en cours.";
-  if (!garderPersonnages) { Partie.d.personnages = ""; Partie.d.inventaire = ""; }
-  Partie.d.optionsScenes = {}; Partie.d.optionsListe = [];
-  const consignesFiches = garderPersonnages
+// Lance l'option choisie : une NOUVELLE campagne (l'ancienne reste dans la liste) qui commence au tout début.
+async function lancerAventure(num) {
+  const opt = Preparation.d.options?.[num - 1];
+  if (!opt) throw new Error("Aucune proposition en attente : dis « nouvelle campagne ».");
+  const garder = !!Preparation.d.garderPersonnages;
+  const groupe = garder
+    ? { joueurs: Partie.d.joueurs || [], personnages: Partie.d.personnages, inventaire: Partie.d.inventaire }
+    : { joueurs: Preparation.d.joueurs || [], personnages: "", inventaire: "" };
+  Partie.nouvelle({ titre: opt.titre || `Campagne du ${new Date().toLocaleDateString("fr-CA")}`, ...groupe });
+  Preparation.d = { joueurs: [], garderPersonnages: false, options: [] }; Preparation.sauver();
+
+  const consignesFiches = garder
     ? "Les fiches de personnages existantes restent valables : ne les recrée pas."
-    : `Crée les fiches complètes des ${Partie.d.joueurs.length || "différents"} personnages (niveau 1, règles D&D 5e) dans un bloc [MAJ_FICHE], et leur équipement de départ dans un bloc [MAJ_INVENTAIRE] (reprends exactement l'équipement indiqué pour chaque joueur ; sinon, celui de sa classe et de son historique). Respecte EXACTEMENT le peuple, la classe, l'historique, l'alignement, les caractéristiques, les points de vie et l'équipement indiqués pour chaque joueur ; complète le reste (compétences, sorts, capacités) selon les règles. Ces blocs ne sont pas lus à voix haute.`;
+    : `Crée les fiches complètes des ${groupe.joueurs.length || "différents"} personnages (niveau 1, règles D&D 5e) dans un bloc [MAJ_FICHE], et leur équipement de départ dans un bloc [MAJ_INVENTAIRE] (reprends exactement l'équipement indiqué pour chaque joueur ; sinon, celui de sa classe et de son historique). Respecte EXACTEMENT le peuple, la classe, l'historique, le passé, l'alignement, les caractéristiques, les points de vie et l'équipement indiqués pour chaque joueur ; complète le reste (compétences, sorts, capacités) selon les règles. Ces blocs ne sont pas lus à voix haute.`;
   const prompt = `${contexteJeu()}
 
 [DÉBUT D'UNE NOUVELLE CAMPAGNE]
@@ -458,7 +615,7 @@ Accroche : ${opt.description}
 Consignes pour cette toute première scène :
 - Commence l'aventure à son TOUT DÉBUT, comme le premier chapitre d'un livre : présente le monde et le lieu, la situation de départ, et comment et pourquoi les personnages se retrouvent ensemble, AVANT les événements de l'accroche. L'accroche ci-dessus est un résumé : ne la reprends pas en cours de route et ne saute aucune étape.
 - Prends le temps de poser l'ambiance, sans résumer ni abréger.
-- Présente chaque personnage joueur par son nom en une ou deux phrases, d'après sa description.
+- Présente chaque personnage joueur par son nom en une ou deux phrases, d'après sa description et son passé.
 - Termine en rendant la main aux joueurs (« Que faites-vous ? »), sans lancer de combat ni de jet de dé.
 - ${consignesFiches}`;
   return jouerTour(prompt, `Début de campagne : ${opt.titre || "option " + num}`);
@@ -481,9 +638,13 @@ async function traiterCommande(commande) {
   if (/nouvelle (campagne|aventure|partie)/.test(t)) return { type: "preparation" };
 
   const num = interpreterOption(t);
-  if (num && (Partie.d.optionsListe || []).length) return lancerAventure(num, Partie.d.garderPersonnages);
+  if (num && (Preparation.d.options || []).length) return lancerAventure(num);
 
   return jouerTour(`${contexteJeu()}\n\nAction joueur: ${commande}`, commande);
+}
+
+async function actionDirecte(texte) {
+  return jouerTour(`${contexteJeu()}\n\nAction joueur: ${texte}`, texte);
 }
 
 // ---------- Test des clés (bouton des Réglages) ----------
