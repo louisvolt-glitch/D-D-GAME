@@ -122,6 +122,37 @@
   .aide-texte td { padding:.25em .6em; border-bottom:1px solid #3a2f22; vertical-align:top; }
   .aide-texte b { color:#fff3dc; }
   .aide-texte mark { background:#7a5a1a; color:#fff; padding:0 .2em; border-radius:.2em; }
+  /* Bande des points de vie (sur la carte) */
+  .groupe-pv { position:absolute; top:.8vw; left:.8vw; display:flex; flex-direction:column; gap:.4vw; z-index:2;
+    background:rgba(12,10,8,.78); border:2px solid #3a2f22; border-radius:.8vw; padding:.6vw .8vw; min-width:15vw; }
+  .groupe-pv[hidden] { display:none; }
+  .pv-ligne { display:grid; grid-template-columns:1fr auto; gap:.15vw .6vw; align-items:center; font-size:1.05vw; }
+  .pv-ligne .nom { color:#fff3dc; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:12vw; }
+  .pv-ligne .val { color:var(--doux); font-size:.9em; }
+  .pv-barre { grid-column:1 / span 2; height:.6vw; background:#2a221a; border-radius:.3vw; overflow:hidden; }
+  .pv-barre span { display:block; height:100%; border-radius:.3vw; transition:width .6s, background .6s; }
+  .pv-ligne.danger .nom { color:#ff9b8a; } .pv-ligne.ko .nom::before { content:"💀 "; }
+  /* Texte qui suit la voix */
+  .seg { transition:background .4s, border-color .4s; border-left:.3vw solid transparent; padding-left:.6vw; margin-left:-.9vw; border-radius:.3vw; }
+  .seg.lecture { background:rgba(216,178,90,.13); border-left-color:var(--or); }
+  .precedemment { border:2px solid #4a3c2b; border-radius:.8vw; padding:.8vw 1.2vw; margin-bottom:1.2vw; background:#231c14; }
+  .precedemment .titre { color:var(--or); font-size:1.1vw; letter-spacing:.1em; text-transform:uppercase; margin-bottom:.4vw; }
+  /* Fiches, carnet, montée de niveau */
+  .fiche-entete { display:flex; justify-content:space-between; align-items:flex-end; gap:1vw; flex-wrap:wrap; }
+  .fiche-entete .sous { color:var(--doux); font-size:.85em; }
+  .fiche-chiffres { display:flex; gap:1vw; margin:.8em 0; flex-wrap:wrap; }
+  .fiche-chiffres .bloc { background:#2a221a; border:2px solid var(--bord); border-radius:.7vw; padding:.5vw 1vw; text-align:center; min-width:8vw; }
+  .fiche-chiffres .bloc .n { font-size:.7em; color:var(--or); text-transform:uppercase; letter-spacing:.08em; }
+  .fiche-chiffres .bloc .v { font-size:1.6em; }
+  .fiche-chiffres .bloc.pv { min-width:16vw; }
+  .aide-texte .caracs { margin:.6em 0; }
+  .aide-texte h3 { color:var(--or); font-size:1.05em; margin:1em 0 .3em; letter-spacing:.05em; }
+  .etiquette { display:inline-block; font-size:.75em; padding:.1em .6em; border-radius:1em; margin-left:.5em; vertical-align:middle; }
+  .etiquette.en-cours { background:#3a2c18; color:var(--or); } .etiquette.accomplie { background:#1f2b1a; color:#8fd18f; } .etiquette.echouee { background:#3b1f14; color:#ff9b8a; }
+  .guide .niveau { background:#3a2c10; border-color:var(--or); font-weight:bold; }
+  .gains { font-size:1.4vw; line-height:1.55; }
+  .gains li { margin:.35em 0; }
+  .grand-resultat { font-size:5vw; color:var(--or); text-align:center; margin:1vw 0; }
   .chargement { flex:1; display:flex; align-items:center; justify-content:center; font-size:2vw; color:var(--or); text-align:center; }
 
   /* Réglages */
@@ -144,7 +175,7 @@
 </head>
 <body>
 <div class="grille">
-  <div class="carte"><canvas id="canvas"></canvas><div class="vide" id="carteVide">🗺️<br>Appuyez sur « Parler » et dites<br>« nouvelle campagne » pour commencer.</div></div>
+  <div class="carte"><canvas id="canvas"></canvas><div class="groupe-pv" id="groupePV" hidden></div><div class="vide" id="carteVide">🗺️<br>Appuyez sur « Parler » et dites<br>« nouvelle campagne » pour commencer.</div></div>
   <div class="recit" id="recit">
     <h1>Le Maître du Jeu</h1>
     <p class="seg narrateur">Appuyez sur OK pour parler. Les flèches ▲▼ font défiler le récit.</p>
@@ -160,6 +191,8 @@
     <button type="button" id="parler" class="principal">🎙️ Parler</button>
     <button type="button" id="rejouer" title="Réécouter">🔊 Répéter</button>
     <button type="button" id="ecrire" title="Écrire au clavier">⌨️</button>
+    <button type="button" id="ouvrirFiches" title="Fiches des personnages">📜</button>
+    <button type="button" id="ouvrirCarnet" title="Carnet de quête">📓</button>
     <button type="button" id="ouvrirAide" title="Aide et règles">📖</button>
     <button type="button" id="ouvrirMenu" title="Menu principal">🏠</button>
     <button type="button" id="ouvrirReglages" title="Réglages">⚙️</button>
@@ -177,6 +210,31 @@
   <div class="statut-ecran"></div>
 </div>
 
+<!-- Fiches des personnages -->
+<div class="ecran" id="ecranFiches">
+  <h1>📜 Fiches des personnages</h1>
+  <p class="sous-titre">▲▼ choisir un personnage · ▶ lire la fiche et la faire défiler · ◀ revenir · Retour pour revenir au jeu.</p>
+  <div class="aide-corps">
+    <div class="aide-sujets" id="fichesOnglets"></div>
+    <div class="aide-texte" id="ficheTexte" tabindex="0"></div>
+  </div>
+  <div class="ligne"><button type="button" id="fermerFiches">↩️ Retour</button><span class="aide-indice"></span></div>
+</div>
+
+<!-- Carnet de quête -->
+<div class="ecran" id="ecranCarnet">
+  <h1>📓 Carnet de quête</h1>
+  <p class="sous-titre">Tenu à jour par le Maître du Jeu. ▲▼ choisir · ▶ lire · ◀ revenir.</p>
+  <div class="aide-corps">
+    <div class="aide-sujets" id="carnetOnglets"></div>
+    <div class="aide-texte" id="carnetTexte" tabindex="0"></div>
+  </div>
+  <div class="ligne"><button type="button" id="fermerCarnet">↩️ Retour</button><span class="aide-indice"></span></div>
+</div>
+
+<!-- Montée de niveau -->
+<div class="ecran" id="ecranNiveau"></div>
+
 <!-- Aide et règles -->
 <div class="ecran" id="ecranAide">
   <h1>📖 Aide et règles de D&amp;D</h1>
@@ -185,7 +243,7 @@
     <div class="aide-sujets" id="aideSujets"></div>
     <div class="aide-texte" id="aideTexte" tabindex="0"></div>
   </div>
-  <div class="ligne"><button type="button" id="fermerAide">↩️ Retour</button><span class="aide-indice" id="aideIndice"></span></div>
+  <div class="ligne"><button type="button" id="fermerAide">↩️ Retour</button><span class="aide-indice"></span></div>
 </div>
 
 <!-- Liste des campagnes -->
@@ -275,21 +333,18 @@ async function afficher(rep, entendu) {
     html += `<p class="seg">⚠️ ${echapper(rep.message)}</p>`;
   } else {
     (rep.notifications || []).forEach(n => html += `<div class="notif">${echapper(n)}</div>`);
-    (rep.segments || []).forEach(s => {
-      const nar = s.role === "narrateur";
-      const role = nar ? "" : `<span class="role">${echapper(s.role.replace(/_/g, " "))}</span>`;
-      html += `<p class="seg ${nar ? "narrateur" : ""}">${role}${formater(s.texte)}</p>`;
-    });
+    html += htmlSegments(rep.segments);
   }
   $("recit").innerHTML = html; $("recit").scrollTop = 0;
 
   if (rep.type === "narration") {
     $("carteVide").hidden = true;
     Carte.dessiner($("canvas"), rep.nomCarte, rep.positions || []).catch(e => console.warn(e));
+    afficherGroupe();
     afficherGuide(rep.aides, true);
-    if (rep.rejouer && Son.derniere) { Son.rejouer(); return; }
+    if (rep.rejouer && Son.derniere) { Son.rejouer(suivreLecture); return; }
     statut(attenteHtml("Le MJ prend la parole…"));
-    const res = await Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx);
+    const res = await Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx, suivreLecture);
     if (res.mode === "annule") return;
     statut(res.erreur ? `Voix de secours : ${echapper(res.erreur)}`
       : ($("recit").scrollHeight > $("recit").clientHeight + 10 ? "▲▼ pour faire défiler le récit" : ""));
@@ -333,6 +388,39 @@ async function envoyer(texte, direct = false) {
   }
 }
 
+function htmlSegments(segments, prefixe = "s") {
+  return (segments || []).map((s, i) => {
+    const nar = s.role === "narrateur";
+    const role = nar ? "" : `<span class="role">${echapper(s.role.replace(/_/g, " "))}</span>`;
+    return `<p class="seg ${nar ? "narrateur" : ""}" data-seg="${prefixe}${i}">${role}${formater(s.texte)}</p>`;
+  }).join("");
+}
+// Met en évidence le passage lu et fait défiler le récit pour le garder visible
+function suivreLecture(i, prefixe = "s") {
+  const r = $("recit");
+  r.querySelectorAll(".seg.lecture").forEach(p => p.classList.remove("lecture"));
+  if (i < 0) return;
+  const p = r.querySelector(`[data-seg="${prefixe}${i}"]`);
+  if (!p) return;
+  p.classList.add("lecture");
+  const haut = p.getBoundingClientRect().top - r.getBoundingClientRect().top + r.scrollTop;
+  r.scrollTo({ top: Math.max(0, haut - r.clientHeight * 0.2), behavior: "smooth" });
+}
+
+// ================= Points de vie (bande sur la carte) =================
+function afficherGroupe() {
+  const g = $("groupePV");
+  const fiches = (Partie.d.fiches || []).filter(f => f.pvMax > 0);
+  if (!fiches.length || zoneOuverte()) { g.hidden = true; return; }
+  g.innerHTML = fiches.map(f => {
+    const ratio = Math.max(0, Math.min(1, f.pv / f.pvMax));
+    return `<div class="pv-ligne ${ratio <= 1 / 3 ? "danger" : ""} ${f.pv <= 0 ? "ko" : ""}">
+      <span class="nom">${echapper(f.nom)}</span><span class="val">${f.pv}/${f.pvMax} PV</span>
+      <div class="pv-barre"><span style="width:${ratio * 100}%;background:${couleurPV(ratio)}"></span></div></div>`;
+  }).join("");
+  g.hidden = false;
+}
+
 // ================= Aides de jeu : tour, initiative, jets, suggestions =================
 const guide = { jets: [], suggestions: [] };
 const sansEmoji = t => t.replace(/^[^\p{L}\p{N}«"]+/u, "").trim();
@@ -345,7 +433,8 @@ function afficherGuide(aides, focus = false) {
   guide.suggestions = aides?.suggestions || [];
   const tour = aides?.tour || "";
   const init = aides?.initiative || [];
-  if (!tour && !init.length && !guide.jets.length && !guide.suggestions.length) { g.hidden = true; return; }
+  const niveaux = Partie.d.niveauxEnAttente || [];
+  if (!tour && !init.length && !guide.jets.length && !guide.suggestions.length && !niveaux.length) { g.hidden = true; return; }
   const groupe = !tour || /^(groupe|tous|tout le monde)$/i.test(tour);
   const actif = n => sansAccents(n) === sansAccents(tour);
   g.innerHTML = `
@@ -353,17 +442,19 @@ function afficherGuide(aides, focus = false) {
       <span class="tour">🎯 ${groupe ? "À vous, aventuriers" : "À toi, " + echapper(tour)}</span>
       ${init.length ? `<span class="initiative">⚔️ ${init.map(n => `<span class="${actif(n) ? "actif" : ""}">${echapper(n)}</span>`).join(" › ")}</span>` : ""}
     </div>
+    ${niveaux.map((n, i) => `<button type="button" class="niveau" data-niveau="${i}">⭐ ${echapper(n.nom)} : passer au niveau ${n.niveau}</button>`).join("")}
     ${guide.jets.map((j, i) => `<button type="button" class="jet" data-jet="${i}">🎲 ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})</button>`).join("")}
     ${guide.jets.length ? `<button type="button" id="aideJet" title="Expliquer ce jet">❓</button>` : ""}
     ${guide.suggestions.map((t, i) => `<button type="button" class="suggestion" data-sugg="${i}">${echapper(t)}</button>`).join("")}`;
   g.querySelectorAll("[data-jet]").forEach(b => b.addEventListener("click", () => lancerJetGuide(+b.dataset.jet)));
+  g.querySelectorAll("[data-niveau]").forEach(b => b.addEventListener("click", () => ouvrirNiveau(niveaux[+b.dataset.niveau])));
   $("aideJet")?.addEventListener("click", () => {
     const j = guide.jets.find(x => !x.resultat) || guide.jets[0];
     ouvrirAide(sectionPourJet(j.nom), j.nom);
   });
   g.querySelectorAll("[data-sugg]").forEach(b => b.addEventListener("click", () => envoyer(sansEmoji(guide.suggestions[+b.dataset.sugg]), true)));
   g.hidden = false;
-  if (focus && !zoneOuverte()) (premierJetEnAttente() || $("parler")).focus();
+  if (focus && !zoneOuverte()) (premierJetEnAttente() || g.querySelector(".niveau") || $("parler")).focus();
 }
 
 let minuterieToast = null;
@@ -453,8 +544,8 @@ $("ecrire").addEventListener("click", () => ouvrirEditeur({ titre: "⌨️ Votre
 $("rejouer").addEventListener("click", () => {
   Son.contexte();
   const d = Partie.d.dernier;
-  if (Son.derniere) Son.rejouer();
-  else if (d?.type === "narration") Son.jouerScene(d.segments, d.nomCarte, d.sfx);
+  if (Son.derniere && !document.querySelector(".precedemment")) Son.rejouer(suivreLecture);
+  else if (d?.type === "narration") { document.querySelector(".precedemment")?.remove(); Son.jouerScene(d.segments, d.nomCarte, d.sfx, suivreLecture); }
 });
 
 // ================= Fenêtre de texte (clés, dictée, clavier) =================
@@ -712,6 +803,7 @@ function reculer() {
 }
 
 function terminerGroupe() {
+  Preparation.d.persos = prep.descriptions.map((_, i) => prep.libres[i] ? null : prep.choix[i]);
   Preparation.d.joueurs = prep.descriptions.slice(); Preparation.d.garderPersonnages = false; Preparation.sauver();
   fermerPreparation(); proposerChapitres();
 }
@@ -873,7 +965,7 @@ $("ouvrirReglages").addEventListener("click", () => ouvrirReglages());
 
 // ================= Navigation à la manette =================
 const ouvert = id => $(id).classList.contains("ouvert");
-const zoneOuverte = () => ["editeur", "reglages", "ecranAide", "ecranOptions", "ecranGroupe", "ecranCampagnes", "ecranAccueil"].find(ouvert) || null;
+const zoneOuverte = () => ["editeur", "reglages", "ecranAide", "ecranFiches", "ecranCarnet", "ecranNiveau", "ecranOptions", "ecranGroupe", "ecranCampagnes", "ecranAccueil"].find(ouvert) || null;
 function elementsNavigables() {
   const z = zoneOuverte();
   const zones = z ? [$(z)] : [$("guide"), document.querySelector(".barre")];
@@ -907,7 +999,7 @@ const FLECHES = { 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDo
 document.addEventListener("keydown", e => {
   const touche = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ? e.key : FLECHES[e.keyCode];
   if (!touche) return;
-  if (zoneOuverte() === "ecranAide" && toucheAide(e, touche)) return;
+  if (["ecranAide", "ecranFiches", "ecranCarnet"].includes(zoneOuverte()) && touchePanneau(e, touche)) return;
   const actif = document.activeElement;
   if (actif?.tagName === "INPUT" && (touche === "ArrowLeft" || touche === "ArrowRight")) {
     const debut = actif.selectionStart ?? 0, fin = actif.selectionEnd ?? 0, n = actif.value.length;
@@ -922,6 +1014,13 @@ window.toucheRetour = () => {
   if (ouvert("editeur")) { fermerEditeur(); return true; }
   if (ouvert("reglages")) { fermerReglages(); return true; }
   if (ouvert("ecranAide")) { fermerAide(); return true; }
+  if (ouvert("ecranFiches")) { fermerEcranLecture("ecranFiches"); return true; }
+  if (ouvert("ecranCarnet")) { fermerEcranLecture("ecranCarnet"); return true; }
+  if (ouvert("ecranNiveau")) {
+    if (niv.etape === "choix" && niv.q > 0) { niv.q--; niv.reponses = niv.reponses.slice(0, niv.q); dessinerNiveau(); }
+    else fermerNiveau();
+    return true;
+  }
   if (ouvert("ecranOptions")) { $("ecranOptions").classList.remove("ouvert"); ouvrirAccueil(); return true; }
   if (ouvert("ecranCampagnes")) { ouvrirAccueil(); return true; }
   if (ouvert("ecranAccueil")) return false;            // depuis l'accueil, Retour quitte l'application
@@ -942,6 +1041,7 @@ document.addEventListener("keydown", e => {
 let aideRetour = null, aideSurligner = "";
 function ouvrirAide(section = "debuter", surligner = "") {
   aideRetour = document.activeElement; aideSurligner = surligner;
+  cacherGroupe();
   $("aideSujets").innerHTML = AIDE.map(a => `<button type="button" data-aide="${a.id}">${a.titre}</button>`).join("");
   $("aideSujets").querySelectorAll("[data-aide]").forEach(b => {
     b.addEventListener("focus", () => montrerAide(b.dataset.aide));
@@ -969,39 +1069,235 @@ function montrerAide(id) {
   }
   indiceAide();
 }
-function indiceAide() {
-  const t = $("aideTexte"), dansTexte = document.activeElement === t;
+// Indication « ▶ Lire la suite » sous un panneau défilable (aide, fiches, carnet)
+function indicePanneau(ecran) {
+  const t = ecran?.querySelector(".aide-texte"), i = ecran?.querySelector(".aide-indice");
+  if (!t || !i) return;
+  const dansTexte = document.activeElement === t;
   const suite = t.scrollHeight > t.clientHeight + 4;
   const fin = t.scrollTop + t.clientHeight >= t.scrollHeight - 4;
-  $("aideIndice").textContent = !suite ? "" : dansTexte ? (fin ? "Fin du texte · ◀ retour aux sujets" : "▼ la suite · ▲ remonter · ◀ retour aux sujets") : "▶ Lire la suite";
+  i.textContent = !suite ? "" : dansTexte ? (fin ? "Fin du texte · ◀ revenir à la liste" : "▼ la suite · ▲ remonter · ◀ revenir à la liste") : "▶ Lire la suite";
 }
-// Dans l'aide : ▶ entre dans le texte, ▲▼ le font défiler, ◀ revient au sujet (renvoie true si géré)
-function toucheAide(e, touche) {
-  const t = $("aideTexte"), actif = document.activeElement;
+const indiceAide = () => indicePanneau($("ecranAide"));
+// ▶ entre dans le texte, ▲▼ le font défiler, ◀ revient à la liste (renvoie true si géré)
+function touchePanneau(e, touche) {
+  const ecran = $(zoneOuverte()), t = ecran?.querySelector(".aide-texte"), actif = document.activeElement;
+  if (!t) return false;
   if (actif === t) {
     e.preventDefault(); e.stopPropagation();
     if (touche === "ArrowDown") t.scrollTop += t.clientHeight * 0.6;
     else if (touche === "ArrowUp") t.scrollTop -= t.clientHeight * 0.6;
-    else if (touche === "ArrowLeft") $("aideSujets").querySelector(".choisi")?.focus();
-    setTimeout(indiceAide, 350);
+    else if (touche === "ArrowLeft") ecran.querySelector(".aide-sujets .choisi")?.focus();
+    setTimeout(() => indicePanneau(ecran), 350);
     return true;
   }
-  if (touche === "ArrowRight" && actif?.dataset?.aide) {
+  if (touche === "ArrowRight" && actif?.closest(".aide-sujets")) {
     e.preventDefault(); e.stopPropagation();
-    t.focus(); indiceAide();
+    t.focus(); indicePanneau(ecran);
     return true;
   }
   return false;
 }
+// Remplit une liste d'onglets à gauche ; le contenu change quand on se déplace dessus
+function remplirOnglets(liste, panneau, onglets, choisir) {
+  liste.innerHTML = onglets.map((o, i) => `<button type="button" data-onglet="${i}">${o.titre}</button>`).join("");
+  liste.querySelectorAll("[data-onglet]").forEach(b => {
+    const montrer = () => {
+      liste.querySelectorAll("[data-onglet]").forEach(x => x.classList.toggle("choisi", x === b));
+      panneau.innerHTML = onglets[+b.dataset.onglet].html(); panneau.scrollTop = 0;
+      indicePanneau(panneau.closest(".ecran"));
+    };
+    b.addEventListener("focus", montrer); b.addEventListener("click", montrer);
+  });
+  (liste.querySelector(`[data-onglet="${choisir || 0}"]`) || liste.querySelector("[data-onglet]"))?.focus();
+}
+
+// ================= Fiches des personnages =================
+let retourEcran = null;
+const listeFiche = (titre, elements) => elements?.length ? `<h3>${titre}</h3><ul>${elements.map(x => `<li>${formater(x)}</li>`).join("")}</ul>` : "";
+function htmlFiche(f) {
+  const ratio = f.pvMax ? Math.max(0, Math.min(1, f.pv / f.pvMax)) : 0;
+  const caracs = f.caracs && Object.keys(f.caracs).length ? `<div class="caracs">${CARACS.filter(k => f.caracs[k] != null).map(k =>
+    `<div class="carac"><div class="n">${NOMS_CARACS[k]}</div><div class="v">${f.caracs[k]}</div><div class="m">${signe(modificateur(f.caracs[k]))}</div></div>`).join("")}</div>` : "";
+  return `<div class="fiche-entete"><h2>${echapper(f.nom)}</h2>
+      <span class="sous">${[f.peuple, f.classe && `${f.classe} niveau ${f.niveau || 1}`, f.historique, f.alignement].filter(Boolean).map(echapper).join(" · ")}</span></div>
+    <div class="fiche-chiffres">
+      ${f.pvMax ? `<div class="bloc pv"><div class="n">Points de vie</div><div class="v">${f.pv}/${f.pvMax}</div>
+        <div class="pv-barre"><span style="width:${ratio * 100}%;background:${couleurPV(ratio)}"></span></div></div>` : ""}
+      ${f.ca ? `<div class="bloc"><div class="n">Classe d'armure</div><div class="v">${f.ca}</div></div>` : ""}
+      <div class="bloc"><div class="n">Bonus de maîtrise</div><div class="v">+${bonusMaitrise(f.niveau || 1)}</div></div>
+      ${f.po != null ? `<div class="bloc"><div class="n">Pièces d'or</div><div class="v">${f.po}</div></div>` : ""}
+    </div>
+    ${caracs}
+    ${f.etats?.length ? `<h3>États</h3><p>${f.etats.map(echapper).join(", ")}</p>` : ""}
+    ${listeFiche("Jets de sauvegarde maîtrisés", f.sauvegardes)}
+    ${listeFiche("Compétences maîtrisées", f.competences)}
+    ${listeFiche("Capacités", f.capacites)}
+    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li>${formater(x)}</li>`).join("")}</ul>` : ""}
+    ${listeFiche("Inventaire", f.inventaire)}
+    ${f.trait || f.passe ? `<h3>Personnalité</h3>${f.trait ? `<p><b>Trait :</b> ${echapper(f.trait)}</p>` : ""}${f.passe ? `<p><b>Passé :</b> ${echapper(f.passe)}</p>` : ""}` : ""}
+    ${!f.ca && !f.competences?.length ? `<p class="recap">Le Maître du Jeu complétera cette fiche (classe d'armure, compétences, sorts…) au fil de la partie.</p>` : ""}`;
+}
+function ouvrirFiches(choisir = 0) {
+  retourEcran = document.activeElement;
+  const fiches = Partie.d.fiches || [];
+  const onglets = fiches.length ? fiches.map(f => ({ titre: `🛡️ ${echapper(f.nom)}`, html: () => htmlFiche(f) }))
+    : [{ titre: "📜 Personnages", html: () => Partie.d.personnages?.trim()
+        ? `<h2>Fiches</h2><p style="white-space:pre-wrap">${echapper(Partie.d.personnages)}</p>`
+        : `<h2>Pas encore de fiche</h2><p>Les fiches apparaissent quand une campagne commence : dis « nouvelle campagne ».</p>` }];
+  $("ecranFiches").classList.add("ouvert"); cacherGroupe();
+  remplirOnglets($("fichesOnglets"), $("ficheTexte"), onglets, choisir);
+}
+function fermerEcranLecture(id) {
+  $(id).classList.remove("ouvert"); afficherGroupe();
+  (retourEcran && retourEcran.offsetParent !== null ? retourEcran : (elementsNavigables()[0] || $("parler"))).focus();
+}
+$("ouvrirFiches").addEventListener("click", () => ouvrirFiches());
+$("fermerFiches").addEventListener("click", () => fermerEcranLecture("ecranFiches"));
+const cacherGroupe = () => { $("groupePV").hidden = true; };
+
+// ================= Carnet de quête =================
+function ouvrirCarnet() {
+  retourEcran = document.activeElement;
+  const c = Partie.d.carnet || { quetes: [], pnj: [], lieux: [] };
+  const classeEtat = e => /accompli/i.test(e) ? "accomplie" : /echou|échou/i.test(e) ? "echouee" : "en-cours";
+  const vide = t => `<p class="recap">${t}</p>`;
+  const onglets = [
+    { titre: `🎯 Objectifs (${c.quetes.length})`, html: () => `<h2>🎯 Objectifs</h2>` + (c.quetes.length ? [...c.quetes].sort((a, b) => classeEtat(a.etat) === "en-cours" ? -1 : classeEtat(b.etat) === "en-cours" ? 1 : 0).map(q =>
+        `<p><b>${echapper(q.nom)}</b><span class="etiquette ${classeEtat(q.etat)}">${echapper(q.etat || "en cours")}</span><br>${echapper(q.details || "")}</p>`).join("") : vide("Aucun objectif pour l'instant.")) },
+    { titre: `👥 Personnages (${c.pnj.length})`, html: () => `<h2>👥 Personnages rencontrés</h2>` + (c.pnj.length ? c.pnj.map(x => `<p><b>${echapper(x.nom)}</b> — ${echapper(x.desc)}</p>`).join("") : vide("Personne de notable pour l'instant.")) },
+    { titre: `🗺️ Lieux (${c.lieux.length})`, html: () => `<h2>🗺️ Lieux visités</h2>` + (c.lieux.length ? c.lieux.map(x => `<p><b>${echapper(x.nom)}</b> — ${echapper(x.desc)}</p>`).join("") : vide("Aucun lieu noté pour l'instant.")) },
+    { titre: "📖 Chronique", html: () => `<h2>📖 Chronique de la campagne</h2>` + (Partie.d.chronique
+        ? Partie.d.chronique.split("\n").map(l => /^##\s*/.test(l) ? `<h3>${echapper(l.replace(/^##\s*/, ""))}</h3>` : l.trim() ? `<p>${formater(l.replace(/^\s*[-*]\s*/, "• "))}</p>` : "").join("")
+        : vide("Le Maître du Jeu écrit la chronique automatiquement après quelques scènes.")) },
+  ];
+  $("ecranCarnet").classList.add("ouvert"); cacherGroupe();
+  remplirOnglets($("carnetOnglets"), $("carnetTexte"), onglets, 0);
+}
+$("ouvrirCarnet").addEventListener("click", ouvrirCarnet);
+$("fermerCarnet").addEventListener("click", () => fermerEcranLecture("ecranCarnet"));
+
+// ================= Montée de niveau guidée =================
+const niv = { etape: "", nom: "", niveau: 0, fiche: null, gains: [], questions: [], q: 0, reponses: [], gainPV: 0, de: 8, modCON: 0 };
+async function ouvrirNiveau(n) {
+  if (!n || occupe) return;
+  retourEcran = document.activeElement;
+  const f = ficheParNom(Partie.d.fiches, n.nom) || { nom: n.nom, niveau: n.niveau - 1 };
+  Object.assign(niv, { etape: "chargement", nom: f.nom || n.nom, niveau: n.niveau, fiche: f, gains: [], questions: [], q: 0, reponses: [], gainPV: 0,
+    de: deDeVie(f.classe), modCON: f.caracs?.CON != null ? modificateur(f.caracs.CON) : 0 });
+  $("ecranNiveau").classList.add("ouvert"); cacherGroupe(); Son.musiqueMenu();
+  dessinerNiveau();
+  try {
+    const res = await gainsNiveau(f, n.niveau);
+    niv.gains = res.gains;
+    // Un choix « 2 sorts » devient deux questions successives
+    res.choix.forEach(c => { const k = Math.max(1, Math.min(6, +c.nombre || 1)); for (let i = 0; i < k; i++) niv.questions.push({ ...c, rang: i + 1, total: k }); });
+    niv.etape = "gains";
+  } catch (e) { niv.etape = "erreur"; niv.erreur = e.message; }
+  if (ouvert("ecranNiveau")) dessinerNiveau();
+}
+function dessinerNiveau() {
+  const e = $("ecranNiveau");
+  const titre = `<div class="progression">Montée de niveau</div><h1>⭐ ${echapper(niv.nom)} passe au niveau ${niv.niveau}</h1>`;
+  const pied = `<div class="statut-ecran"></div>`;
+  if (niv.etape === "chargement") { e.innerHTML = `${titre}<div class="chargement attente">Le Maître du Jeu consulte les règles…</div>${pied}`; return; }
+  if (niv.etape === "erreur") {
+    e.innerHTML = `${titre}<p class="sous-titre">⚠️ ${echapper(niv.erreur)}</p><div class="ligne"><button type="button" id="nivReessayer">🔄 Réessayer</button><button type="button" id="nivFermer">↩️ Plus tard</button></div>${pied}`;
+    $("nivReessayer").addEventListener("click", () => ouvrirNiveau({ nom: niv.nom, niveau: niv.niveau }));
+    $("nivFermer").addEventListener("click", fermerNiveau); $("nivReessayer").focus(); return;
+  }
+  if (niv.etape === "gains") {
+    const maitrise = bonusMaitrise(niv.niveau), avant = bonusMaitrise(niv.niveau - 1);
+    e.innerHTML = `${titre}<p class="sous-titre">Voici ce que ${echapper(niv.nom)} gagne en passant au niveau ${niv.niveau} :</p>
+      <ul class="gains">${niv.gains.map(g => `<li>${formater(g)}</li>`).join("") || "<li>De nouveaux points de vie.</li>"}
+        ${maitrise > avant ? `<li>Le <b>bonus de maîtrise</b> passe de +${avant} à <b>+${maitrise}</b> : tous les jets maîtrisés deviennent meilleurs.</li>` : ""}</ul>
+      <div class="ligne"><button type="button" id="nivSuite" class="principal">▶ Continuer</button><button type="button" id="nivFermer">↩️ Plus tard</button></div>${pied}`;
+    $("nivSuite").addEventListener("click", () => { niv.etape = "pv"; dessinerNiveau(); });
+    $("nivFermer").addEventListener("click", fermerNiveau); $("nivSuite").focus(); return;
+  }
+  if (niv.etape === "pv") {
+    const moyenne = niv.de / 2 + 1;
+    e.innerHTML = `${titre}<h1 class="question">Points de vie gagnés</h1>
+      <p class="sous-titre">Règle : on lance le dé de vie de sa classe (d${niv.de}) et on ajoute son modificateur de Constitution (${signe(niv.modCON)}), ou on prend la valeur moyenne pour ne pas prendre de risque.</p>
+      ${niv.gainPV ? `<div class="grand-resultat">+${niv.gainPV} PV</div>` : ""}
+      <div class="ligne">
+        ${niv.gainPV ? `<button type="button" id="nivPVSuite" class="principal">▶ Continuer</button>` : `
+        <button type="button" id="nivLancer" class="principal">🎲 Lancer le d${niv.de} ${signe(niv.modCON)}</button>
+        <button type="button" id="nivMoyenne">📊 Prendre la moyenne : ${Math.max(1, moyenne + niv.modCON)}</button>`}
+      </div>${pied}`;
+    const fixer = v => { niv.gainPV = Math.max(1, v); dessinerNiveau(); };
+    $("nivLancer")?.addEventListener("click", () => { const d = 1 + Math.floor(Math.random() * niv.de); fixer(d + niv.modCON); statut(`Le d${niv.de} donne ${d}.`); });
+    $("nivMoyenne")?.addEventListener("click", () => fixer(moyenne + niv.modCON));
+    $("nivPVSuite")?.addEventListener("click", () => { niv.etape = niv.questions.length ? "choix" : "recap"; niv.q = 0; dessinerNiveau(); });
+    ($("nivPVSuite") || $("nivLancer")).focus(); return;
+  }
+  if (niv.etape === "choix") {
+    const q = niv.questions[niv.q];
+    const dejaPris = niv.reponses.filter(r => r.titre === q.titre).map(r => r.valeur);
+    const options = q.options.filter(o => !dejaPris.includes(o.nom));
+    const n = options.length, colonnes = n <= 3 ? n : n === 4 ? 2 : n <= 9 ? 3 : 4;
+    e.innerHTML = `${titre}<h1 class="question">${echapper(q.titre)}${q.total > 1 ? ` (${q.rang} sur ${q.total})` : ""}</h1>
+      <p class="sous-titre">${echapper(q.aide || "")}</p>
+      <div class="choix" id="grilleNiveau" style="grid-template-columns:repeat(${colonnes}, 1fr)">
+        ${options.map(o => `<button type="button" class="carte-choix" data-nom="${echapper(o.nom)}"><span class="nom">${echapper(o.nom)}</span>${o.desc ? `<span class="desc">${echapper(o.desc)}</span>` : ""}</button>`).join("")}
+      </div>
+      <div class="ligne"><button type="button" id="nivVoix">🎙️ Répondre à voix haute</button><button type="button" id="nivPrecedent">↩️ Précédent</button></div>${pied}`;
+    const choisir = nom => { niv.reponses = niv.reponses.slice(0, niv.q); niv.reponses.push({ titre: q.titre, valeur: nom }); niv.q++; if (niv.q >= niv.questions.length) niv.etape = "recap"; dessinerNiveau(); };
+    e.querySelectorAll("[data-nom]").forEach(b => b.addEventListener("click", () => choisir(b.dataset.nom)));
+    $("nivVoix").addEventListener("click", () => demanderVoix(t => {
+      const o = trouverOptionDite(t, options.map(x => ({ id: x.nom, nom: x.nom })));
+      if (o) choisir(o.id); else statut(`Je n'ai pas reconnu « ${echapper(t)} ». Choisis avec les flèches ou réessaie.`);
+    }));
+    $("nivPrecedent").addEventListener("click", () => { if (niv.q > 0) { niv.q--; niv.reponses = niv.reponses.slice(0, niv.q); } else niv.etape = "pv"; dessinerNiveau(); });
+    ajusterTaille($("grilleNiveau"), ".carte-choix", 1.25);
+    e.querySelector("[data-nom]")?.focus(); return;
+  }
+  if (niv.etape === "recap") {
+    e.innerHTML = `${titre}<h1 class="question">Récapitulatif</h1>
+      <ul class="gains"><li><b>Points de vie :</b> +${niv.gainPV} (maximum ${(niv.fiche.pvMax || 0) + niv.gainPV})</li>
+        ${niv.reponses.map(r => `<li><b>${echapper(r.titre)} :</b> ${echapper(r.valeur)}</li>`).join("")}</ul>
+      <p class="recap">Le Maître du Jeu va mettre à jour la fiche avec tous les nouveaux pouvoirs.</p>
+      <div class="ligne"><button type="button" id="nivValider" class="principal">✔ Valider</button><button type="button" id="nivRecommencer">🔄 Recommencer</button></div>${pied}`;
+    $("nivValider").addEventListener("click", async () => {
+      $("ecranNiveau").classList.remove("ouvert");
+      occupe = true; cacherGuide(); statut(attenteHtml("Le Maître du Jeu met à jour la fiche…"));
+      try { const rep = await validerNiveau(niv.nom, niv.niveau, niv.gainPV, niv.reponses); statut(""); await afficher(rep, `${niv.nom} passe au niveau ${niv.niveau}`); }
+      catch (err) { statut(""); afficher({ type: "erreur", message: err.message }); afficherGuide(Partie.d.dernier?.aides); }
+      finally { occupe = false; if (!zoneOuverte()) (premierJetEnAttente() || $("guide").querySelector(".niveau") || $("parler")).focus(); }
+    });
+    $("nivRecommencer").addEventListener("click", () => { niv.reponses = []; niv.q = 0; niv.gainPV = 0; niv.etape = "gains"; dessinerNiveau(); });
+    $("nivValider").focus();
+  }
+}
+function fermerNiveau() {
+  $("ecranNiveau").classList.remove("ouvert"); afficherGroupe();
+  const d = Partie.d.dernier; if (d?.nomCarte) Son.changerAmbiance(d.nomCarte);
+  ($("guide").querySelector(".niveau") || $("parler")).focus();
+}
+// Trouve l'option nommée dans une phrase dite à voix haute
+function trouverOptionDite(texte, options) {
+  const dit = " " + sansAccents(texte) + " ";
+  let trouve = null, longueur = 0;
+  for (const o of options) { const n = sansAccents(o.nom); if (n.length > 2 && dit.includes(" " + n + " ") && n.length > longueur) { trouve = o; longueur = n.length; } }
+  if (trouve) return trouve;
+  let meilleur = 0;
+  for (const o of options) {
+    const k = sansAccents(o.nom).split(" ").filter(m => m.length > 3 && dit.includes(" " + m + " ")).length;
+    if (k > meilleur) { meilleur = k; trouve = o; }
+  }
+  if (trouve) return trouve;
+  const rang = [/\b(premier|premiere|1)\b/, /\b(deuxieme|second|seconde|2|deux)\b/, /\b(troisieme|3|trois)\b/, /\b(quatrieme|4|quatre)\b/].findIndex(re => re.test(dit));
+  return rang >= 0 ? options[rang] || null : null;
+}
 function fermerAide() {
-  $("ecranAide").classList.remove("ouvert");
+  $("ecranAide").classList.remove("ouvert"); afficherGroupe();
   (aideRetour && aideRetour.offsetParent !== null ? aideRetour : (elementsNavigables()[0] || $("parler"))).focus();
 }
 $("fermerAide").addEventListener("click", fermerAide);
 $("ouvrirAide").addEventListener("click", () => ouvrirAide());
 
 // ================= Accueil et campagnes =================
-function fermerEcrans() { ["ecranAccueil", "ecranCampagnes", "ecranGroupe", "ecranOptions"].forEach(id => $(id).classList.remove("ouvert")); }
+function fermerEcrans() { ["ecranAccueil", "ecranCampagnes", "ecranGroupe", "ecranOptions", "ecranFiches", "ecranCarnet", "ecranNiveau"].forEach(id => $(id).classList.remove("ouvert")); cacherGroupe(); }
 const dateLisible = iso => { try { return new Date(iso).toLocaleDateString("fr-CA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
 
 function ouvrirAccueil() {
@@ -1012,17 +1308,27 @@ function ouvrirAccueil() {
   $("menuAccueil").innerHTML = `
     ${enCours ? `<button type="button" id="continuer" class="principal">▶️ Continuer : ${echapper(Partie.d.titre || "campagne en cours")}
       <small>${groupe ? echapper(groupe) + " · " : ""}dernière partie le ${dateLisible(Partie.d.majLe)}</small></button>` : ""}
+    ${enCours ? ligneSauvegarde() : ""}
     <button type="button" id="menuNouvelle">🛡️ Nouvelle campagne<small>Créer le groupe et choisir une aventure</small></button>
     ${autres || (enCours && Partie.index().length > 1) ? `<button type="button" id="menuCharger">📚 Charger une autre campagne<small>${autres} campagne${autres > 1 ? "s" : ""} sauvegardée${autres > 1 ? "s" : ""}</small></button>` : ""}
     <button type="button" id="menuAide">📖 Aide et règles<small>Les dés, les caractéristiques, le combat…</small></button>
     <button type="button" id="menuReglages">⚙️ Réglages<small>Clés, export et import des sauvegardes</small></button>`;
   $("continuer")?.addEventListener("click", reprendrePartie);
+  $("exporterMaintenant")?.addEventListener("click", () => { Partie.exporter(); statut("💾 Sauvegarde exportée."); ouvrirAccueil(); });
   $("menuNouvelle").addEventListener("click", demarrerPreparation);
   $("menuCharger")?.addEventListener("click", ouvrirCampagnes);
   $("menuReglages").addEventListener("click", () => ouvrirReglages());
   $("menuAide").addEventListener("click", () => ouvrirAide());
   $("ecranAccueil").classList.add("ouvert");
   ($("continuer") || $("menuNouvelle")).focus();
+}
+
+// Sauvegarde : automatique dans l'application (Téléchargements/TableDnD), sinon rappel d'exporter
+function ligneSauvegarde() {
+  const d = Partie.d, tours = d.tours || 0;
+  if (window.AndroidApp?.sauvegardeAuto) return "";
+  const depuis = tours - (d.exportTours || 0);
+  return depuis >= 10 ? `<button type="button" id="exporterMaintenant">💾 Exporter une sauvegarde<small>Aucune copie depuis ${depuis} tours : si les données de la TV sont effacées, la campagne serait perdue.</small></button>` : "";
 }
 
 function ouvrirCampagnes() {
@@ -1065,12 +1371,8 @@ function afficherDernierEtat() {
   if (d?.type === "narration") {
     $("carteVide").hidden = true;
     Carte.dessiner($("canvas"), d.nomCarte, d.positions || []).catch(() => {});
-    let html = `<h1>${echapper(Partie.d.titre || "Le Maître du Jeu")}</h1>`;
-    (d.segments || []).forEach(s => {
-      const nar = s.role === "narrateur";
-      html += `<p class="seg ${nar ? "narrateur" : ""}">${nar ? "" : `<span class="role">${echapper(s.role.replace(/_/g, " "))}</span>`}${formater(s.texte)}</p>`;
-    });
-    $("recit").innerHTML = html;
+    $("recit").innerHTML = `<h1>${echapper(Partie.d.titre || "Le Maître du Jeu")}</h1>${htmlSegments(d.segments)}`;
+    afficherGroupe();
     afficherGuide(d.aides);
   } else {
     cacherGuide();
@@ -1079,13 +1381,30 @@ function afficherDernierEtat() {
   }
 }
 
-function reprendrePartie() {
+async function reprendrePartie() {
   fermerEcrans();
   afficherDernierEtat();
   const d = Partie.d.dernier;
   if (d?.type === "narration") Son.changerAmbiance(d.nomCarte);
-  statut("Reprise de la partie. 🔊 Répéter pour réécouter la dernière scène.");
   $("parler").focus();
+  if (d?.type !== "narration" || !Reglages.complets()) { statut(""); return; }
+  Partie.sauvegardeAuto();
+  // « Précédemment dans… » lu par le narrateur, puis la dernière scène reste affichée en dessous
+  const id = Partie.id;
+  statut(attenteHtml("Le narrateur rassemble ses souvenirs…"));
+  try {
+    const texte = await precedemment();
+    if (Partie.id !== id || zoneOuverte() || occupe) { statut(""); return; }
+    const intro = `Précédemment dans ${Partie.d.titre || "votre aventure"}…`;
+    const bloc = document.createElement("div");
+    bloc.className = "precedemment";
+    bloc.innerHTML = `<div class="titre">📜 Précédemment…</div>${htmlSegments([{ role: "narrateur", texte: intro + " " + texte }], "p")}`;
+    $("recit").querySelector("h1").after(bloc); $("recit").scrollTop = 0;
+    statut("");
+    const res = await Son.jouerScene([{ role: "narrateur", texte: intro + " " + texte }], d.nomCarte, null, i => suivreLecture(i, "p"));
+    if (res.erreur) statut(`Voix de secours : ${echapper(res.erreur)}`);
+    else statut("🔊 Répéter pour réécouter la dernière scène.");
+  } catch (e) { statut("Reprise de la partie. 🔊 Répéter pour réécouter la dernière scène."); }
 }
 
 // Le son ne peut démarrer qu'après une première touche de la manette
