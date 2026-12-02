@@ -21,7 +21,9 @@ Trois façons de jouer :
 │   ├── ambiances/          ambiance_*.mp3
 │   └── sons/               effets sonores
 ├── donnees/                personnages.txt, inventaire.txt, memoire_campagne.txt
-├── local/                  NON publié : ancien bot, modèle kokoro, audio généré, cache
+├── android/                application Google TV (APK fabriqué par GitHub Actions)
+├── .github/workflows/      fabrication automatique de l'APK
+├── local/                  NON publié : clé de l'application, ancien bot, modèle kokoro, audio généré
 ├── .env                    tes clés (NON publié, à créer depuis .env.example)
 └── lancer_tv.bat, lancer_bot_discord.bat, generer_constantes.bat
 ```
@@ -66,6 +68,29 @@ Manette (micro) ──▶ Google TV (navigateur) ──Wi-Fi──▶ PC : serve
    ```
 3. Copier `.env.example` en `.env` (à la racine du projet) et y mettre tes clés (Discord, Gemini, ElevenLabs).
    ⚠️ Le fichier `.env` est exclu de GitHub par `.gitignore` : ne le partage jamais.
+
+## 📺 Application Google TV (icône sur l'écran d'accueil)
+
+Le dossier `android/` contient une petite application qui ouvre la table en plein écran. GitHub la fabrique tout seul (onglet **Actions**) et la publie dans **Releases**.
+
+**Une seule fois, sur le PC :**
+1. Ouvre `local/CLE_ANDROID_A_METTRE_DANS_GITHUB.txt` (ce fichier n'est jamais publié).
+2. Sur GitHub : **Settings → Secrets and variables → Actions → New repository secret**, puis crée les deux secrets `KEYSTORE_PASSWORD` et `KEYSTORE_BASE64` avec les valeurs du fichier.
+3. Onglet **Actions → Construire l'APK Google TV → Run workflow**. Après environ 3 minutes, l'APK apparaît dans **Releases**.
+4. Garde précieusement `local/tabledd.p12` et le fichier de la clé (par exemple sur une clé USB) : sans eux, les mises à jour ne pourront plus s'installer par-dessus l'application.
+
+**Sur la Google TV :**
+1. Installe **Downloader** (AFTVnews) depuis le Play Store.
+2. Autorise Downloader à installer des applications : **Paramètres → Système → À propos → appuie 7 fois sur « Build du système d'exploitation Android TV »** pour activer le mode développeur, puis **Paramètres → Applications → Sécurité et restrictions → Sources inconnues → Downloader**. Le chemin exact peut varier selon le modèle.
+3. Dans Downloader, entre l'adresse : `https://github.com/TON_NOM/NOM_DU_DEPOT/releases/latest/download/TableDnD.apk`
+   (astuce : le raccourcisseur d'adresses d'AFTVnews donne un code à quelques chiffres, plus rapide à taper).
+4. Installe : l'icône **Table D&D** apparaît dans tes applications. Ajoute-la à tes favoris de l'écran d'accueil.
+
+**Mises à jour :**
+- Changer la table (prompts, cartes, page) ne demande **pas** de réinstaller l'application : elle charge toujours la dernière version en ligne.
+- Seule une modification du dossier `android/` produit un nouvel APK. Réinstalle-le alors avec la même adresse dans Downloader : ta partie est conservée.
+
+Dans l'application, « Exporter la partie » enregistre la sauvegarde dans le dossier Téléchargements de la TV. Les clés Gemini et ElevenLabs sont à entrer une fois dans les Réglages de l'application : elle a son propre stockage, distinct de celui du navigateur.
 
 ## Jouer sur la Google TV depuis le PC (sans Internet public)
 
