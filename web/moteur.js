@@ -17,7 +17,9 @@ const Partie = {
   d: null,
   vide() {
     return { historique: "", personnages: "", inventaire: "", etatCombat: "Aucun combat en cours.",
-             optionsScenes: {}, dernier: null };
+             optionsScenes: {}, optionsListe: [], dernier: null,
+             joueurs: [],            // descriptions des personnages, une par joueur
+             archive: null };        // campagne précédente (sauvegardée au lancement d'une nouvelle)
   },
   async charger() {
     try { this.d = JSON.parse(localStorage.getItem("dnd_partie") || "null"); } catch { this.d = null; }
@@ -96,7 +98,9 @@ async function empreinte(texte) {
   } catch { return null; }
 }
 
-async function syntheseVocale(texte, voiceId) {
+const attendre = ms => new Promise(ok => setTimeout(ok, ms));
+
+async function syntheseVocale(texte, voiceId, essai = 0) {
   const cle = await empreinte(`${voiceId}_${texte}`);
   let cache = null;
   if (cle && "caches" in window) {
@@ -111,7 +115,22 @@ async function syntheseVocale(texte, voiceId) {
     headers: { "Content-Type": "application/json", "xi-api-key": Reglages.lire().eleven, "Accept": "audio/mpeg" },
     body: JSON.stringify({ text: texte, model_id: "eleven_multilingual_v2" }),
   });
-  if (!rep.ok) throw new Error(rep.status === 401 ? "Clé ElevenLabs refusée" : `ElevenLabs ${rep.status}`);
+  if (!rep.ok) {
+    let detail = {};
+    try { const j = await rep.json(); detail = typeof j.detail === "object" ? j.detail : { message: String(j.detail || "") }; } catch {}
+    const code = `${detail.status || ""} ${detail.message || ""}`;
+    if (rep.status === 429 || /concurrent|rate.?limit|busy/i.test(code)) {
+      if (essai < 4) { await attendre(1500 * (essai + 1)); return syntheseVocale(texte, voiceId, essai + 1); }
+      throw new Error("ElevenLabs surchargé (trop de demandes)");
+    }
+    if (/quota|credit|character.?limit/i.test(code)) throw new Error("crédits ElevenLabs épuisés pour ce mois");
+    if (rep.status === 404 || /voice.?not.?found|voice_id/i.test(code))
+      throw Object.assign(new Error(`voix ${voiceId} introuvable sur ton compte ElevenLabs`), { voixIntrouvable: true });
+    if (rep.status === 402 || /payment|subscription|library/i.test(code))
+      throw Object.assign(new Error(`voix ${voiceId} réservée aux abonnements payants`), { voixIntrouvable: true });
+    if (rep.status === 401) throw new Error(detail.message ? `ElevenLabs : ${detail.message}` : "clé ElevenLabs refusée");
+    throw new Error(`ElevenLabs ${rep.status}${detail.message ? " : " + detail.message : ""}`);
+  }
   const audio = await rep.arrayBuffer();
   if (cache) { try { await cache.put(`https://voix.local/${cle}.mp3`, new Response(audio.slice(0), { headers: { "Content-Type": "audio/mpeg" } })); } catch {} }
   return audio;
@@ -119,7 +138,7 @@ async function syntheseVocale(texte, voiceId) {
 
 // ---------- Son : voix + ambiance en boucle + effet sonore ----------
 const Son = {
-  ctx: null, ambiance: null, ambianceNom: null, sources: [], buffersCache: {}, derniere: null,
+  ctx: null, ambiance: null, ambianceNom: null, sources: [], buffersCache: {}, derniere: null, jeton: 0, minuterie: null,
 
   contexte() {
     if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -150,32 +169,51 @@ const Son = {
     } catch (e) { console.warn(e); }
   },
   arreterVoix() {
+    this.jeton++;                       // annule une scène encore en préparation
+    clearTimeout(this.minuterie);
     this.sources.forEach(s => { try { s.stop(); } catch {} });
     this.sources = [];
     if ("speechSynthesis" in window) speechSynthesis.cancel();
   },
-  // segments : [{role, texte}] ; renvoie une promesse résolue quand la lecture est lancée
+  // segments : [{role, texte}] → { mode: "elevenlabs" | "mixte" | "navigateur" | "annule", erreur? }
   async jouerScene(segments, nomCarte, nomSfx) {
     this.arreterVoix();
-    const ctx = this.contexte();
+    const jeton = this.jeton, ctx = this.contexte();
     this.changerAmbiance(nomCarte);
+    this.effet(nomSfx);
     const aLire = segments.filter(s => !["etat_groupe", "conseil_mj"].includes(s.role));
-    let buffers = [];
-    try {
-      const audios = await Promise.all(aLire.map(s =>
-        syntheseVocale(nettoyerPourVoix(s.texte), MJ.VOIX_CONFIG[s.role] || MJ.VOIX_DEFAUT)));
-      buffers = await Promise.all(audios.map(a => ctx.decodeAudioData(a)));
-    } catch (e) {
-      console.warn("Voix ElevenLabs indisponibles, voix du navigateur utilisée :", e);
-      this.derniere = { segments: aLire, nomSfx, buffers: null };
-      this.voixNavigateur(aLire);
-      this.effet(nomSfx);
-      return "navigateur";
+    const buffers = [];
+    let t = ctx.currentTime + 0.1;
+    for (let i = 0; i < aLire.length; i++) {
+      const texte = nettoyerPourVoix(aLire[i].texte);
+      if (!texte) continue;
+      const voix = MJ.VOIX_CONFIG[aLire[i].role] || MJ.VOIX_DEFAUT;
+      let audio = null, erreur = null;
+      try { audio = await syntheseVocale(texte, voix); }
+      catch (e) {
+        erreur = e;
+        if (e.voixIntrouvable && voix !== MJ.VOIX_DEFAUT) {   // voix du personnage indisponible → voix du narrateur
+          try { audio = await syntheseVocale(texte, MJ.VOIX_DEFAUT); erreur = null; } catch (e2) { erreur = e2; }
+        }
+      }
+      if (jeton !== this.jeton) return { mode: "annule" };
+      if (erreur) {
+        // On finit la scène avec la voix du navigateur, après ce qui est déjà en lecture
+        const reste = aLire.slice(i);
+        this.minuterie = setTimeout(() => { if (jeton === this.jeton) this.voixNavigateur(reste, false); },
+                                    Math.max(0, (t - ctx.currentTime) * 1000));
+        this.derniere = { segments: aLire, nomSfx, buffers: null };
+        return { mode: buffers.length ? "mixte" : "navigateur", erreur: erreur.message };
+      }
+      const b = await ctx.decodeAudioData(audio);
+      if (jeton !== this.jeton) return { mode: "annule" };
+      buffers.push(b);
+      t = Math.max(t, ctx.currentTime + 0.05);
+      const src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(t);
+      this.sources.push(src); t += b.duration + 0.25;
     }
     this.derniere = { segments: aLire, nomSfx, buffers };
-    this.lireBuffers(buffers);
-    this.effet(nomSfx);
-    return "elevenlabs";
+    return { mode: "elevenlabs" };
   },
   lireBuffers(buffers) {
     const ctx = this.contexte();
@@ -195,9 +233,9 @@ const Son = {
       this.sources.push(src);
     } catch (e) { console.warn(e); }
   },
-  voixNavigateur(segments) {
+  voixNavigateur(segments, annulerAvant = true) {
     if (!("speechSynthesis" in window)) return;
-    speechSynthesis.cancel();
+    if (annulerAvant) speechSynthesis.cancel();
     for (const s of segments) {
       const u = new SpeechSynthesisUtterance(nettoyerPourVoix(s.texte));
       u.lang = "fr-FR"; u.pitch = s.role === "narrateur" ? 0.9 : 1.1;
@@ -296,6 +334,8 @@ function analyserReponse(brute) {
 function contexteJeu() {
   return `${MJ.PROMPT_BASE}
 
+${descriptionGroupe()}
+
 [FICHES DES PERSONNAGES]
 ${Partie.d.personnages || "(aucune fiche)"}
 
@@ -350,10 +390,78 @@ function interpreterOption(t) {
 }
 
 function decouperOptionsChapitres(texte) {
-  const opts = {}, re = /(?:###\s*)?Option\s*([1-3])\s*:?\s*([\s\S]*?)(?=(?:###\s*)?Option\s*[1-3]|$)/gi;
+  const opts = {}, re = /(?:#+\s*)?\**Option\s*([1-3])\**\s*:?\s*([\s\S]*?)(?=(?:#+\s*)?\**Option\s*[1-3]\b|$)/gi;
   let m;
   while ((m = re.exec(texte))) opts[+m[1]] = m[2].trim();
   return Object.keys(opts).length ? opts : { 1: texte, 2: texte, 3: texte };
+}
+
+// "Titre : …  Ambiance : …  [narrateur] … [/narrateur]" → { titre, ambiance, description }
+function analyserOption(brut) {
+  const propre = t => (t || "").replace(/\[\/?[^\]]+\]/g, "").replace(/\*\*|__|^#+\s*/gm, "").trim();
+  const titre = (brut.match(/Titre\s*\**\s*:\s*\**\s*([^\n]+)/i) || [])[1];
+  const ambiance = (brut.match(/Ambiance\s*\**\s*:\s*\**\s*([^\n\[]+)/i) || [])[1];
+  let description = (brut.match(/\[narrateur\]([\s\S]*?)\[\/narrateur\]/i) || [])[1];
+  if (!description) description = brut.replace(/Titre\s*\**\s*:[^\n]*\n?/i, "").replace(/Ambiance\s*\**\s*:[^\n\[]*/i, "");
+  return { titre: propre(titre) || "", ambiance: propre(ambiance) || "", description: propre(description) };
+}
+
+// ---------- Préparation d'une nouvelle campagne ----------
+function descriptionGroupe() {
+  const j = Partie.d.joueurs || [];
+  if (!j.length) return "[GROUPE]\n(Nombre de joueurs non précisé : utilise les fiches de personnages.)";
+  return `[GROUPE] ${j.length} joueur${j.length > 1 ? "s" : ""}, donc ${j.length} personnage${j.length > 1 ? "s" : ""} joueur${j.length > 1 ? "s" : ""} :\n` +
+    j.map((d, i) => `- Joueur ${i + 1} : ${d}`).join("\n");
+}
+
+async function genererChapitres() {
+  const texte = await demanderIA(`${MJ.PROMPT_CHAPITRES}
+
+${descriptionGroupe()}
+
+Adapte les trois propositions à ce groupe. FORMAT STRICT pour chaque option, sans gras ni astérisques :
+### Option 1
+Titre : (titre accrocheur)
+Ambiance : (quelques mots)
+[narrateur] Résumé de l'accroche en 4 à 6 phrases, sans dévoiler la suite. [/narrateur]
+### Option 2
+(même format)
+### Option 3
+(même format)`);
+  Partie.d.optionsScenes = decouperOptionsChapitres(texte);
+  Partie.d.optionsListe = [1, 2, 3].map(k => analyserOption(Partie.d.optionsScenes[k] || ""));
+  const rep = { type: "choix", options: Partie.d.optionsListe, segments: [], notifications: [] };
+  Partie.d.dernier = rep; Partie.sauver();
+  return rep;
+}
+
+// Lance l'option choisie : nouvelle campagne qui commence au tout début de l'histoire.
+async function lancerAventure(num, garderPersonnages) {
+  const opt = Partie.d.optionsListe?.[num - 1] || analyserOption(Partie.d.optionsScenes?.[num] || "");
+  // La campagne précédente est mise de côté, puis on repart d'une histoire vierge
+  if (Partie.d.historique.trim()) Partie.d.archive = { date: new Date().toISOString(), historique: Partie.d.historique };
+  Partie.d.historique = "";
+  Partie.d.etatCombat = "Aucun combat en cours.";
+  if (!garderPersonnages) { Partie.d.personnages = ""; Partie.d.inventaire = ""; }
+  Partie.d.optionsScenes = {}; Partie.d.optionsListe = [];
+  const consignesFiches = garderPersonnages
+    ? "Les fiches de personnages existantes restent valables : ne les recrée pas."
+    : `Crée les fiches complètes des ${Partie.d.joueurs.length || "différents"} personnages (niveau 1, règles D&D 5e) dans un bloc [MAJ_FICHE], et leur équipement de départ dans un bloc [MAJ_INVENTAIRE] (reprends exactement l'équipement indiqué pour chaque joueur ; sinon, celui de sa classe et de son historique). Respecte EXACTEMENT le peuple, la classe, l'historique, l'alignement, les caractéristiques, les points de vie et l'équipement indiqués pour chaque joueur ; complète le reste (compétences, sorts, capacités) selon les règles. Ces blocs ne sont pas lus à voix haute.`;
+  const prompt = `${contexteJeu()}
+
+[DÉBUT D'UNE NOUVELLE CAMPAGNE]
+Le groupe a choisi ce chapitre :
+Titre : ${opt.titre}
+Ambiance : ${opt.ambiance}
+Accroche : ${opt.description}
+
+Consignes pour cette toute première scène :
+- Commence l'aventure à son TOUT DÉBUT, comme le premier chapitre d'un livre : présente le monde et le lieu, la situation de départ, et comment et pourquoi les personnages se retrouvent ensemble, AVANT les événements de l'accroche. L'accroche ci-dessus est un résumé : ne la reprends pas en cours de route et ne saute aucune étape.
+- Prends le temps de poser l'ambiance, sans résumer ni abréger.
+- Présente chaque personnage joueur par son nom en une ou deux phrases, d'après sa description.
+- Termine en rendant la main aux joueurs (« Que faites-vous ? »), sans lancer de combat ni de jet de dé.
+- ${consignesFiches}`;
+  return jouerTour(prompt, `Début de campagne : ${opt.titre || "option " + num}`);
 }
 
 async function traiterCommande(commande) {
@@ -370,21 +478,10 @@ async function traiterCommande(commande) {
     return { type: "des", titre, total, detail: `Dés : [${lancers.join(", ")}]${des.mod ? `, modificateur ${des.mod > 0 ? "+" : ""}${des.mod}` : ""}` };
   }
 
-  if (/nouvelle (campagne|aventure)/.test(t)) {
-    const texte = await demanderIA(`${MJ.PROMPT_CHAPITRES}\nPropose 3 propositions de chapitres d'aventure.`);
-    Partie.d.optionsScenes = decouperOptionsChapitres(texte);
-    const rep = { type: "choix", segments: [{ role: "narrateur", texte: "Choisissez votre chapitre : dites « option un », « option deux » ou « option trois »." }],
-                  options: [1, 2, 3].map(k => (Partie.d.optionsScenes[k] || "").replace(/\[\/?[^\]]+\]/g, "").trim()), notifications: [] };
-    Partie.d.dernier = rep; Partie.sauver();
-    return rep;
-  }
+  if (/nouvelle (campagne|aventure|partie)/.test(t)) return { type: "preparation" };
 
   const num = interpreterOption(t);
-  if (num && Object.keys(Partie.d.optionsScenes || {}).length) {
-    const contenu = Partie.d.optionsScenes[num] || `Option ${num}`;
-    Partie.d.optionsScenes = {};
-    return jouerTour(`${contexteJeu()}\n\nLe groupe a choisi l'Option ${num} pour la scène d'introduction :\n${contenu}`, `Lancement Scène ${num}`);
-  }
+  if (num && (Partie.d.optionsListe || []).length) return lancerAventure(num, Partie.d.garderPersonnages);
 
   return jouerTour(`${contexteJeu()}\n\nAction joueur: ${commande}`, commande);
 }
