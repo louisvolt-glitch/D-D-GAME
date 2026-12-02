@@ -8,20 +8,20 @@
   :root { --or:#d8b25a; --fond:#120f0c; --panneau:#1e1914; --texte:#efe6d6; --doux:#a89a85; --bord:#4a3c2b; }
   * { box-sizing:border-box; }
   html,body { margin:0; height:100%; background:var(--fond); color:var(--texte); font-family:Georgia,"Times New Roman",serif; overflow:hidden; }
-  .grille { display:grid; grid-template-columns:58% 42%; grid-template-rows:1fr auto; height:100vh; }
+  .grille { display:grid; grid-template-columns:58% 42%; grid-template-rows:minmax(0,1fr) auto; height:100vh; }
   .carte { display:flex; align-items:center; justify-content:center; background:#000; overflow:hidden; position:relative; }
   .carte canvas { max-width:100%; max-height:100%; }
   .carte .vide { color:var(--doux); font-size:2.2vw; text-align:center; padding:2em; position:absolute; }
-  .recit { padding:2.2vw 2.4vw; overflow-y:auto; background:var(--panneau); border-left:3px solid #3a2f22; }
+  .recit { padding:2.2vw 2.4vw; overflow-y:auto; background:var(--panneau); border-left:3px solid #3a2f22; scroll-behavior:smooth; }
   h1 { margin:0 0 .6em; font-size:1.6vw; color:var(--or); letter-spacing:.08em; text-transform:uppercase; }
   .seg { font-size:1.55vw; line-height:1.5; margin:0 0 .9em; }
   .seg .role { display:block; font-size:1vw; color:var(--or); text-transform:uppercase; letter-spacing:.1em; font-style:normal; }
   .seg.narrateur { font-style:italic; }
   .entendu { color:var(--doux); font-size:1.1vw; margin-bottom:1em; }
   .notif { color:#8fd18f; font-size:1.1vw; margin-bottom:.4em; }
-  .options { list-style:none; padding:0; margin:1em 0 0; }
-  .options li { background:#2a221a; border:2px solid var(--bord); border-radius:.6vw; padding:.8vw 1vw; margin:.6vw 0; font-size:1.25vw; }
-  .options li b { color:var(--or); }
+  .aide-liste { list-style:none; padding:0; margin:1em 0 0; }
+  .aide-liste li { background:#2a221a; border:2px solid var(--bord); border-radius:.6vw; padding:.8vw 1vw; margin:.6vw 0; font-size:1.25vw; }
+  .aide-liste li b { color:var(--or); }
   .des { text-align:center; margin-top:3vw; }
   .des .total { font-size:9vw; color:var(--or); line-height:1; }
   .des .titre { font-size:2vw; } .des .detail { font-size:1.3vw; color:var(--doux); }
@@ -29,33 +29,72 @@
   input, button { font-family:inherit; color:var(--texte); border:3px solid var(--bord); border-radius:.8vw; background:#1a1510; }
   button { font-size:1.5vw; padding:.8vw 1.4vw; background:#2a221a; cursor:pointer; white-space:nowrap; }
   button.principal { font-size:2vw; padding:.8vw 3vw; background:#3a2c18; border-color:var(--or); }
-  button.principal.ecoute { background:#7a2a1a; animation:pulse 1.2s infinite; }
+  button.ecoute { background:#7a2a1a !important; animation:pulse 1.2s infinite; }
   input:focus, button:focus { outline:none; border-color:#fff3c4; box-shadow:0 0 0 .35vw rgba(216,178,90,.6); background:#4a3a20; }
   .statut { flex:1; font-size:1.2vw; color:var(--doux); text-align:right; }
+  .statut-ecran { font-size:1.3vw; color:var(--doux); min-height:1.6em; margin-top:1vw; }
   .attente { animation:pulse 1.4s infinite; color:var(--or); }
   @keyframes pulse { 50% { opacity:.55; } }
-  .saisie { display:none; flex:1; gap:1vw; }
-  .saisie.visible { display:flex; }
-  .saisie input { flex:1; font-size:1.8vw; padding:.8vw 1.2vw; }
+  .mono { font-family:"Roboto Mono","Droid Sans Mono","DejaVu Sans Mono",Consolas,monospace !important; font-variant-numeric:slashed-zero; letter-spacing:.03em; }
+
+  /* Écrans plein écran (préparation du groupe, choix du chapitre) */
+  .ecran { position:fixed; inset:0; background:var(--fond); display:none; flex-direction:column; padding:2.4vw 3vw; z-index:15; }
+  .ecran.ouvert { display:flex; }
+  .ecran h1 { font-size:2.2vw; margin-bottom:.3em; }
+  .ecran .sous-titre { font-size:1.4vw; color:var(--doux); margin:0 0 1.4vw; line-height:1.5; }
+  .ligne { display:flex; gap:1vw; flex-wrap:wrap; margin-top:1.4vw; align-items:center; }
+  .nombres button { font-size:3.2vw; width:9vw; padding:1vw 0; }
+  .description-perso { font-size:1.8vw; line-height:1.5; min-height:9vw; background:var(--panneau); border:2px solid var(--bord);
+    border-radius:1vw; padding:1.4vw 1.8vw; font-style:italic; }
+  .description-perso.vide { color:var(--doux); }
+  .recap { font-size:1.2vw; color:var(--doux); line-height:1.6; margin-top:1vw; }
+  .options { flex:1; min-height:0; display:grid; grid-template-columns:repeat(3, 1fr); gap:1.4vw; font-size:1.3vw; }
+  .carte-option { display:flex; flex-direction:column; align-items:stretch; justify-content:flex-start; text-align:left; white-space:normal; overflow:hidden;
+    padding:1.4vw 1.6vw; border-radius:1vw; background:var(--panneau); font-size:1em; line-height:1.5; }
+  .carte-option .num { color:var(--or); font-size:.85em; letter-spacing:.12em; text-transform:uppercase; }
+  .carte-option .titre { font-size:1.45em; font-weight:bold; margin:.2em 0 .25em; color:#fff3dc; line-height:1.25; }
+  .carte-option .ambiance { color:var(--or); font-style:italic; margin-bottom:.7em; }
+  .carte-option .desc { font-style:italic; }
+  .carte-option:focus { transform:scale(1.015); }
+  /* Assistant de création de personnage */
+  .progression { font-size:1.2vw; color:var(--or); letter-spacing:.1em; text-transform:uppercase; margin-bottom:.4vw; }
+  .question { font-size:2.1vw; margin:0 0 .4vw; color:#fff3dc; }
+  .choix { flex:1; min-height:0; display:grid; gap:1vw; font-size:1.25vw; align-content:start; }
+  .carte-choix { display:flex; flex-direction:column; text-align:left; white-space:normal; overflow:hidden; padding:1vw 1.2vw;
+    border-radius:.9vw; background:var(--panneau); font-size:1em; line-height:1.4; position:relative; }
+  .carte-choix .nom { font-size:1.3em; font-weight:bold; color:#fff3dc; margin-bottom:.2em; padding-right:2.2em; }
+  .carte-choix .desc { color:#d9ccb6; font-size:.95em; }
+  .carte-choix .conseil { position:absolute; top:.7vw; right:.9vw; color:var(--or); font-size:1.1em; }
+  .carte-choix.recommande { border-color:#8a6d2e; }
+  .fiche { display:grid; grid-template-columns:1.2fr 1fr; gap:2vw; flex:1; min-height:0; }
+  .fiche .identite { font-size:1.5vw; line-height:1.6; }
+  .fiche .identite b { color:var(--or); font-weight:normal; }
+  .caracs { display:grid; grid-template-columns:repeat(3, 1fr); gap:1vw; align-content:start; }
+  .carac { background:var(--panneau); border:2px solid var(--bord); border-radius:.8vw; text-align:center; padding:.8vw; }
+  .carac .n { font-size:1vw; color:var(--or); letter-spacing:.1em; }
+  .carac .v { font-size:2.6vw; line-height:1.1; }
+  .carac .m { font-size:1.2vw; color:var(--doux); }
+  .equipement { margin-top:1.2vw; font-size:1.15vw; line-height:1.45; background:var(--panneau); border:2px solid var(--bord); border-radius:.8vw; padding:.9vw 1.2vw; }
+  .equipement b { color:var(--or); font-weight:normal; }
+  .equipement ul { margin:.4vw 0 0; padding-left:1.3vw; }
+  .chargement { flex:1; display:flex; align-items:center; justify-content:center; font-size:2vw; color:var(--or); text-align:center; }
+
   /* Réglages */
-  .reglages { position:fixed; inset:0; background:rgba(8,6,4,.97); display:none; align-items:center; justify-content:center; z-index:10; }
+  .reglages { position:fixed; inset:0; background:rgba(8,6,4,.97); display:none; align-items:center; justify-content:center; z-index:20; }
   .reglages.ouvert { display:flex; }
-  .boite { width:min(76vw,1300px); background:var(--panneau); border:3px solid var(--bord); border-radius:1vw; padding:2vw 2.4vw; }
+  .boite { width:min(78vw,1350px); background:var(--panneau); border:3px solid var(--bord); border-radius:1vw; padding:2vw 2.4vw; }
   .boite label { display:block; font-size:1.3vw; margin:.9vw 0 .3vw; color:var(--or); }
-  .boite input { width:100%; font-size:1.5vw; padding:.6vw 1vw;
-    font-family:"Roboto Mono","Droid Sans Mono","DejaVu Sans Mono",Consolas,monospace; font-variant-numeric:slashed-zero; letter-spacing:.03em; }
   .boite p { font-size:1.1vw; color:var(--doux); line-height:1.5; margin:.4vw 0; }
-  .ligne { display:flex; gap:1vw; flex-wrap:wrap; margin-top:1.4vw; }
+  .champ { display:block; width:100%; text-align:left; margin:.3vw 0 0; font-size:1.4vw; padding:.6vw 1vw; }
+  .champ .vide { color:var(--doux); font-family:Georgia,serif; font-style:italic; }
   .resultat { font-size:1.25vw; margin-top:1vw; min-height:1.6em; line-height:1.5; }
   .ok { color:#8fd18f; } .ko { color:#ff9b8a; }
-  .champ { display:block; width:100%; text-align:left; margin:.3vw 0 0; font-size:1.4vw; padding:.6vw 1vw;
-    font-family:"Roboto Mono","Droid Sans Mono","DejaVu Sans Mono",Consolas,monospace; font-variant-numeric:slashed-zero; }
-  .champ .vide { color:var(--doux); font-family:Georgia,serif; font-style:italic; }
-  .editeur { position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:flex-start; justify-content:center; z-index:20; padding-top:8vh; }
+
+  /* Fenêtre de texte (clés, dictée, clavier) */
+  .editeur { position:fixed; inset:0; background:rgba(0,0,0,.88); display:none; align-items:flex-start; justify-content:center; z-index:30; padding-top:7vh; }
   .editeur.ouvert { display:flex; }
-  .editeur .boite { width:min(84vw,1500px); }
-  .editeur input { width:100%; font-size:1.7vw; padding:.7vw 1vw;
-    font-family:"Roboto Mono","Droid Sans Mono","DejaVu Sans Mono",Consolas,monospace; font-variant-numeric:slashed-zero; letter-spacing:.03em; }
+  .editeur .boite { width:min(86vw,1500px); }
+  .editeur input { width:100%; font-size:1.8vw; padding:.7vw 1vw; }
 </style>
 </head>
 <body>
@@ -63,10 +102,9 @@
   <div class="carte"><canvas id="canvas"></canvas><div class="vide" id="carteVide">🗺️<br>Appuyez sur « Parler » et dites<br>« nouvelle campagne » pour commencer.</div></div>
   <div class="recit" id="recit">
     <h1>Le Maître du Jeu</h1>
-    <p class="seg narrateur">Appuyez sur le bouton OK de la manette pour parler.</p>
-    <ul class="options">
-      <li><b>« Nouvelle campagne »</b> — trois chapitres au choix</li>
-      <li><b>« Option deux »</b> — choisir une proposition</li>
+    <p class="seg narrateur">Appuyez sur OK pour parler. Les flèches ▲▼ font défiler le récit.</p>
+    <ul class="aide-liste">
+      <li><b>« Nouvelle campagne »</b> — préparer le groupe et choisir un chapitre</li>
       <li><b>« Lance un d20 plus 5 »</b> — jet de dés</li>
       <li><b>« Répète »</b> — réécouter la dernière narration</li>
       <li><b>« Réglages »</b> — clés et sauvegarde</li>
@@ -74,10 +112,6 @@
   </div>
   <div class="barre">
     <button type="button" id="parler" class="principal">🎙️ Parler</button>
-    <form class="saisie" id="saisie">
-      <input id="cmd" autocomplete="off" placeholder="Écrivez votre action…">
-      <button type="submit">Envoyer</button>
-    </form>
     <button type="button" id="rejouer" title="Réécouter">🔊 Répéter</button>
     <button type="button" id="ecrire" title="Écrire au clavier">⌨️</button>
     <button type="button" id="ouvrirReglages" title="Réglages">⚙️</button>
@@ -85,17 +119,32 @@
   </div>
 </div>
 
+<!-- Préparation du groupe -->
+<div class="ecran" id="ecranGroupe"></div>
+
+<!-- Choix du chapitre -->
+<div class="ecran" id="ecranOptions">
+  <h1>📜 Choisissez votre chapitre</h1>
+  <p class="sous-titre">Flèches pour parcourir, OK pour commencer l'aventure.</p>
+  <div class="options" id="listeOptions"></div>
+  <div class="ligne">
+    <button type="button" id="autresOptions">🔄 Autres propositions</button>
+    <button type="button" id="fermerOptions">↩️ Retour</button>
+    <span class="statut-ecran" id="statutOptions"></span>
+  </div>
+</div>
+
+<!-- Réglages -->
 <div class="reglages" id="reglages">
   <div class="boite">
     <h1>⚙️ Réglages</h1>
-    <p>Les clés restent uniquement sur cet appareil, jamais sur GitHub. Astuce : l'application Google TV du téléphone permet de coller le texte au lieu de le taper.
-       Dans les champs ci-dessous, le zéro est barré (<b>0</b>) pour ne pas le confondre avec la lettre O.</p>
+    <p>Les clés restent uniquement sur cet appareil, jamais sur GitHub. Appuie sur OK sur un champ pour le modifier. Le zéro est barré (<span class="mono">0</span>) pour ne pas le confondre avec la lettre O.</p>
     <label>Clé Gemini</label>
-    <button type="button" class="champ" id="cleGemini" data-titre="Clé Gemini"></button>
+    <button type="button" class="champ mono" id="cleGemini" data-titre="Clé Gemini"></button>
     <label>Clé ElevenLabs</label>
-    <button type="button" class="champ" id="cleEleven" data-titre="Clé ElevenLabs"></button>
+    <button type="button" class="champ mono" id="cleEleven" data-titre="Clé ElevenLabs"></button>
     <label>Modèle Gemini</label>
-    <button type="button" class="champ" id="modele" data-titre="Modèle Gemini"></button>
+    <button type="button" class="champ mono" id="modele" data-titre="Modèle Gemini"></button>
     <div class="resultat" id="resultatTest"></div>
     <div class="ligne">
       <button type="button" id="tester">✅ Enregistrer et tester</button>
@@ -110,10 +159,11 @@
   </div>
 </div>
 
+<!-- Fenêtre de texte -->
 <div class="editeur" id="editeur">
   <form class="boite" id="formEditeur">
-    <h1 id="titreEditeur">Modifier</h1>
-    <p>Tape ou colle la valeur, puis appuie sur la touche Entrée (→) du clavier. Le zéro est barré (0) ; la lettre O ne l'est pas.</p>
+    <h1 id="titreEditeur"></h1>
+    <p id="aideEditeur"></p>
     <input id="valeurEditeur" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
     <div class="ligne">
       <button type="submit">✔ Valider</button>
@@ -124,15 +174,21 @@
 
 <script src="web/constantes.js"></script>
 <script src="web/moteur.js"></script>
+<script src="web/regles.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const statut = $("statut");
 let occupe = false;
 
-const echapper = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const echapper = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const formater = s => echapper(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*/g, "");
+function statut(html) { document.querySelectorAll(".statut, .statut-ecran").forEach(el => el.innerHTML = html || ""); }
+const attenteHtml = t => `<span class="attente">${echapper(t)}</span>`;
 
-// ================= Affichage =================
+// ================= Affichage du jeu =================
 async function afficher(rep, entendu) {
+  if (rep.type === "preparation") { demarrerPreparation(); return; }
+  if (rep.type === "choix") { ouvrirOptions(rep.options); return; }
+
   let html = `<h1>Le Maître du Jeu</h1>`;
   if (entendu) html += `<div class="entendu">Vous : « ${echapper(entendu)} »</div>`;
   if (rep.type === "des") {
@@ -144,139 +200,463 @@ async function afficher(rep, entendu) {
     (rep.segments || []).forEach(s => {
       const nar = s.role === "narrateur";
       const role = nar ? "" : `<span class="role">${echapper(s.role.replace(/_/g, " "))}</span>`;
-      html += `<p class="seg ${nar ? "narrateur" : ""}">${role}${echapper(s.texte)}</p>`;
+      html += `<p class="seg ${nar ? "narrateur" : ""}">${role}${formater(s.texte)}</p>`;
     });
-    if (rep.options?.length) html += `<ul class="options">` + rep.options.map((o, i) => `<li><b>Option ${i + 1}</b> — ${echapper(o.slice(0, 400))}</li>`).join("") + `</ul>`;
   }
   $("recit").innerHTML = html; $("recit").scrollTop = 0;
 
   if (rep.type === "narration") {
     $("carteVide").hidden = true;
     Carte.dessiner($("canvas"), rep.nomCarte, rep.positions || []).catch(e => console.warn(e));
-    if (rep.rejouer && Son.derniere) Son.rejouer();
-    else {
-      statut.innerHTML = `<span class="attente">Le MJ prend la parole…</span>`;
-      const mode = await Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx);
-      statut.textContent = mode === "navigateur" ? "Voix ElevenLabs indisponibles : voix de secours" : "";
-    }
+    if (rep.rejouer && Son.derniere) { Son.rejouer(); return; }
+    statut(attenteHtml("Le MJ prend la parole…"));
+    const res = await Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx);
+    if (res.mode === "annule") return;
+    statut(res.erreur ? `Voix de secours : ${echapper(res.erreur)}`
+      : ($("recit").scrollHeight > $("recit").clientHeight + 10 ? "▲▼ pour faire défiler le récit" : ""));
   }
 }
 
 async function envoyer(texte) {
   texte = (texte || "").trim();
   if (!texte || occupe) return;
-  Son.contexte(); // débloque le son
+  Son.contexte();
   if (/^(réglages?|reglages?|paramètres?)\.?$/i.test(texte)) { ouvrirReglages(); return; }
   if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
   occupe = true;
-  statut.innerHTML = `<span class="attente">Le MJ réfléchit…</span>`;
+  statut(attenteHtml("Le MJ réfléchit…"));
   try {
     const rep = await traiterCommande(texte);
-    statut.textContent = "";
+    statut("");
     await afficher(rep, texte);
   } catch (e) {
     console.error(e);
-    statut.textContent = "";
+    statut("");
     afficher({ type: "erreur", message: e.message }, texte);
-  } finally { occupe = false; fermerSaisie(); $("parler").focus(); }
+  } finally {
+    occupe = false;
+    if (!zoneOuverte()) $("parler").focus();
+  }
 }
 
 // ================= Voix =================
-// 1) Application Google TV : reconnaissance vocale de la TV (window.AndroidApp.ecouter)
-// 2) Navigateur compatible : Web Speech API
+// 1) Application Google TV : écoute par la manette (window.AndroidApp.ecouter)
+// 2) Navigateur d'ordinateur : Web Speech API
+// 3) Sinon : dictée par le clavier de la TV (maintenir le bouton micro de la manette)
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let reco = null;
+let reco = null, destinationVoix = null, boutonEcoute = null;
 
-function debutEcoute() { $("parler").classList.add("ecoute"); $("parler").textContent = "🎙️ J'écoute…"; statut.textContent = "Parlez maintenant"; }
-function finEcoute() { $("parler").classList.remove("ecoute"); $("parler").textContent = "🎙️ Parler"; if (statut.textContent === "Parlez maintenant") statut.textContent = ""; }
-
-window.resultatVoix = texte => { finEcoute(); envoyer(texte); };
-window.erreurVoix = message => {
-  finEcoute();
-  // Écoute directe impossible : on passe par la dictée du clavier (micro de la manette)
-  if (/introuvable/i.test(message || "")) { modeDictee(); return; }
-  statut.textContent = message || ""; $("parler").focus();
-};
-
-// Dictée : le clavier de la TV s'ouvre, on maintient le bouton micro de la manette et on parle.
-// La phrase est envoyée automatiquement après une courte pause.
-let minuterieDictee = null, dicteeActive = false;
-function modeDictee() {
-  dicteeActive = true;
-  ouvrirSaisie();
-  $("cmd").placeholder = "Maintiens le bouton 🎙️ de la manette et parle…";
-  statut.textContent = "Dictée : envoi automatique après ta phrase";
+function debutEcoute() {
+  boutonEcoute = document.activeElement?.tagName === "BUTTON" ? document.activeElement : $("parler");
+  boutonEcoute.classList.add("ecoute");
+  statut("🎙️ Parlez maintenant");
 }
-$("cmd").addEventListener("input", () => {
-  if (!dicteeActive) return;
-  clearTimeout(minuterieDictee);
-  if ($("cmd").value.trim()) minuterieDictee = setTimeout(() => envoyer($("cmd").value), 2500);
-});
+function finEcoute() {
+  document.querySelectorAll(".ecoute").forEach(b => b.classList.remove("ecoute"));
+  if (/Parlez maintenant/.test($("statut").textContent)) statut("");
+}
 
-function ecouter() {
+function demanderVoix(cible) {
   if (occupe) return;
   Son.contexte();
+  destinationVoix = cible;
   if (window.AndroidApp?.ecouter) { debutEcoute(); window.AndroidApp.ecouter(); return; }
-  // Ancienne version de l'appli ou navigateur de la TV : dictée par le clavier (micro de la manette)
-  if (window.AndroidApp || /Android/i.test(navigator.userAgent) || !SR) { modeDictee(); return; }
-  if (SR) {
+  if (SR && !/Android/i.test(navigator.userAgent)) {
     if (!reco) {
       reco = new SR(); reco.lang = "fr-FR"; reco.interimResults = false; reco.maxAlternatives = 1;
       reco.onresult = e => window.resultatVoix(e.results[0][0].transcript);
-      reco.onerror = e => window.erreurVoix(e.error === "no-speech" ? "Je n'ai rien entendu, réessaie."
-        : e.error === "not-allowed" || e.error === "service-not-allowed" ? "Le navigateur n'a pas accès au micro de la TV : utilise l'application Table D&D."
-        : `Micro indisponible (${e.error}). Utilise l'application Table D&D.`);
+      reco.onerror = e => window.erreurVoix(e.error === "no-speech" ? "Je n'ai rien entendu, réessaie." : `Micro indisponible (${e.error}).`);
       reco.onend = () => finEcoute();
     }
     debutEcoute();
     try { reco.start(); } catch { finEcoute(); }
     return;
   }
+  dictee(cible);
 }
-window.ecouterVoix = ecouter;
-$("parler").addEventListener("click", ecouter);
+function dictee(cible) {
+  ouvrirEditeur({ titre: "🎙️ Dictée", dictee: true, surValider: cible,
+    aide: "Maintiens le bouton micro de la manette et parle. Ta phrase est validée toute seule après une courte pause." });
+}
+window.resultatVoix = texte => { finEcoute(); const cible = destinationVoix || envoyer; destinationVoix = null; cible(texte); };
+window.erreurVoix = message => {
+  finEcoute();
+  const cible = destinationVoix || envoyer; destinationVoix = null;
+  if (/introuvable/i.test(message || "")) { dictee(cible); return; }
+  statut(echapper(message || ""));
+  boutonEcoute?.focus();
+};
+window.ecouterVoix = () => { if (!zoneOuverte()) demanderVoix(envoyer); };
 
-// ================= Saisie au clavier (secours) =================
-function ouvrirSaisie() { $("saisie").classList.add("visible"); $("parler").hidden = true; $("cmd").focus(); }
-function fermerSaisie() {
-  $("saisie").classList.remove("visible"); $("parler").hidden = false; $("cmd").value = "";
-  clearTimeout(minuterieDictee); dicteeActive = false; $("cmd").placeholder = "Écrivez votre action…";
-  if (/^Dictée/.test(statut.textContent)) statut.textContent = "";
-}
-$("ecrire").addEventListener("click", ouvrirSaisie);
-$("saisie").addEventListener("submit", e => { e.preventDefault(); envoyer($("cmd").value); });
+$("parler").addEventListener("click", () => demanderVoix(envoyer));
+$("ecrire").addEventListener("click", () => ouvrirEditeur({ titre: "⌨️ Votre action", aide: "Écris ce que font les aventuriers, puis valide.", surValider: envoyer }));
 $("rejouer").addEventListener("click", () => { Son.contexte(); Son.rejouer(); });
 
+// ================= Fenêtre de texte (clés, dictée, clavier) =================
+let editeurCfg = null, retourFocus = null, minuterieDictee = null;
+function ouvrirEditeur(cfg) {
+  editeurCfg = cfg; retourFocus = document.activeElement;
+  $("titreEditeur").textContent = cfg.titre;
+  $("aideEditeur").textContent = cfg.aide || "";
+  $("valeurEditeur").value = cfg.valeur || "";
+  $("valeurEditeur").classList.toggle("mono", !!cfg.mono);
+  $("valeurEditeur").placeholder = cfg.dictee ? "Maintiens 🎙️ sur la manette et parle…" : "";
+  $("editeur").classList.add("ouvert");
+  $("valeurEditeur").focus();
+}
+function fermerEditeur() {
+  clearTimeout(minuterieDictee);
+  $("editeur").classList.remove("ouvert"); editeurCfg = null;
+  (retourFocus && retourFocus.offsetParent !== null ? retourFocus : $("parler")).focus();
+}
+$("valeurEditeur").addEventListener("input", () => {
+  if (!editeurCfg?.dictee) return;
+  clearTimeout(minuterieDictee);
+  if ($("valeurEditeur").value.trim()) minuterieDictee = setTimeout(() => $("formEditeur").requestSubmit(), 2500);
+});
+$("formEditeur").addEventListener("submit", e => {
+  e.preventDefault();
+  const cfg = editeurCfg, valeur = $("valeurEditeur").value;
+  fermerEditeur();
+  cfg?.surValider?.(valeur);
+});
+$("annulerEditeur").addEventListener("click", fermerEditeur);
+
+// ================= Préparation du groupe =================
+const prep = { etape: "nombre", n: 0, i: 0, q: 0, libre: false, descriptions: [], choix: [], libres: [] };
+
+function demarrerPreparation() {
+  if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
+  Object.assign(prep, { etape: "nombre", n: 0, i: 0, q: 0, libre: false, descriptions: [], choix: [], libres: [] });
+  $("ecranGroupe").classList.add("ouvert");
+  dessinerPreparation();
+}
+function fermerPreparation() { $("ecranGroupe").classList.remove("ouvert"); $("parler").focus(); }
+
+function nomsPersonnagesActuels() {
+  const noms = [...(Partie.d.personnages || "").matchAll(/(?:Nom|NOM)\s*:\s*([^\n]+)/g)].map(m => m[1].trim());
+  return noms.join(", ");
+}
+
+function dessinerPreparation() {
+  const e = $("ecranGroupe");
+  if (prep.etape === "nombre") {
+    const existants = (Partie.d.personnages || "").trim();
+    const noms = nomsPersonnagesActuels();
+    e.innerHTML = `
+      <h1>🛡️ Nouvelle campagne</h1>
+      <p class="sous-titre">Combien d'aventuriers autour de la table ?</p>
+      <div class="ligne nombres">${[1, 2, 3, 4, 5, 6].map(k => `<button type="button" data-n="${k}">${k}</button>`).join("")}</div>
+      ${existants ? `<div class="ligne"><button type="button" id="garderPersos">♻️ Garder les personnages actuels</button></div>
+                    <p class="recap">${noms ? "Personnages actuels : " + echapper(noms) : "Les fiches de personnages actuelles seront réutilisées."}</p>` : ""}
+      <div class="ligne"><button type="button" id="annulerPrep">↩️ Annuler</button></div>
+      <div class="statut-ecran"></div>`;
+    e.querySelectorAll("[data-n]").forEach(b => b.addEventListener("click", () => {
+      prep.n = +b.dataset.n; prep.i = 0; prep.q = 0; prep.libre = false;
+      prep.descriptions = Array(prep.n).fill(""); prep.choix = Array.from({ length: prep.n }, () => ({})); prep.libres = [];
+      prep.etape = "joueur"; dessinerPreparation();
+    }));
+    $("garderPersos")?.addEventListener("click", () => { Partie.d.garderPersonnages = true; Partie.sauver(); fermerPreparation(); proposerChapitres(); });
+    $("annulerPrep").addEventListener("click", fermerPreparation);
+    e.querySelector("[data-n]").focus();
+    return;
+  }
+  dessinerQuestion();
+}
+
+// ----- Assistant de création, une question à la fois (règles D&D 5e) -----
+function choixCourant() { return (prep.choix[prep.i] ||= {}); }
+function etapesPersonnage(c) {
+  const peuple = trouver(REGLES.peuples, c.peuple);
+  const classe = trouver(REGLES.classes, c.classe);
+  const equip = (classe?.equipement || []).map((_, k) => "equip" + k);
+  return ["peuple", ...(peuple?.sousRaces ? ["sousRace"] : []), "classe", "historique", ...equip, "alignement", "nom", "trait", "recap"];
+}
+const sansAccents = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[-'’()]/g, " ").replace(/\s+/g, " ").trim();
+
+function questionCourante() {
+  const c = choixCourant(), etapes = etapesPersonnage(c);
+  prep.q = Math.min(prep.q, etapes.length - 1);
+  const etape = etapes[prep.q];
+  const peuple = trouver(REGLES.peuples, c.peuple), classe = trouver(REGLES.classes, c.classe);
+  const hist = trouver(REGLES.historiques, c.historique);
+  if (etape.startsWith("equip")) {
+    const k = +etape.slice(5), lignes = classe.equipement;
+    const recu = [classe.equipementFixe, hist?.equipement].filter(Boolean).join(" ; ");
+    return { etape, titre: `Équipement de départ (${k + 1} sur ${lignes.length}) : que prend-il ?`,
+      aide: `Choix du Manuel des joueurs pour un ${classe.nom.toLowerCase()}.${k === lignes.length - 1 && recu ? ` Il reçoit aussi : ${recu}.` : ""}`,
+      options: lignes[k].map((t, i) => ({ id: String(i), nom: t.charAt(0).toUpperCase() + t.slice(1), desc: "" })) };
+  }
+  switch (etape) {
+    case "peuple": return { etape, titre: "Quel est le peuple de ton personnage ?",
+      aide: "Chaque peuple donne des bonus de caractéristiques et des capacités. Exemple : un nain est robuste, un elfe est agile.",
+      options: REGLES.peuples.map(p => ({ id: p.id, nom: p.nom, desc: p.desc })) };
+    case "sousRace": return { etape, titre: peuple.titreSousRace ? `${peuple.titreSousRace} ?` : `Quelle sorte de ${peuple.nom.toLowerCase()} ?`,
+      aide: peuple.id === "drakeide" ? "La couleur de ton ancêtre dragon détermine ton souffle et ta résistance." : "Chaque variante ajoute son propre bonus.",
+      options: peuple.sousRaces.map(x => ({ id: x.id, nom: x.nom, desc: x.desc })) };
+    case "classe": {
+      const conseil = classesConseillees(c);
+      return { etape, titre: "Quelle est sa classe ?",
+        aide: conseil.length ? `⭐ = la caractéristique principale de cette classe profite des bonus de ton peuple (${peuple.nom}).` : "Toutes les classes conviennent à ce peuple.",
+        options: REGLES.classes.map(k => ({ id: k.id, nom: k.nom, desc: `${k.desc} Dé de vie d${k.de}, ${NOMS_CARACS[k.ordre[0]]}.`, conseil: conseil.includes(k.id) })) };
+    }
+    case "historique": return { etape, titre: "Que faisait-il avant l'aventure ?",
+      aide: `L'historique donne des compétences et de l'équipement. ⭐ = cohérent avec un ${classe.nom.toLowerCase()}.`,
+      options: REGLES.historiques.map(h => ({ id: h.id, nom: h.nom, desc: h.desc, conseil: h.classes.includes(c.classe) })) };
+    case "alignement": return { etape, titre: "Quelle est sa morale ?",
+      aide: `Tous les alignements sont permis.${peuple.alignement ? ` ⭐ = alignement typique des ${peuple.nom.toLowerCase()}s.` : ""}`,
+      options: REGLES.alignements.map(a => ({ id: a.id, nom: a.nom, desc: a.desc, conseil: a.id === peuple.alignement })) };
+    case "nom": return { etape, titre: "Comment s'appelle ton personnage ?", libre: true,
+      aide: `Choisis une idée de nom ${peuple.nom.toLowerCase()}, ou dis le tien avec 🎙️.`,
+      options: peuple.noms.map(n => ({ id: n, nom: n, desc: "" })) };
+    case "trait": return { etape, titre: "Un trait de caractère ?", libre: true,
+      aide: `Idées pour un ${(hist?.nom || "aventurier").toLowerCase()}, ou dis le tien avec 🎙️. Exemple : « curieux mais peureux ».`,
+      options: (hist?.traits || []).map(t => ({ id: t, nom: t, desc: "" })) };
+    default: return { etape: "recap" };
+  }
+}
+
+function repondre(valeur) {
+  const c = choixCourant(), q = questionCourante();
+  if (q.etape === "peuple" && c.peuple !== valeur) { delete c.sousRace; }
+  if (q.etape === "classe" && c.classe !== valeur) Object.keys(c).filter(k => k.startsWith("equip")).forEach(k => delete c[k]);
+  c[q.etape] = valeur;
+  prep.q++;
+  dessinerQuestion();
+}
+
+// Réponse à voix haute : on cherche l'option nommée dans la phrase (la plus longue gagne : « demi-elfe » plutôt que « elfe »)
+function repondreVoix(texte) {
+  const q = questionCourante();
+  if (q.libre) { repondre(texte.trim().replace(/^(je m'appelle|il s'appelle|elle s'appelle|son nom est|c'est)\s+/i, "")); return; }
+  const dit = " " + sansAccents(texte) + " ";
+  let trouve = null, longueur = 0;
+  for (const o of q.options) {
+    for (const nom of [o.nom, o.id, ...o.nom.split(/[()]/)]) {
+      const n = sansAccents(nom);
+      if (n.length > 2 && dit.includes(" " + n + " ") && n.length > longueur) { trouve = o; longueur = n.length; }
+    }
+  }
+  if (!trouve) {
+    const vides = new Set(["avec", "pour", "deux", "une", "des", "les", "arme", "armes", "courante", "guerre", "corps", "dans", "plus", "autre", "exemple", "ton", "donne"]);
+    let meilleur = 0;
+    for (const o of q.options) {
+      const mots = sansAccents(o.nom).split(" ").filter(m => m.length > 3 && !vides.has(m));
+      const n = mots.filter(m => dit.includes(" " + m + " ")).length;
+      if (n > meilleur) { meilleur = n; trouve = o; }
+    }
+  }
+  if (!trouve) {
+    const rang = [/\b(premier|premiere|1)\b/, /\b(deuxieme|second|seconde|2|deux)\b/, /\b(troisieme|3|trois)\b/]
+      .findIndex(re => re.test(sansAccents(texte)));
+    if (rang >= 0 && q.options[rang]) trouve = q.options[rang];
+  }
+  if (trouve) repondre(trouve.id);
+  else statut(`Je n'ai pas reconnu « ${echapper(texte)} ». Choisis avec les flèches ou réessaie.`);
+}
+
+function dessinerQuestion() {
+  const e = $("ecranGroupe"), c = choixCourant();
+  const etapes = etapesPersonnage(c);
+  const entete = `<div class="progression">Aventurier ${prep.i + 1} sur ${prep.n} · ${prep.q < etapes.length - 1 ? `Question ${prep.q + 1} sur ${etapes.length - 1}` : "Récapitulatif"}</div>`;
+
+  if (prep.libre) { dessinerDescriptionLibre(entete); return; }
+  const q = questionCourante();
+
+  if (q.etape === "recap") {
+    const { caracs, pv, de } = calculerPersonnage(c);
+    const peuple = trouver(REGLES.peuples, c.peuple), sr = trouver(peuple.sousRaces, c.sousRace);
+    const dernier = prep.i === prep.n - 1;
+    e.innerHTML = `${entete}
+      <h1>📜 ${echapper(c.nom)}</h1>
+      <div class="fiche">
+        <div class="identite">
+          <b>Peuple :</b> ${echapper(sr ? `${peuple.nom} — ${sr.nom}` : peuple.nom)}<br>
+          <b>Classe :</b> ${echapper(trouver(REGLES.classes, c.classe).nom)} (niveau 1)<br>
+          <b>Historique :</b> ${echapper(trouver(REGLES.historiques, c.historique).nom)}<br>
+          <b>Alignement :</b> ${echapper(trouver(REGLES.alignements, c.alignement).nom)}<br>
+          <b>Trait :</b> ${echapper(c.trait)}<br>
+          <b>Points de vie :</b> ${pv} (dé de vie d${de})
+          <p class="recap">Caractéristiques : tableau standard (15, 14, 13, 12, 10, 8) réparti selon la classe, plus les bonus du peuple. Le Maître du Jeu complétera la fiche (compétences, sorts, capacités).</p>
+        </div>
+        <div>
+          <div class="caracs">${CARACS.map(k => `<div class="carac"><div class="n">${NOMS_CARACS[k]}</div><div class="v">${caracs[k]}</div><div class="m">${signe(modificateur(caracs[k]))}</div></div>`).join("")}</div>
+          <div class="equipement"><b>🎒 Équipement de départ</b><ul>${(() => { const eq = equipementPersonnage(c); return [...eq.classe, eq.historique].filter(Boolean).map(t => `<li>${echapper(t.charAt(0).toUpperCase() + t.slice(1))}</li>`).join(""); })()}</ul></div>
+        </div>
+      </div>
+      <div class="ligne">
+        <button type="button" id="validerPerso" class="principal">${dernier ? "✔ Terminer le groupe" : "✔ Personnage suivant"}</button>
+        <button type="button" id="precedent">↩️ Modifier</button>
+        <button type="button" id="recommencer">🔄 Recommencer ce personnage</button>
+      </div>
+      <div class="statut-ecran"></div>`;
+    $("validerPerso").addEventListener("click", () => {
+      prep.descriptions[prep.i] = resumePersonnage(c);
+      if (!dernier) { prep.i++; prep.q = 0; prep.libre = false; dessinerQuestion(); return; }
+      terminerGroupe();
+    });
+    $("precedent").addEventListener("click", reculer);
+    $("recommencer").addEventListener("click", () => { prep.choix[prep.i] = {}; prep.q = 0; dessinerQuestion(); });
+    $("validerPerso").focus();
+    return;
+  }
+
+  const n = q.options.length;
+  const colonnes = n <= 3 ? n : n === 4 ? 2 : n <= 9 ? 3 : 4;
+  const actuel = c[q.etape];
+  e.innerHTML = `${entete}
+    <h1 class="question">${echapper(q.titre)}</h1>
+    <p class="sous-titre">${echapper(q.aide)}</p>
+    <div class="choix" id="grilleChoix" style="grid-template-columns:repeat(${colonnes}, 1fr)">
+      ${q.options.map(o => `<button type="button" class="carte-choix ${o.conseil ? "recommande" : ""}" data-choix="${echapper(o.id)}">
+          ${o.conseil ? `<span class="conseil">⭐</span>` : ""}<span class="nom">${echapper(o.nom)}</span>${o.desc ? `<span class="desc">${echapper(o.desc)}</span>` : ""}
+        </button>`).join("")}
+    </div>
+    <div class="ligne">
+      <button type="button" id="repondreVoix">🎙️ ${q.libre ? (q.etape === "nom" ? "Dire un autre nom" : "Dire mon propre trait") : "Répondre à voix haute"}</button>
+      ${q.libre ? `<button type="button" id="ecrireReponse">⌨️</button>` : ""}
+      <button type="button" id="precedent">↩️ ${prep.q ? "Question précédente" : (prep.i ? "Personnage précédent" : "Nombre de joueurs")}</button>
+      ${prep.q === 0 ? `<button type="button" id="modeLibre">💬 Décrire librement à la place</button>` : ""}
+    </div>
+    <div class="statut-ecran"></div>`;
+  e.querySelectorAll("[data-choix]").forEach(b => b.addEventListener("click", () => repondre(b.dataset.choix)));
+  $("repondreVoix").addEventListener("click", () => demanderVoix(repondreVoix));
+  $("ecrireReponse")?.addEventListener("click", () => ouvrirEditeur({ titre: q.titre, valeur: c[q.etape] || "", surValider: v => { if (v.trim()) repondre(v.trim()); } }));
+  $("precedent").addEventListener("click", reculer);
+  $("modeLibre")?.addEventListener("click", () => { prep.libre = true; dessinerQuestion(); });
+  ajusterTaille($("grilleChoix"), ".carte-choix", 1.25);
+  const cible = (actuel && [...e.querySelectorAll("[data-choix]")].find(b => b.dataset.choix === actuel))
+    || e.querySelector(".carte-choix.recommande") || e.querySelector("[data-choix]");
+  cible.focus();
+}
+
+function reculer() {
+  if (prep.libre) { prep.libre = false; prep.q = 0; dessinerQuestion(); return; }
+  if (prep.q > 0) { prep.q--; dessinerQuestion(); return; }
+  if (prep.i > 0) { prep.i--; prep.q = etapesPersonnage(choixCourant()).length - 1; prep.libre = !!prep.libres[prep.i]; dessinerQuestion(); return; }
+  prep.etape = "nombre"; dessinerPreparation();
+}
+
+function terminerGroupe() {
+  Partie.d.joueurs = prep.descriptions.slice(); Partie.d.garderPersonnages = false; Partie.sauver();
+  fermerPreparation(); proposerChapitres();
+}
+
+// Ancienne méthode : le joueur décrit son personnage en une phrase
+function dessinerDescriptionLibre(entete) {
+  const e = $("ecranGroupe");
+  const d = prep.libres[prep.i] || "", dernier = prep.i === prep.n - 1;
+  e.innerHTML = `${entete}
+    <h1 class="question">Décris ton personnage</h1>
+    <p class="sous-titre">Son nom, son peuple, sa classe et un trait de caractère.<br>Exemple : « Je m'appelle Thorin, un nain guerrier bourru qui se méfie de la magie. »</p>
+    <div class="description-perso ${d ? "" : "vide"}">${d ? echapper(d) : "(pas encore de description)"}</div>
+    <div class="ligne">
+      <button type="button" id="decrire" class="principal">🎙️ Décrire</button>
+      <button type="button" id="suivant">${dernier ? "✔ Terminer le groupe" : "✔ Personnage suivant"}</button>
+      <button type="button" id="ecrirePerso">⌨️</button>
+      <button type="button" id="precedent">↩️ Questions pas à pas</button>
+    </div>
+    <div class="statut-ecran"></div>`;
+  const enregistrer = t => { if (!t.trim()) return; prep.libres[prep.i] = t.trim(); dessinerQuestion(); $("suivant").focus(); };
+  $("decrire").addEventListener("click", () => demanderVoix(enregistrer));
+  $("ecrirePerso").addEventListener("click", () => ouvrirEditeur({ titre: `⌨️ Personnage du joueur ${prep.i + 1}`, valeur: d, surValider: enregistrer }));
+  $("suivant").addEventListener("click", () => {
+    if (!prep.libres[prep.i]) { statut("Décris d'abord ce personnage avec 🎙️ Décrire."); $("decrire").focus(); return; }
+    prep.descriptions[prep.i] = prep.libres[prep.i];
+    if (!dernier) { prep.i++; prep.q = 0; prep.libre = false; dessinerQuestion(); return; }
+    terminerGroupe();
+  });
+  $("precedent").addEventListener("click", reculer);
+  (d ? $("suivant") : $("decrire")).focus();
+}
+
+// Réduit le texte d'une grille jusqu'à ce que chaque carte tienne entièrement
+function ajusterTaille(conteneur, selecteur, depart) {
+  if (!conteneur) return;
+  let taille = depart;
+  conteneur.style.fontSize = taille + "vw";
+  const deborde = () => conteneur.scrollHeight > conteneur.clientHeight + 2 ||
+    [...conteneur.querySelectorAll(selecteur)].some(c => c.scrollHeight > c.clientHeight + 2);
+  while (deborde() && taille > 0.7) { taille -= 0.05; conteneur.style.fontSize = taille.toFixed(2) + "vw"; }
+}
+
+// ================= Choix du chapitre =================
+async function proposerChapitres() {
+  $("ecranOptions").classList.add("ouvert");
+  $("listeOptions").innerHTML = `<div class="chargement attente" style="grid-column:1 / span 3">Le Maître du Jeu prépare trois aventures pour votre groupe…</div>`;
+  statut("");
+  $("fermerOptions").focus();
+  occupe = true;
+  try {
+    const rep = await genererChapitres();
+    occupe = false;
+    ouvrirOptions(rep.options);
+  } catch (e) {
+    $("listeOptions").innerHTML = `<div class="chargement" style="grid-column:1 / span 3">⚠️ ${echapper(e.message)}</div>`;
+    $("autresOptions").focus();
+  } finally { occupe = false; }
+}
+
+function ouvrirOptions(options) {
+  options = (options || []).map(o => typeof o === "string" ? { titre: "", ambiance: "", description: o } : o);
+  $("ecranOptions").classList.add("ouvert");
+  $("listeOptions").innerHTML = options.map((o, k) => `
+    <button type="button" class="carte-option" data-option="${k + 1}">
+      <span class="num">Option ${k + 1}</span>
+      ${o.titre ? `<span class="titre">${formater(o.titre)}</span>` : ""}
+      ${o.ambiance ? `<span class="ambiance">${formater(o.ambiance)}</span>` : ""}
+      <span class="desc">${formater(o.description)}</span>
+    </button>`).join("");
+  $("listeOptions").querySelectorAll("[data-option]").forEach(b => b.addEventListener("click", () => choisirOption(+b.dataset.option)));
+  ajusterTexteOptions();
+  $("listeOptions").querySelector("[data-option]")?.focus();
+}
+
+// Réduit la taille du texte jusqu'à ce que les trois options tiennent entièrement à l'écran
+function ajusterTexteOptions() {
+  const liste = $("listeOptions");
+  let taille = 1.4;
+  liste.style.fontSize = taille + "vw";
+  const deborde = () => [...liste.querySelectorAll(".carte-option")].some(c => c.scrollHeight > c.clientHeight + 2);
+  while (deborde() && taille > 0.7) { taille -= 0.05; liste.style.fontSize = taille.toFixed(2) + "vw"; }
+}
+window.addEventListener("resize", () => { if (ouvert("ecranOptions")) ajusterTexteOptions(); });
+
+async function choisirOption(num) {
+  if (occupe) return;
+  $("ecranOptions").classList.remove("ouvert");
+  occupe = true;
+  statut(attenteHtml("Le Maître du Jeu commence l'histoire…"));
+  $("recit").innerHTML = `<h1>Le Maître du Jeu</h1><p class="seg narrateur attente">L'aventure commence…</p>`;
+  $("parler").focus();
+  try {
+    const rep = await lancerAventure(num, Partie.d.garderPersonnages);
+    statut("");
+    await afficher(rep, `Option ${num}`);
+  } catch (e) {
+    statut("");
+    afficher({ type: "erreur", message: e.message }, `Option ${num}`);
+  } finally { occupe = false; if (!zoneOuverte()) $("parler").focus(); }
+}
+$("autresOptions").addEventListener("click", () => { if (!occupe) proposerChapitres(); });
+$("fermerOptions").addEventListener("click", () => { $("ecranOptions").classList.remove("ouvert"); $("parler").focus(); });
+
 // ================= Réglages =================
-let confirmationEffacer = false;
 const valeursChamps = { cleGemini: "", cleEleven: "", modele: "" };
 function definirChamp(id, valeur) {
   valeursChamps[id] = valeur || "";
   $(id).innerHTML = valeur ? echapper(valeur) : `<span class="vide">Appuie sur OK pour entrer la valeur</span>`;
 }
-let champEnEdition = null;
-function ouvrirEditeur(id) {
-  champEnEdition = id;
-  $("titreEditeur").textContent = $(id).dataset.titre;
-  $("valeurEditeur").value = valeursChamps[id];
-  $("editeur").classList.add("ouvert");
-  $("valeurEditeur").focus();
-}
-function fermerEditeur() { $("editeur").classList.remove("ouvert"); if (champEnEdition) $(champEnEdition).focus(); champEnEdition = null; }
-const editeurOuvert = () => $("editeur").classList.contains("ouvert");
-["cleGemini", "cleEleven", "modele"].forEach(id => $(id).addEventListener("click", () => ouvrirEditeur(id)));
-$("formEditeur").addEventListener("submit", e => {
-  e.preventDefault();
-  const id = champEnEdition;
-  definirChamp(id, Reglages.nettoyer($("valeurEditeur").value));
-  fermerEditeur();
-  enregistrerCles();
-  // Après une clé, on passe directement à la suivante
-  const suivant = { cleGemini: "cleEleven", cleEleven: "tester", modele: "tester" }[id];
-  if (suivant) $(suivant).focus();
-});
-$("annulerEditeur").addEventListener("click", fermerEditeur);
+["cleGemini", "cleEleven", "modele"].forEach(id => $(id).addEventListener("click", () => ouvrirEditeur({
+  titre: $(id).dataset.titre, valeur: valeursChamps[id], mono: true,
+  aide: "Tape ou colle la valeur, puis appuie sur Entrée (→). Le zéro est barré (0), la lettre O ne l'est pas.",
+  surValider: v => {
+    definirChamp(id, Reglages.nettoyer(v)); enregistrerCles();
+    ({ cleGemini: $("cleEleven"), cleEleven: $("tester"), modele: $("tester") })[id].focus();
+  },
+})));
 
+let confirmationEffacer = false;
 function ouvrirReglages(message) {
   const r = Reglages.lire();
   definirChamp("cleGemini", r.gemini); definirChamp("cleEleven", r.eleven); definirChamp("modele", r.modele || MJ.GEMINI_MODEL_DEFAUT);
@@ -285,8 +665,7 @@ function ouvrirReglages(message) {
   $("reglages").classList.add("ouvert");
   (r.gemini ? $("tester") : $("cleGemini")).focus();
 }
-function fermerReglages() { $("reglages").classList.remove("ouvert"); $("parler").focus(); }
-const reglagesOuverts = () => $("reglages").classList.contains("ouvert");
+function fermerReglages() { $("reglages").classList.remove("ouvert"); (zoneOuverte() ? elementsNavigables()[0] : $("parler"))?.focus(); }
 
 function enregistrerCles() {
   const r = { gemini: valeursChamps.cleGemini, eleven: valeursChamps.cleEleven, modele: valeursChamps.modele || MJ.GEMINI_MODEL_DEFAUT };
@@ -298,7 +677,7 @@ $("tester").addEventListener("click", async () => {
   const r = enregistrerCles();
   if (!r.gemini || !r.eleven) { $("resultatTest").innerHTML = `<span class="ko">Il manque une clé.</span>`; return; }
   Son.contexte();
-  $("resultatTest").innerHTML = `<span class="attente">Test des clés en cours…</span>`;
+  $("resultatTest").innerHTML = attenteHtml("Test des clés en cours…");
   const res = await testerCles();
   const ligne = (nom, v) => v === "ok" ? `<span class="ok">✔ ${nom} fonctionne</span>` : `<span class="ko">✘ ${nom} : ${echapper(v)}</span>`;
   $("resultatTest").innerHTML = ligne("Gemini", res.gemini) + "<br>" + ligne("ElevenLabs", res.eleven) +
@@ -306,7 +685,6 @@ $("tester").addEventListener("click", async () => {
   (res.gemini === "ok" ? $("fermerReglages") : $("cleGemini")).focus();
 });
 $("fermerReglages").addEventListener("click", () => { enregistrerCles(); fermerReglages(); });
-
 
 $("exporter").addEventListener("click", () => { Partie.exporter(); $("resultatTest").innerHTML = `<span class="ok">Sauvegarde exportée.</span>`; });
 $("importer").addEventListener("click", () => $("fichierImport").click());
@@ -324,7 +702,7 @@ $("effacer").addEventListener("click", () => {
     return;
   }
   confirmationEffacer = false;
-  Partie.effacer(); Son.derniere = null;
+  Son.arreterVoix(); Partie.effacer(); Son.derniere = null;
   $("effacer").textContent = "🗑️ Nouvelle partie vierge";
   $("resultatTest").innerHTML = `<span class="ok">Nouvelle partie vierge prête.</span>`;
   $("recit").innerHTML = `<h1>Le Maître du Jeu</h1><p class="seg narrateur">Nouvelle partie. Dites « nouvelle campagne ».</p>`;
@@ -333,9 +711,11 @@ $("effacer").addEventListener("click", () => {
 $("ouvrirReglages").addEventListener("click", () => ouvrirReglages());
 
 // ================= Navigation à la manette =================
-// Les flèches vont vers l'élément le plus proche dans leur direction.
+const ouvert = id => $(id).classList.contains("ouvert");
+const zoneOuverte = () => ["editeur", "reglages", "ecranOptions", "ecranGroupe"].find(ouvert) || null;
 function elementsNavigables() {
-  const zone = editeurOuvert() ? $("editeur") : reglagesOuverts() ? $("reglages") : document.querySelector(".barre");
+  const z = zoneOuverte();
+  const zone = z ? $(z) : document.querySelector(".barre");
   return [...zone.querySelectorAll("input:not([type=file]), button")].filter(el => el.offsetParent !== null && !el.disabled);
 }
 function deplacer(direction) {
@@ -351,37 +731,45 @@ function deplacer(direction) {
     const dx = bx - ax, dy = by - ay;
     const ok = direction === "ArrowRight" ? dx > 5 : direction === "ArrowLeft" ? dx < -5 : direction === "ArrowDown" ? dy > 5 : dy < -5;
     if (!ok) continue;
-    // Même rangée (pour gauche/droite) ou même colonne (pour haut/bas) : fortement prioritaire
     const aligne = horizontal ? (b.top < a.bottom && b.bottom > a.top) : (b.left < a.right && b.right > a.left);
     const s = (aligne ? 0 : 100000) + (horizontal ? Math.abs(dx) + Math.abs(dy) * 2.5 : Math.abs(dy) + Math.abs(dx) * 0.5);
     if (s < score) { score = s; meilleur = el; }
   }
-  meilleur?.focus();
+  if (meilleur) { meilleur.focus(); return; }
+  // Rien dans cette direction sur l'écran de jeu : ▲▼ font défiler le récit
+  if (!zoneOuverte() && !horizontal) {
+    const r = $("recit");
+    r.scrollTop += (direction === "ArrowDown" ? 1 : -1) * r.clientHeight * 0.6;
+  }
 }
 const FLECHES = { 37: "ArrowLeft", 38: "ArrowUp", 39: "ArrowRight", 40: "ArrowDown", 19: "ArrowUp", 20: "ArrowDown", 21: "ArrowLeft", 22: "ArrowRight" };
 document.addEventListener("keydown", e => {
   const touche = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ? e.key : FLECHES[e.keyCode];
   if (!touche) return;
   const actif = document.activeElement;
-  // Dans un champ texte, gauche/droite déplacent le curseur, sauf au bord du texte
-  if (actif?.tagName === "INPUT" && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+  if (actif?.tagName === "INPUT" && (touche === "ArrowLeft" || touche === "ArrowRight")) {
     const debut = actif.selectionStart ?? 0, fin = actif.selectionEnd ?? 0, n = actif.value.length;
     if ((touche === "ArrowLeft" && debut > 0) || (touche === "ArrowRight" && fin < n)) return;
   }
   e.preventDefault(); e.stopPropagation();
   deplacer(touche);
 }, true);
+
 // Bouton Retour (appelé aussi par l'application Android) : renvoie true si la page l'a géré
 window.toucheRetour = () => {
-  if (editeurOuvert()) { fermerEditeur(); return true; }
-  if (reglagesOuverts()) { fermerReglages(); return true; }
-  if ($("saisie").classList.contains("visible")) { fermerSaisie(); $("parler").focus(); return true; }
+  if (ouvert("editeur")) { fermerEditeur(); return true; }
+  if (ouvert("reglages")) { fermerReglages(); return true; }
+  if (ouvert("ecranOptions")) { $("ecranOptions").classList.remove("ouvert"); $("parler").focus(); return true; }
+  if (ouvert("ecranGroupe")) {
+    if (prep.etape === "joueur") reculer();
+    else fermerPreparation();
+    return true;
+  }
   return false;
 };
 document.addEventListener("keydown", e => {
   if (["Escape", "GoBack", "BrowserBack"].includes(e.key) && window.toucheRetour()) e.preventDefault();
-  // Si rien n'est sélectionné, OK donne la main au bouton Parler
-  if (e.key === "Enter" && (!document.activeElement || document.activeElement === document.body)) { e.preventDefault(); $("parler").focus(); }
+  if (e.key === "Enter" && (!document.activeElement || document.activeElement === document.body)) { e.preventDefault(); (elementsNavigables()[0] || $("parler")).focus(); }
 });
 
 // ================= Démarrage =================
