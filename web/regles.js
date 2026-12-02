@@ -214,3 +214,32 @@ function resumePersonnage(choix) {
     `Points de vie niveau 1 : ${pv} (dé de vie d${de}). Trait de caractère : ${choix.trait || "à définir"}. ${choix.passe ? `Son passé : ${choix.passe}. ` : ""}` +
     `Équipement de départ : ${[...equipementPersonnage(choix).classe, equipementPersonnage(choix).historique].filter(Boolean).join(" ; ")}.`;
 }
+
+// ---------- Fiche structurée (affichée à l'écran et tenue à jour par le MJ) ----------
+const bonusMaitrise = niveau => 2 + Math.floor((Math.max(1, niveau) - 1) / 4);
+
+// Fiche de départ construite à partir des choix de l'assistant ; le MJ complète CA, compétences, sorts…
+function ficheDepuisChoix(choix) {
+  const peuple = trouver(REGLES.peuples, choix.peuple), sr = trouver(peuple?.sousRaces, choix.sousRace);
+  const classe = trouver(REGLES.classes, choix.classe), hist = trouver(REGLES.historiques, choix.historique);
+  const { caracs, pv } = calculerPersonnage(choix);
+  const eq = equipementPersonnage(choix);
+  const po = +(((eq.historique || "").match(/(\d+)\s*po/) || [])[1] || 0);
+  return {
+    nom: choix.nom || "Sans nom",
+    peuple: sr ? (peuple.id === "drakeide" ? `Drakéide (${sr.nom.toLowerCase()})` : sr.nom) : (peuple?.nom || ""),
+    classe: classe?.nom || "", niveau: 1, historique: hist?.nom || "",
+    alignement: trouver(REGLES.alignements, choix.alignement)?.nom || "",
+    pv, pvMax: pv, ca: null, caracs,
+    sauvegardes: [], competences: [], capacites: [], sorts: [], emplacements: "",
+    inventaire: [...eq.classe, (eq.historique || "").replace(/\s*et\s*\d+\s*po\s*$/, "")].filter(Boolean),
+    po, trait: choix.trait || "", passe: choix.passe || "",
+  };
+}
+
+// Dé de vie d'une classe à partir de son nom (« Guerrier », « Rôdeur »…)
+function deDeVie(nomClasse) {
+  const n = (nomClasse || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const c = REGLES.classes.find(k => n.includes(k.nom.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")));
+  return c?.de || 8;
+}
