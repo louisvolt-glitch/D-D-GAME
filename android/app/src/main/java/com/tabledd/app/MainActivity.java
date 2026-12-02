@@ -2,8 +2,10 @@ package com.tabledd.app;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -201,8 +203,49 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
-    /** Fonctions appelables depuis la page : window.AndroidApp.ecouter(), window.AndroidApp.exporter(texte, nom) */
+    /** Fonctions appelables depuis la page : ecouter(), exporter(texte, nom), sauvegardeAuto(texte, nom) */
     private class PontAndroid {
+        /**
+         * Sauvegarde automatique : un fichier par campagne dans Téléchargements/TableDnD, réécrit à chaque fois.
+         * Silencieux ; renvoie true si l'écriture a réussi.
+         */
+        @JavascriptInterface
+        public boolean sauvegardeAuto(String texte, String nomFichier) {
+            try {
+                byte[] octets = texte.getBytes(StandardCharsets.UTF_8);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    Uri collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                    String dossier = Environment.DIRECTORY_DOWNLOADS + "/TableDnD/";
+                    Uri uri = null;
+                    try (Cursor c = getContentResolver().query(collection,
+                            new String[]{MediaStore.MediaColumns._ID},
+                            MediaStore.MediaColumns.DISPLAY_NAME + "=? AND " + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                            new String[]{nomFichier, dossier}, null)) {
+                        if (c != null && c.moveToFirst()) uri = ContentUris.withAppendedId(collection, c.getLong(0));
+                    }
+                    if (uri == null) {
+                        ContentValues v = new ContentValues();
+                        v.put(MediaStore.MediaColumns.DISPLAY_NAME, nomFichier);
+                        v.put(MediaStore.MediaColumns.MIME_TYPE, "application/json");
+                        v.put(MediaStore.MediaColumns.RELATIVE_PATH, dossier);
+                        uri = getContentResolver().insert(collection, v);
+                    }
+                    if (uri == null) return false;
+                    try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                        if (out == null) return false;
+                        out.write(octets);
+                    }
+                } else {
+                    File dossier = new File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "TableDnD");
+                    if (!dossier.exists() && !dossier.mkdirs()) return false;
+                    try (FileOutputStream out = new FileOutputStream(new File(dossier, nomFichier))) { out.write(octets); }
+                }
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
         @JavascriptInterface
         public void ecouter() {
             runOnUiThread(MainActivity.this::lancerReconnaissance);
