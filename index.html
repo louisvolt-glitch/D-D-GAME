@@ -66,8 +66,9 @@
   .carte-choix .desc { color:#d9ccb6; font-size:.95em; }
   .carte-choix .conseil { position:absolute; top:.7vw; right:.9vw; color:var(--or); font-size:1.1em; }
   .carte-choix.recommande { border-color:#8a6d2e; }
+  .reglages .boite { max-height:96vh; overflow-y:auto; }
   .fiche { display:grid; grid-template-columns:1.2fr 1fr; gap:2vw; flex:1; min-height:0; }
-  .fiche .identite { font-size:1.5vw; line-height:1.6; }
+  .fiche .identite { font-size:1.25vw; line-height:1.45; overflow-y:auto; }
   .fiche .identite b { color:var(--or); font-weight:normal; }
   .caracs { display:grid; grid-template-columns:repeat(3, 1fr); gap:1vw; align-content:start; }
   .carac { background:var(--panneau); border:2px solid var(--bord); border-radius:.8vw; text-align:center; padding:.8vw; }
@@ -126,6 +127,11 @@
   .groupe-pv { position:absolute; top:.8vw; left:.8vw; display:flex; flex-direction:column; gap:.4vw; z-index:2;
     background:rgba(12,10,8,.78); border:2px solid #3a2f22; border-radius:.8vw; padding:.6vw .8vw; min-width:15vw; }
   .groupe-pv[hidden] { display:none; }
+  .ennemis-pv { left:auto; right:.8vw; border-color:#5a2a22; }
+  .ennemis-pv .titre { color:#ff9b8a; font-size:.95vw; letter-spacing:.08em; text-transform:uppercase; }
+  .resultats-combat { border:2px solid #5a2a22; border-radius:.8vw; padding:.6vw 1vw; margin:.6vw 0 1vw; background:#24140f; font-size:1.05vw; }
+  .resultats-combat .titre { color:#ff9b8a; letter-spacing:.08em; text-transform:uppercase; font-size:.95vw; margin-bottom:.3vw; }
+  .resultats-combat div { margin:.2vw 0; }
   .pv-ligne { display:grid; grid-template-columns:1fr auto; gap:.15vw .6vw; align-items:center; font-size:1.05vw; }
   .pv-ligne .nom { color:#fff3dc; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:12vw; }
   .pv-ligne .val { color:var(--doux); font-size:.9em; }
@@ -149,6 +155,11 @@
   .aide-texte h3 { color:var(--or); font-size:1.05em; margin:1em 0 .3em; letter-spacing:.05em; }
   .etiquette { display:inline-block; font-size:.75em; padding:.1em .6em; border-radius:1em; margin-left:.5em; vertical-align:middle; }
   .etiquette.en-cours { background:#3a2c18; color:var(--or); } .etiquette.accomplie { background:#1f2b1a; color:#8fd18f; } .etiquette.echouee { background:#3b1f14; color:#ff9b8a; }
+  .guide .tdt { display:flex; flex-direction:column; gap:.2vw; margin-right:.6vw; }
+  .guide .tdt .titre { color:var(--or); font-weight:bold; }
+  .guide .tdt .ordre { color:var(--doux); }
+  .guide .tdt .ordre b { color:#fff3dc; text-decoration:underline; }
+  .guide .tdt .ordre .fait { color:#8fd18f; }
   .guide .niveau { background:#3a2c10; border-color:var(--or); font-weight:bold; }
   .gains { font-size:1.4vw; line-height:1.55; }
   .gains li { margin:.35em 0; }
@@ -175,7 +186,7 @@
 </head>
 <body>
 <div class="grille">
-  <div class="carte"><canvas id="canvas"></canvas><div class="groupe-pv" id="groupePV" hidden></div><div class="vide" id="carteVide">🗺️<br>Appuyez sur « Parler » et dites<br>« nouvelle campagne » pour commencer.</div></div>
+  <div class="carte"><canvas id="canvas"></canvas><div class="groupe-pv" id="groupePV" hidden></div><div class="groupe-pv ennemis-pv" id="ennemisPV" hidden></div><div class="vide" id="carteVide">🗺️<br>Appuyez sur « Parler » et dites<br>« nouvelle campagne » pour commencer.</div></div>
   <div class="recit" id="recit">
     <h1>Le Maître du Jeu</h1>
     <p class="seg narrateur">Appuyez sur OK pour parler. Les flèches ▲▼ font défiler le récit.</p>
@@ -280,6 +291,17 @@
     <button type="button" class="champ mono" id="cleEleven" data-titre="Clé ElevenLabs"></button>
     <label>Modèle Gemini</label>
     <button type="button" class="champ mono" id="modele" data-titre="Modèle Gemini"></button>
+    <label>Façon de jouer</label>
+    <button type="button" class="champ" id="optTourDeTable"></button>
+    <button type="button" class="champ" id="optCritiques"></button>
+    <button type="button" class="champ" id="optMonstres"></button>
+    <button type="button" class="champ" id="optMoral"></button>
+    <button type="button" class="champ" id="optBrume"></button>
+    <label>Règles optionnelles du Manuel des joueurs</label>
+    <button type="button" class="champ" id="optDons"></button>
+    <button type="button" class="champ" id="optHumain"></button>
+    <button type="button" class="champ" id="optMulti"></button>
+    <button type="button" class="champ" id="optXP"></button>
     <div class="resultat" id="resultatTest"></div>
     <div class="ligne">
       <button type="button" id="tester">✅ Enregistrer et tester</button>
@@ -290,7 +312,13 @@
       <button type="button" id="importer">📥 Importer une partie</button>
       <button type="button" id="menuDepuisReglages">🏠 Menu principal</button>
     </div>
+    <div class="ligne">
+      <button type="button" id="importerLivre">📖 Importer des livres d'aventure</button>
+      <button type="button" id="retirerLivre">🗑️ Retirer les livres</button>
+    </div>
+    <div class="vide" id="etatLivres"></div>
     <input type="file" id="fichierImport" accept=".json,application/json" hidden>
+    <input type="file" id="fichierLivre" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden>
   </div>
 </div>
 
@@ -308,12 +336,21 @@
 </div>
 
 <script src="web/constantes.js"></script>
+<script src="web/monstres.js"></script>
+<script src="web/sorts.js"></script>
+<script src="web/capacites.js"></script>
 <script src="web/moteur.js"></script>
 <script src="web/regles.js"></script>
+<script src="web/combat.js"></script>
+<script src="web/grille.js"></script>
+<script src="web/livre.js"></script>
 <script src="web/aide.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
+// Partie en pause : le menu a été ouvert pendant le jeu (le MJ se tait jusqu'à « Continuer »)
+let enPause = false;
+let suiteAuto = null, enchainements = 0;
 
 const echapper = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const formater = s => echapper(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*/g, "");
@@ -321,18 +358,19 @@ function statut(html) { document.querySelectorAll(".statut, .statut-ecran").forE
 const attenteHtml = t => `<span class="attente">${echapper(t)}</span>`;
 
 // ================= Affichage du jeu =================
-async function afficher(rep, entendu) {
+async function afficher(rep, entendu, qui = null) {
   if (rep.type === "preparation") { demarrerPreparation(); return; }
   if (rep.type === "choix") { ouvrirOptions(rep.options); return; }
 
   let html = `<h1>Le Maître du Jeu</h1>`;
-  if (entendu) html += `<div class="entendu">Vous : « ${echapper(entendu)} »</div>`;
+  if (entendu) html += `<div class="entendu">${echapper(qui || "Vous")} : « ${echapper(entendu)} »</div>`;
   if (rep.type === "des") {
     html += `<div class="des"><div class="titre">🎲 ${echapper(rep.titre)}</div><div class="total">${rep.total}</div><div class="detail">${echapper(rep.detail)}</div></div>`;
   } else if (rep.type === "erreur") {
     html += `<p class="seg">⚠️ ${echapper(rep.message)}</p>`;
   } else {
     (rep.notifications || []).forEach(n => html += `<div class="notif">${echapper(n)}</div>`);
+    if (rep.resultatsCombat?.length) html += `<div class="resultats-combat"><div class="titre">🎲 Dés lancés par la table</div>${rep.resultatsCombat.map(x => `<div>${echapper(x)}</div>`).join("")}</div>`;
     html += htmlSegments(rep.segments);
   }
   $("recit").innerHTML = html; $("recit").scrollTop = 0;
@@ -341,7 +379,17 @@ async function afficher(rep, entendu) {
     $("carteVide").hidden = true;
     Carte.dessiner($("canvas"), rep.nomCarte, rep.positions || []).catch(e => console.warn(e));
     afficherGroupe();
+    annulerTdt(false);
+    // Attaques ou sauvegardes des monstres résolues par l'application : le MJ les racontera ensuite
+    if (rep.resultatsCombat?.length && rep.attendJets) {
+      Partie.d.resultatsEnAttente = rep.resultatsCombat.join(" ; "); Partie.sauver();
+      statut("🎲 Lancez vos jets de sauvegarde.");
+    } else if (rep.resultatsCombat?.length) {
+      suiteAuto = `[RÉSULTATS LANCÉS PAR L'APPLICATION — ils sont définitifs] ${rep.resultatsCombat.join(" ; ")} Raconte ces résultats tels quels (sans changer les chiffres ni redemander de jet), puis continue : tour suivant ou jets demandés.`;
+      statut(`🎲 ${echapper(rep.resultatsCombat[0])}${rep.resultatsCombat.length > 1 ? " …" : ""}`);
+    }
     afficherGuide(rep.aides, true);
+    if (enPause) { statut(""); ($("continuer") || document.querySelector(".ouvert button"))?.focus(); return; }
     if (rep.rejouer && Son.derniere) { Son.rejouer(suivreLecture); return; }
     statut(attenteHtml("Le MJ prend la parole…"));
     const res = await Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx, suivreLecture);
@@ -351,15 +399,28 @@ async function afficher(rep, entendu) {
   }
 }
 
-async function envoyer(texte, direct = false) {
+// mode : "action" (parole ou clavier : peut être une commande), "suggestion" (action toute prête), "brut" (texte déjà formulé pour le MJ)
+async function envoyer(texte, mode = "action") {
   texte = (texte || "").trim();
   if (!texte || occupe) return;
   Son.contexte();
-  if (/^(réglages?|reglages?|paramètres?)\.?$/i.test(texte)) { ouvrirReglages(); return; }
-  if (/^(aide|les règles|règles?|regles?|comment (on )?joue(r)?)\s*\.?\??$/i.test(texte)) { ouvrirAide(); return; }
+  if (mode === "action" && /^(réglages?|reglages?|paramètres?)\.?$/i.test(texte)) { ouvrirReglages(); return; }
+  if (mode === "action" && /^(aide|les règles|règles?|regles?|comment (on )?joue(r)?)\s*\.?\??$/i.test(texte)) { ouvrirAide(); return; }
   if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
-  if (!direct) {
+  if (mode === "action") {
+    // « Varga, je fouille le coffre » : c'est Varga qui parle
+    const pref = prefixeOrateur(texte);
+    if (pref) {
+      choisirOrateur(pref.nom);
+      texte = pref.reste;
+      if (!texte) { statut(`🎙️ ${echapper(pref.nom)} a la parole.`); afficherGuide(Partie.d.dernier?.aides); return; }
+    }
     const t = sansAccents(texte);
+    // « Je prépare mes sorts », « changer mes sorts »
+    if (/\b(prepare|preparer|changer|change|choisir)\b.*\bsorts?\b/.test(t)) {
+      const qui = [orateur, ...pjNoms()].map(n => ficheParNom(Partie.d.fiches, n)).find(f => f && infoPreparation(f));
+      if (qui) { ouvrirPreparation(qui.nom); return; }
+    }
     // « Lance le dé » alors qu'un jet est demandé : on lance le prochain jet en attente
     const enAttente = guide.jets.findIndex(j => !j.resultat);
     if (enAttente >= 0 && /\b(lance|lancer|jette|jeter|roule|rouler)\b/.test(t) && !/\bd ?\d/.test(t)) { lancerJetGuide(enAttente); return; }
@@ -367,24 +428,42 @@ async function envoyer(texte, direct = false) {
     const m = t.match(/\b(suggestion|idee|action)\s*(?:numero\s*)?(1|2|3|un|une|deux|trois)\b/);
     if (m && guide.suggestions.length) {
       const k = { 1: 0, un: 0, une: 0, 2: 1, deux: 1, 3: 2, trois: 2 }[m[2]];
-      if (guide.suggestions[k]) { texte = sansEmoji(guide.suggestions[k]); direct = true; }
+      if (guide.suggestions[k]) { texte = sansEmoji(guide.suggestions[k]); mode = "suggestion"; }
     }
   }
+  if (mode === "brut-auto" && !texte) return;
+  // Mis en pause entre-temps : la suite attendra « Continuer »
+  if (mode === "brut-auto" && enPause) { Partie.d.suiteEnAttente = texte; Partie.sauver(); return; }
+  const brut = mode === "brut" || mode === "brut-auto";
+  const special = mode === "action" && estCommandeSpeciale(texte);
+  // Tour de table : chaque personnage annonce son action, puis tout part ensemble au MJ
+  if (!special && !brut && tdt.actif) { collecterTdt(texte); return; }
+  const auteur = special || brut ? null : orateur;
+  enPause = false;
   occupe = true;
   cacherGuide();
   statut(attenteHtml("Le MJ réfléchit…"));
   try {
-    const rep = direct ? await actionDirecte(texte) : await traiterCommande(texte);
+    const rep = special ? await traiterCommande(texte)
+      : brut ? await actionDirecte(texte)
+      : mode === "suggestion" ? await actionDirecte(texte, auteur)
+      : await traiterCommande(texte, auteur);
     statut("");
-    await afficher(rep, texte);
+    await afficher(rep, mode === "brut-auto" ? "" : texte, auteur);
   } catch (e) {
     console.error(e);
     statut("");
-    afficher({ type: "erreur", message: e.message }, texte);
+    afficher({ type: "erreur", message: e.message }, texte, auteur);
     afficherGuide(Partie.d.dernier?.aides);     // l'erreur ne fait pas perdre les aides précédentes
   } finally {
     occupe = false;
     if (!zoneOuverte()) (premierJetEnAttente() || $("parler")).focus();
+    // Suite automatique (résultats des monstres) : au plus 6 d'affilée sans action des joueurs
+    if (suiteAuto) {
+      const m = suiteAuto; suiteAuto = null;
+      if (enPause) { Partie.d.suiteEnAttente = m; Partie.sauver(); }
+      else if ((enchainements = mode === "brut-auto" ? enchainements + 1 : 1) <= 6) setTimeout(() => envoyer(m, "brut-auto"), 400);
+    }
   }
 }
 
@@ -407,15 +486,99 @@ function suivreLecture(i, prefixe = "s") {
   r.scrollTo({ top: Math.max(0, haut - r.clientHeight * 0.2), behavior: "smooth" });
 }
 
+// ================= Qui parle =================
+let orateur = null;
+const memeNom = (a, b) => { const x = sansAccents(a), y = sansAccents(b); return !!x && !!y && (x === y || x.split(" ")[0] === y.split(" ")[0]); };
+// Les personnages joueurs : fiches, sinon descriptions de l'assistant (« Nom — … »)
+function pjNoms() {
+  const noms = (Partie.d.fiches || []).map(f => f.nom).filter(Boolean);
+  if (!noms.length) (Partie.d.joueurs || []).forEach(j => { if (j.includes(" — ")) noms.push(j.split(" — ")[0].trim()); });
+  return [...new Set(noms)];
+}
+function choisirOrateur(nom) { orateur = nom || null; majParler(); }
+function majParler() {
+  const b = $("parler");
+  if (b.classList.contains("ecoute")) return;
+  b.textContent = orateur ? `🎙️ Parler — ${orateur}` : "🎙️ Parler";
+  b.title = pjNoms().length > 1 ? "◀ pour changer de personnage" : "";
+}
+// « Varga, je fouille… » → { nom: "Varga", reste: "je fouille…" }
+function prefixeOrateur(texte) {
+  const t = sansAccents(texte).replace(/[,:;.!?]/g, " ").replace(/\s+/g, " ").trim();
+  for (const nom of [...pjNoms()].sort((a, b) => b.length - a.length)) {
+    for (const forme of [nom, nom.split(" ")[0]]) {
+      const n = sansAccents(forme);
+      if (n.length > 1 && (t === n || t.startsWith(n + " "))) {
+        // on retire le nom (et la ponctuation qui suit) du texte original
+        const mots = forme.split(/\s+/).length;
+        const reste = texte.trim().replace(/^(\S+?)[,:;.!?]+(?=\s|$)/, "$1").split(/\s+/).slice(mots).join(" ").replace(/^[\s,:;.\-–—]+/, "");
+        return { nom, reste };
+      }
+    }
+  }
+  return null;
+}
+
+// ================= Tour de table (hors combat) =================
+const tdt = { actif: false, ordre: [], actions: {} };
+const tourDeTableActive = () => Reglages.lire().tourDeTable !== false;
+// Personnages qui peuvent agir (ni morts, ni inconscients)
+const pjActifs = () => pjNoms().filter(n => !((ficheParNom(Partie.d.fiches || [], n)?.etats) || []).some(e => /^(mort|inconscient|stable)$/i.test(e)));
+function tourDeTableApplicable(aides) {
+  const pjs = pjActifs(), tour = aides?.tour || "";
+  const auGroupe = !tour || /^(groupe|tous|tout le monde)$/i.test(tour) || !pjs.some(n => memeNom(n, tour));
+  return tourDeTableActive() && pjs.length >= 2 && !(aides?.initiative?.length) && !(aides?.jets?.length) && auGroupe;
+}
+function demarrerTdt() {
+  const pjs = pjActifs(), k = Math.max(0, pjs.indexOf(orateur));
+  Object.assign(tdt, { actif: true, ordre: [...pjs.slice(k), ...pjs.slice(0, k)], actions: {} });
+  choisirOrateur(tdt.ordre[0]);
+}
+function annulerTdt(redessiner = true) {
+  Object.assign(tdt, { actif: false, ordre: [], actions: {} });
+  if (redessiner) afficherGuide(Partie.d.dernier?.aides);
+}
+function collecterTdt(texte) {
+  const nom = tdt.ordre.includes(orateur) ? orateur : tdt.ordre.find(n => !(n in tdt.actions));
+  tdt.actions[nom] = texte;
+  statut(`✔ ${echapper(nom)} : « ${echapper(texte)} »`);
+  suivantTdt();
+}
+function suivantTdt() {
+  const prochain = tdt.ordre.find(n => !(n in tdt.actions));
+  if (!prochain) { envoyerTdt(); return; }
+  choisirOrateur(prochain);
+  afficherGuide(Partie.d.dernier?.aides);
+  $("parler").focus();
+}
+function envoyerTdt() {
+  const lignes = tdt.ordre.map(n => `${n} : ${tdt.actions[n] ? tdt.actions[n] : "ne fait rien de particulier"}`);
+  Object.assign(tdt, { actif: false, ordre: [], actions: {} });
+  envoyer(`[TOUR DE TABLE] ${lignes.join(" ; ")}`, "brut");
+}
+
 // ================= Points de vie (bande sur la carte) =================
+function afficherEnnemis() {
+  const g = $("ennemisPV"), liste = Partie.d.ennemis || [];
+  if (!liste.length || zoneOuverte()) { g.hidden = true; return; }
+  // Les joueurs voient l'état des ennemis, pas leurs PV exacts
+  g.innerHTML = `<div class="titre">⚔️ Ennemis</div>` + liste.map(e => {
+    const ratio = Math.max(0, Math.min(1, e.pv / e.pvMax));
+    const etat = e.pv <= 0 ? "hors de combat" : ratio > .66 ? "en forme" : ratio > .33 ? "blessé" : "mal en point";
+    return `<div class="pv-ligne ${e.pv <= 0 ? "ko" : ratio <= 1 / 3 ? "danger" : ""}"><span class="nom">${echapper(e.nom)}</span><span class="val">${etat}</span>
+      <div class="pv-barre"><span style="width:${ratio * 100}%;background:${couleurPV(ratio)}"></span></div></div>`;
+  }).join("");
+  g.hidden = false;
+}
 function afficherGroupe() {
+  afficherEnnemis();
   const g = $("groupePV");
   const fiches = (Partie.d.fiches || []).filter(f => f.pvMax > 0);
   if (!fiches.length || zoneOuverte()) { g.hidden = true; return; }
   g.innerHTML = fiches.map(f => {
     const ratio = Math.max(0, Math.min(1, f.pv / f.pvMax));
     return `<div class="pv-ligne ${ratio <= 1 / 3 ? "danger" : ""} ${f.pv <= 0 ? "ko" : ""}">
-      <span class="nom">${echapper(f.nom)}</span><span class="val">${f.pv}/${f.pvMax} PV</span>
+      <span class="nom">${echapper(f.nom)}</span><span class="val">${f.pv}/${f.pvMax} PV${f.pvTemp > 0 ? ` <b style="color:#8fc7ff">+${f.pvTemp}</b>` : ""}${f.jetsMort ? ` · ☠️ ${f.jetsMort.succes}✔ ${f.jetsMort.echecs}✖` : ""}${(f.etats || []).includes("Stable") ? " · stable" : ""}${f.epuisement ? ` · 😩${f.epuisement}` : ""}</span>
       <div class="pv-barre"><span style="width:${ratio * 100}%;background:${couleurPV(ratio)}"></span></div></div>`;
   }).join("");
   g.hidden = false;
@@ -429,12 +592,21 @@ const premierJetEnAttente = () => $("guide").querySelector(".jet:not(.fait)");
 function cacherGuide() { $("guide").hidden = true; }
 function afficherGuide(aides, focus = false) {
   const g = $("guide");
-  guide.jets = (aides?.jets || []).map(j => ({ ...j }));
+  // On garde les jets déjà lancés si l'on redessine la même bande
+  if (aides !== guide.source) { guide.jets = (aides?.jets || []).map(j => ({ ...j })); guide.source = aides; }
   guide.suggestions = aides?.suggestions || [];
   const tour = aides?.tour || "";
   const init = aides?.initiative || [];
-  const niveaux = Partie.d.niveauxEnAttente || [];
-  if (!tour && !init.length && !guide.jets.length && !guide.suggestions.length && !niveaux.length) { g.hidden = true; return; }
+  const niveaux = Partie.d.niveauxEnAttente || [], preparations = Partie.d.preparationsEnAttente || [];
+  // Qui parle : le personnage à qui le MJ s'adresse ; tour de table si le MJ s'adresse à tout le groupe hors combat
+  if (focus) {
+    const vise = pjNoms().find(n => memeNom(n, tour));
+    if (vise) choisirOrateur(vise);
+    else if (!orateur || !pjNoms().includes(orateur)) choisirOrateur(pjNoms()[0] || null);
+    if (tourDeTableApplicable(aides)) demarrerTdt();
+  }
+  majParler();
+  if (!tour && !init.length && !guide.jets.length && !guide.suggestions.length && !niveaux.length && !preparations.length && !tdt.actif) { g.hidden = true; return; }
   const groupe = !tour || /^(groupe|tous|tout le monde)$/i.test(tour);
   const actif = n => sansAccents(n) === sansAccents(tour);
   g.innerHTML = `
@@ -442,36 +614,215 @@ function afficherGuide(aides, focus = false) {
       <span class="tour">🎯 ${groupe ? "À vous, aventuriers" : "À toi, " + echapper(tour)}</span>
       ${init.length ? `<span class="initiative">⚔️ ${init.map(n => `<span class="${actif(n) ? "actif" : ""}">${echapper(n)}</span>`).join(" › ")}</span>` : ""}
     </div>
+    ${tdt.actif ? `<div class="tdt"><span class="titre">🔁 Tour de table : ${echapper(orateur)}, que fais-tu ?</span>
+      <span class="ordre">${tdt.ordre.map(n => n in tdt.actions ? `<span class="fait">✔ ${echapper(n)}</span>` : n === orateur ? `<b>▶ ${echapper(n)}</b>` : echapper(n)).join(" · ")}</span></div>
+      <button type="button" id="tdtPasser" title="Ce personnage ne fait rien de particulier">⏭️ Passer</button>
+      ${Object.keys(tdt.actions).length ? `<button type="button" id="tdtEnvoyer">📤 Envoyer maintenant</button>` : ""}` : ""}
     ${niveaux.map((n, i) => `<button type="button" class="niveau" data-niveau="${i}">⭐ ${echapper(n.nom)} : passer au niveau ${n.niveau}</button>`).join("")}
-    ${guide.jets.map((j, i) => `<button type="button" class="jet" data-jet="${i}">🎲 ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})</button>`).join("")}
+    ${preparations.map((n, i) => `<button type="button" class="niveau" data-prep="${i}">📖 ${echapper(n)} : sorts préparés</button>`).join("")}
+    ${guide.jets.map((j, i) => j.resultat ? `<button type="button" class="jet fait" data-jet="${i}">✔ ${echapper(j.perso)} · ${echapper(j.nom)} : ${j.resultat.total}</button>`
+      : `<button type="button" class="jet" data-jet="${i}">🎲 ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})${j.cible ? ` → ${echapper(j.cible)}` : ""}</button>`).join("")}
     ${guide.jets.length ? `<button type="button" id="aideJet" title="Expliquer ce jet">❓</button>` : ""}
     ${guide.suggestions.map((t, i) => `<button type="button" class="suggestion" data-sugg="${i}">${echapper(t)}</button>`).join("")}`;
   g.querySelectorAll("[data-jet]").forEach(b => b.addEventListener("click", () => lancerJetGuide(+b.dataset.jet)));
   g.querySelectorAll("[data-niveau]").forEach(b => b.addEventListener("click", () => ouvrirNiveau(niveaux[+b.dataset.niveau])));
+  g.querySelectorAll("[data-prep]").forEach(b => b.addEventListener("click", () => ouvrirPreparation(preparations[+b.dataset.prep])));
+  $("tdtPasser")?.addEventListener("click", () => { tdt.actions[orateur] = null; suivantTdt(); });
+  $("tdtEnvoyer")?.addEventListener("click", envoyerTdt);
   $("aideJet")?.addEventListener("click", () => {
     const j = guide.jets.find(x => !x.resultat) || guide.jets[0];
     ouvrirAide(sectionPourJet(j.nom), j.nom);
   });
-  g.querySelectorAll("[data-sugg]").forEach(b => b.addEventListener("click", () => envoyer(sansEmoji(guide.suggestions[+b.dataset.sugg]), true)));
+  g.querySelectorAll("[data-sugg]").forEach(b => b.addEventListener("click", () => envoyer(sansEmoji(guide.suggestions[+b.dataset.sugg]), "suggestion")));
   g.hidden = false;
   if (focus && !zoneOuverte()) (premierJetEnAttente() || g.querySelector(".niveau") || $("parler")).focus();
 }
 
 let minuterieToast = null;
+// Type de jet d'après son nom (« Attaque à l'épée », « Dégâts de la hache », « Jet de sauvegarde contre la mort »…)
+function typeJet(nom) {
+  const t = sansAccents(nom);
+  if (/contre la mort/.test(t)) return "mort";
+  if (/degats|dommages/.test(t)) return "degats";
+  if (/initiative/.test(t)) return "initiative";
+  if (/de de vie|des de vie|soin/.test(t)) return "soins";
+  if (/attaque|frappe|\btir\b/.test(t)) return "attaque";
+  if (/sauvegarde/.test(t)) return "sauvegarde";
+  return "test";
+}
+// Ce que le 20 ou le 1 naturel veut dire selon le type de jet (règles officielles ou règle maison)
+function verdictJet(type, res) {
+  const n = res.naturel;
+  if (type === "degats") return res.doubler ? { bon: true, texte: "Coup critique : dés de dégâts doublés !", pourMJ: "coup critique, dés déjà doublés" } : null;
+  if (type === "mort") {
+    if (n === 20) return { bon: true, texte: "20 naturel : il reprend 1 PV et se relève !", pourMJ: "20 naturel : reprend 1 PV et se relève" };
+    if (n === 1) return { bon: false, texte: "1 naturel : compte pour deux échecs", pourMJ: "1 naturel : deux échecs" };
+    return res.total >= 10 ? { bon: true, texte: "Succès", pourMJ: "succès" } : { bon: false, texte: "Échec", pourMJ: "échec" };
+  }
+  if (type === "attaque") {
+    if (n === 20) return { bon: true, texte: "20 naturel : coup critique ! Touche à coup sûr", pourMJ: "20 naturel : coup critique" };
+    if (n === 1) return { bon: false, texte: "1 naturel : raté automatique", pourMJ: "1 naturel : raté automatique" };
+    return null;
+  }
+  if (!n || type === "initiative") return null;
+  if (critiquesPartout()) return n === 20 ? { bon: true, texte: "20 naturel : réussite critique (règle maison)", pourMJ: "20 naturel" }
+    : { bon: false, texte: "1 naturel : échec critique (règle maison)", pourMJ: "1 naturel" };
+  return { bon: n === 20, texte: n === 20 ? "20 naturel ! Seul le total compte" : "1 naturel… Seul le total compte", pourMJ: `${n} naturel, hors attaque : seul le total compte` };
+}
+
 function lancerJetGuide(i) {
   const j = guide.jets[i];
   if (!j || j.resultat || occupe) return;
   Son.contexte();
-  const res = lancerJetMJ(j);
+  const type = typeJet(j.nom), nAvant = guide.jets.length;
+  const critiques = Partie.d.critiques || (Partie.d.critiques = {});
+  const cle = sansAccents(j.perso);
+  const f = ficheParNom(Partie.d.fiches || [], j.perso);
+  const ennemi = j.cible && Combat.trouver(j.cible);
+  const notes = [];
+  // Armes du Manuel : bonus d'attaque et dés de dégâts recalculés d'après la fiche
+  if (f && (type === "attaque" || type === "degats")) {
+    const calc = calculerAttaque(f, j.nom);
+    // Dés en plus de l'arme demandés par le MJ (attaque sournoise, châtiment divin, maléfice…) : on garde son expression
+    const desEnPlus = type === "degats" && ((j.expr.match(/\d*d\d+/gi) || []).length > 1 || /sournoise|chatiment|marque du chasseur|malefice|supplementaire|brutal/.test(sansAccents(j.nom)));
+    if (calc && !desEnPlus) {
+      const voulu = type === "attaque" ? signe(calc.attaque) : calc.degats;
+      if (voulu && voulu.replace(/\s/g, "") !== j.expr.replace(/\s/g, "") && (type === "attaque" || !calc.sort)) { notes.push(`${type === "attaque" ? "bonus" : "dégâts"} corrigés : ${voulu} au lieu de ${j.expr} (${type === "attaque" ? calc.detail : calc.detailDegats || calc.detail})`); j.expr = voulu; }
+      j.distance = calc.distance;
+    }
+  }
+  // États : avantage, désavantage, échec automatique
+  let av = 0, echecAuto = false, critAuto = false;
+  if (type === "attaque") {
+    const distance = j.distance ?? /\b(arc|arbalete|fronde|flechette|distance|lance|jette|trait|rayon|decharge|projectile)\b/.test(sansAccents(j.nom));
+    const m = Combat.modificateursAttaque(f, ennemi, distance);
+    av = m.av; critAuto = m.critAuto; if (m.raisons.length) notes.push(m.raisons.join(", "));
+    // Grille : allonge et portée (sorts : vérifiés au lancement)
+    const portee = f && ennemi && !/sort/i.test(j.nom) && !j.sortDegats ? Grille.porteeArme(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom, distance) : null;
+    j.abri = portee?.abri || 0; if (j.abri) notes.push("demi-abri : +2 à la CA de la cible");
+    if (portee?.impossible) { j.horsPortee = portee.texte; }
+    else if (portee?.desavantage) { av = av > 0 ? 0 : -1; notes.push(portee.texte); }
+  } else if (type === "sauvegarde" && f) {
+    const carac = (j.nom.match(/(Force|Dextérité|Constitution|Intelligence|Sagesse|Charisme)/i) || [])[1];
+    const m = Combat.modificateursSauvegarde(f, NOMS_CARAC_LONGS[sansAccentsC(carac || "")]);
+    if (m.echecAuto) echecAuto = true; else av = m.av;
+    if (m.raisons.length) notes.push(m.raisons.join(", "));
+  } else if (type === "test" && f) {
+    const moins = [];
+    if ((f.epuisement || 0) >= 1) moins.push("épuisement");
+    if ((f.etats || []).some(e => /empoisonn/i.test(e))) moins.push("empoisonné");
+    // Armure : Discrétion désavantagée (armures bruyantes) ; armure non maîtrisée : tests de Force et de Dextérité
+    const pen = penalitesArmure(f), tj = sansAccents(j.nom);
+    if (pen.discretion && /discretion/.test(tj)) moins.push(`${pen.armure.nom.toLowerCase()} bruyante`);
+    if (pen.nonMaitrisee && /force|dexterite|athletisme|acrobaties|discretion|escamotage/.test(tj)) moins.push("armure non maîtrisée");
+    if (moins.length) { av = -1; notes.push(moins.join(", ")); }
+  }
+  // Dégâts : attaque sournoise (une fois par tour), châtiment divin
+  if (type === "degats" && f) {
+    const roublard = classesDeFiche(f).find(c => c.id === "roublard");
+    const derniere = Partie.d.dernieresAttaques?.[cle];
+    const calcArme = calculerAttaque(f, j.nom);
+    if (roublard && f.sournoiseTour !== Partie.d.tours && (calcArme?.finesseOuDistance ?? true) && (derniere?.av || /sournoise/i.test(j.nom)) && !/\dd6.*\dd6/.test(j.expr)) {
+      j.expr += `+${desSournoise(roublard.niveau)}`; f.sournoiseTour = Partie.d.tours; notes.push(`attaque sournoise +${desSournoise(roublard.niveau)}`);
+    }
+    const chat = sansAccents(j.nom).match(/chatiment divin(?:[^\d]*(\d))?/);
+    if (chat && classesDeFiche(f).some(c => c.id === "paladin")) {
+      const e = Combat.lireEmplacements(f), voulu = +(chat[1] || 1);
+      const dispo = Object.keys(e.niveaux).map(Number).filter(n => n >= voulu && e.niveaux[n].reste > 0).sort((a, b) => a - b)[0];
+      if (dispo) {
+        e.niveaux[dispo].reste--; Combat.ecrireEmplacements(f, e);
+        const type_ = /mort-vivant|fielon/i.test(Combat.modele(ennemi?.modele || "")?.type || "") ? 1 : 0;
+        const nd = Math.min(5, 1 + dispo) + type_;
+        if (calcArme && !/\d+d8.*\d+d8/.test(j.expr)) j.expr = `${calcArme.degats}+${nd}d8`;
+        notes.push(`châtiment divin (emplacement niv. ${dispo}) : +${nd}d8 radiants`);
+      } else notes.push("châtiment divin impossible : plus d'emplacement de sort");
+    }
+  }
+  // Dégâts après un coup critique : la table double les dés
+  const res = echecAuto ? { total: 0, detail: "échec automatique", naturel: null, echecAuto: true } : lancerJetMJ(j, type === "degats" && !!critiques[cle], av);
+  if (type === "degats" && f && critiques[cle]) {
+    // Critique brutal du barbare : 1, 2 ou 3 dés d'arme de plus sur un critique au corps à corps
+    const barbare = classesDeFiche(f).find(c => c.id === "barbare"), calcArme = calculerAttaque(f, j.nom);
+    const k = barbare ? (barbare.niveau >= 17 ? 3 : barbare.niveau >= 13 ? 2 : barbare.niveau >= 9 ? 1 : 0) : 0;
+    if (k && calcArme?.de && !calcArme.distance) { const x = lancerJetMJ({ nom: "dégâts", expr: `${k}d${calcArme.de.split("d")[1]}` }).total; res.total += x; res.detail += ` + critique brutal ${k} dé(s) = ${x}`; }
+  }
+  if (type === "degats" && f) {
+    // Style Arme à deux mains : les 1 et les 2 des dés de l'arme sont relancés une fois
+    const calcArme = calculerAttaque(f, j.nom);
+    if (calcArme?.deuxMainsStyle) {
+      const m = res.detail.match(/^(\d+)d(\d+) \[([^\]]*)\]/);
+      if (m) {
+        const des = m[3].split(",").map(x => +x.trim()), faces = +m[2];
+        const relances = des.map(x => x <= 2 ? 1 + Math.floor(Math.random() * faces) : x);
+        const ecart = relances.reduce((a, b) => a + b, 0) - des.reduce((a, b) => a + b, 0);
+        if (ecart) { res.total += ecart; res.detail = res.detail.replace(m[0], `${m[1]}d${m[2]} [${relances.join(", ")}] (1 et 2 relancés)`); }
+      }
+    }
+  }
+  if (type === "degats") delete critiques[cle];
+  if (type === "attaque") { if (res.naturel === 20) critiques[cle] = true; else delete critiques[cle]; }
+  res.verdict = verdictJet(type, res);
+  // Critique amélioré du Champion (19-20, puis 18-20 au niveau 15)
+  const champion = f && /champion/.test(sansAccents(f.sousClasse || "")) ? (classesDeFiche(f).find(c => c.id === "guerrier")?.niveau || 0) : 0;
+  const seuilCrit = champion >= 15 ? 18 : champion >= 3 ? 19 : 20;
+  if (type === "attaque" && res.naturel >= seuilCrit && seuilCrit < 20) { critiques[cle] = true; notes.push(`critique sur ${seuilCrit}-20 (Champion)`); }
+  // Inspiration bardique : ajoutée au jet s'il est raté et qu'elle peut le sauver
+  const inspi = f && (f.etats || []).find(e => /^inspiration bardique/i.test(e));
+  const seuil = type === "attaque" && ennemi ? ennemi.ca : j.dd || (j.effet ? j.effet.dd : null);
+  if (inspi && seuil && !res.echecAuto && res.total < seuil && res.naturel !== 1) {
+    const de = (inspi.match(/\d+d\d+/) || ["1d6"])[0], bonus = lancerJetMJ({ nom: "inspiration", expr: de }).total;
+    res.total += bonus; res.detail += ` + inspiration bardique ${de} = ${bonus}`;
+    f.etats = f.etats.filter(e => e !== inspi);
+    notes.push(`inspiration bardique +${bonus}`);
+  }
+  if (type === "attaque") { (Partie.d.dernieresAttaques ||= {})[cle] = { av: av > 0 || /avec avantage/i.test(j.nom), touche: null, critique: false }; }
+  if (type === "attaque" && ennemi && j.horsPortee) {
+    delete critiques[cle];
+    res.verdict = { bon: false, texte: "Hors de portée", pourMJ: `attaque IMPOSSIBLE : ${j.horsPortee} (jet sans effet)` };
+  } else if (type === "attaque" && ennemi) {
+    const touche = res.naturel >= seuilCrit || (res.naturel !== 1 && res.total >= ennemi.ca + (j.abri || 0));
+    const critique = touche && (res.naturel >= seuilCrit || critAuto);
+    Partie.d.dernieresAttaques[cle].touche = touche;
+    if (critique) critiques[cle] = true; else delete critiques[cle];
+    const t = touche ? `${critique ? (res.naturel === 20 ? "Coup critique : " : "Critique automatique (cible neutralisée) : ") : ""}touche ${ennemi.nom} !` : `rate ${ennemi.nom}`;
+    res.verdict = { bon: touche, texte: t.charAt(0).toUpperCase() + t.slice(1), pourMJ: `${t} (CA ${ennemi.ca})` };
+    // Sort qui touche : le jet de dégâts du sort s'ajoute tout de suite
+    if (touche && j.sortDegats) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${j.sortDegats.sort}`, expr: j.sortDegats.expr, cible: j.cible, typeDegats: j.sortDegats.type });
+  } else if (type === "mort" && f) {
+    res.verdict = Combat.jetMort(f, res); afficherGroupe();
+  } else if (type === "soins" && f && /de de vie|des de vie/.test(sansAccents(j.nom))) {
+    res.verdict = Combat.deVie(f, res.total); afficherGroupe();
+  } else if (type === "initiative" && f) {
+    f.initiative = res.total;
+  } else if (j.effet && f) {
+    res.verdict = Combat.appliquerEffet(f, j, res); afficherGroupe();
+    // Dégâts subis pendant une concentration : la sauvegarde de Constitution s'ajoute tout de suite
+    if (res.verdict.degatsSubis) { const jc = Combat.jetConcentration(f, res.verdict.degatsSubis); if (jc) guide.jets.push(jc); }
+  } else if (ennemi && type === "degats") {
+    const typeDegats = j.typeDegats || (j.nom.match(/\b(feu|froid|foudre|tonnerre|acide|poison|nécrotiques?|radiants?|force|psychiques?|contondants?|perforants?|tranchants?)\b/i) || [])[1] || "";
+    const d = Combat.degats(ennemi.nom, res.total, typeDegats, /magique/i.test(j.nom));
+    if (d) { res.verdict = { bon: true, texte: d.e.pv > 0 ? `${d.e.nom} est touché${d.note}` : `${d.e.nom} est hors de combat !`, pourMJ: d.texte }; Partie.sauver(); afficherEnnemis(); }
+  }
+  // DD fixé par le MJ avant le jet : l'application tranche (règle maison : 20 et 1 naturels décisifs)
+  if (j.dd && !res.verdict?.pourMJ?.match(/RÉUSSIE|RATÉE/)) {
+    const maison = critiquesPartout() && res.naturel;
+    const reussi = !res.echecAuto && (maison && res.naturel === 20 ? true : maison && res.naturel === 1 ? false : res.total >= j.dd);
+    res.verdict = { bon: reussi, texte: reussi ? "Réussi !" : "Raté…", pourMJ: `${reussi ? "RÉUSSI" : "RATÉ"} (DD ${j.dd} fixé avant le jet)${res.verdict?.pourMJ ? " ; " + res.verdict.pourMJ : ""}` };
+  }
+  if (notes.length) res.detail += ` (${notes.join(" ; ")})`;
+  if (notes.length && res.verdict) res.verdict.pourMJ = `${res.verdict.pourMJ} ; ${notes.join(" ; ")}`;
+  else if (notes.length) res.verdict = { bon: true, texte: "", pourMJ: notes.join(" ; ") };
   j.resultat = res;
   Partie.ajouterHistorique(`Jet (Table): ${j.perso} — ${j.nom} = ${res.total}`); Partie.sauver();
   // Grand affichage du résultat
   const t = $("toastDe");
   t.innerHTML = `<div class="qui">🎲 ${echapper(j.perso)} — ${echapper(j.nom)}</div><div class="total">${res.total}</div>
-    ${res.naturel === 20 ? `<div class="critique">20 naturel ! Réussite critique</div>` : res.naturel === 1 ? `<div class="echec">1 naturel… Échec critique</div>` : ""}
+    ${res.verdict?.texte ? `<div class="${res.verdict.bon ? "critique" : "echec"}">${echapper(res.verdict.texte)}</div>` : ""}
     <div class="detail">${echapper(res.detail)}</div>`;
   t.classList.add("visible");
   clearTimeout(minuterieToast);
+  // Nouveaux jets ajoutés (dégâts d'un sort, concentration) : on redessine la bande
+  if (guide.jets.length !== nAvant) afficherGuide(guide.source);
   const b = $("guide").querySelector(`[data-jet="${i}"]`);
   if (b) { b.classList.add("fait"); b.textContent = `✔ ${j.perso} · ${j.nom} : ${res.total}`; }
   const reste = guide.jets.filter(x => !x.resultat).length;
@@ -481,9 +832,16 @@ function lancerJetGuide(i) {
     t.classList.remove("visible");
     if (!reste) {
       // Tous les jets demandés sont faits : on envoie les résultats au MJ
-      const texte = "Résultats des jets : " + guide.jets.map(x =>
-        `${x.perso} — ${x.nom} : ${x.resultat.total}${x.resultat.naturel === 20 ? " (20 naturel)" : x.resultat.naturel === 1 ? " (1 naturel)" : ""}`).join(" ; ") + ".";
-      envoyer(texte, true);
+      let texte = "Résultats des jets : " + guide.jets.map(x =>
+        `${x.perso} — ${x.nom} : ${x.resultat.echecAuto ? "échec automatique" : x.resultat.total}${x.resultat.verdict?.pourMJ ? ` (${x.resultat.verdict.pourMJ})` : ""}`).join(" ; ") + ".";
+      // Résultats d'attaques de monstres en attente des sauvegardes des joueurs
+      if (Partie.d.resultatsEnAttente) { texte = `[RÉSULTATS LANCÉS PAR L'APPLICATION — définitifs] ${Partie.d.resultatsEnAttente} ${texte}`; Partie.d.resultatsEnAttente = null; }
+      // Initiative : quand tous les personnages ont lancé la leur, l'application donne l'ordre complet
+      if (guide.jets.some(x => typeJet(x.nom) === "initiative")) {
+        const ordre = Combat.ordreInitiative();
+        if (ordre) texte += ` Ordre d'initiative calculé par l'application (ennemis compris) : ${ordre.map(x => `${x.nom} (${x.init})`).join(", ")}. Reprends cet ordre dans [INITIATIVE].`;
+      }
+      envoyer(texte, "brut");
     }
   }, 2600);
 }
@@ -627,11 +985,25 @@ function dessinerPreparation() {
 
 // ----- Assistant de création, une question à la fois (règles D&D 5e) -----
 function choixCourant() { return (prep.choix[prep.i] ||= {}); }
+const serie = (prefixe, n) => Array.from({ length: n }, (_, k) => prefixe + k);
+const SERIES = /^(libre|carac|comp|expertise|langue|tour|sort)(\d+)$/;
 function etapesPersonnage(c) {
   const peuple = trouver(REGLES.peuples, c.peuple);
   const classe = trouver(REGLES.classes, c.classe);
   const equip = (classe?.equipement || []).map((_, k) => "equip" + k);
-  return ["peuple", ...(peuple?.sousRaces ? ["sousRace"] : []), "classe", "historique", ...equip, "alignement", "nom", "trait", "passe", "recap"];
+  // Humain variante : seulement si la règle optionnelle est activée
+  const avecSousRace = !!peuple?.sousRaces && (peuple.id !== "humain" || Options.humainVariante());
+  if (peuple?.id === "humain" && !Options.humainVariante() && c.sousRace) { delete c.sousRace; Object.keys(c).filter(k => /^(libre\d+|don)$/.test(k)).forEach(k => delete c[k]); }
+  const sr = trouver(peuple?.sousRaces, c.sousRace);
+  if (!classe) return ["peuple", ...(avecSousRace ? ["sousRace"] : []), "classe", "recap"];
+  return ["peuple", ...(avecSousRace ? ["sousRace"] : []), "classe",
+    ...(SOUS_CLASSES_N1[c.classe] ? ["sousClasse"] : []), ...(c.classe === "ensorceleur" && c.sousClasse === "draconique" ? ["ancetre"] : []),
+    "historique", ...serie("libre", sr?.bonusLibres || peuple?.bonusLibres || 0),
+    "caracMethode", ...(["manuel", "des"].includes(c.caracMethode) ? serie("carac", 5) : []),
+    ...serie("comp", planCompetences(c).length), ...(c.classe === "roublard" ? serie("expertise", 2) : []), ...(c.classe === "guerrier" ? ["style"] : []),
+    ...(sr?.don ? ["don"] : []), ...serie("langue", planLangues(c).length),
+    ...serie("tour", planTours(c).length), ...serie("sort", planSorts(c).length),
+    ...equip, "alignement", "nom", "trait", "passe", "recap"];
 }
 const sansAccents = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[-'’()]/g, " ").replace(/\s+/g, " ").trim();
 
@@ -646,7 +1018,37 @@ function questionCourante() {
     const recu = [classe.equipementFixe, hist?.equipement].filter(Boolean).join(" ; ");
     return { etape, titre: `Équipement de départ (${k + 1} sur ${lignes.length}) : que prend-il ?`,
       aide: `Choix du Manuel des joueurs pour un ${classe.nom.toLowerCase()}.${k === lignes.length - 1 && recu ? ` Il reçoit aussi : ${recu}.` : ""}`,
-      options: lignes[k].map((t, i) => ({ id: String(i), nom: t.charAt(0).toUpperCase() + t.slice(1), desc: "" })) };
+      // Le clerc n'a les armes de guerre et l'armure lourde que si son domaine les donne
+      options: lignes[k].map((t, i) => ({ id: String(i), t }))
+        .filter(({ t }) => c.classe !== "clerc" || ((!/armes de guerre/.test(t) || ["guerre", "tempete"].includes(c.sousClasse))
+          && (!/armures lourdes/.test(t) || ["vie", "guerre", "tempete", "nature"].includes(c.sousClasse))))
+        .map(({ id, t }) => { const n = t.replace(/\s*\(si ton domaine[^)]*\)/, ""); return { id, nom: n.charAt(0).toUpperCase() + n.slice(1), desc: "" }; }) };
+  }
+  const serieQ = etape.match(SERIES);
+  if (serieQ) return questionSerie(c, etape, serieQ[1], +serieQ[2]);
+  switch (etape) {
+    case "style": return { etape, titre: "Quel style de combat ?", aide: "Le guerrier se spécialise dans une façon de combattre. La table applique ses effets.",
+      options: STYLES_COMBAT.map(x => ({ id: x.nom, nom: x.nom, desc: x.desc, conseil: (x.nom === "Archerie" && c.caracMethode === "alternatif") || (x.nom === "Défense" && c.caracMethode !== "alternatif") })) };
+    case "don": return { etape, titre: "Quel don choisit-il ?",
+      aide: "Un don est un talent spécial. Le Maître du Jeu appliquera ses effets sur la fiche.",
+      options: DONS.map(x => ({ id: x.nom, nom: x.nom, desc: x.desc })) };
+    case "sousClasse": {
+      const sc = SOUS_CLASSES_N1[c.classe];
+      return { etape, titre: sc.titre, aide: sc.aide, options: sc.options.map(o => ({ id: o.id, nom: o.nom, desc: o.desc, conseil: o.conseil })) };
+    }
+    case "ancetre": return { etape, titre: "Quel dragon est son ancêtre ?", aide: "Sa lignée draconique : il parle draconique, et plus tard sa magie de cet élément sera plus forte.",
+      options: trouver(REGLES.peuples, "drakeide").sousRaces.map(x => ({ id: x.nom, nom: x.nom, desc: x.desc.replace(/Souffle d[e'’]\s*/i, "Élément : ").replace(/\s*\(.*?\)/, "").replace(/, résistance.*$/, "") })) };
+    case "caracMethode": {
+      const valeurs = m => { const k = { ...c, caracMethode: m }; const { caracs } = calculerPersonnage(k); return (classe.ordreAlternatif && m === "alternatif" ? classe.ordreAlternatif.ordre : classe.ordre).slice(0, 3).map(x => `${NOMS_CARACS[x]} ${caracs[x]}`).join(", "); };
+      return { etape, titre: "Comment répartir ses caractéristiques ?",
+        aide: "Les six caractéristiques reçoivent les valeurs 15, 14, 13, 12, 10 et 8 (le « tableau standard »), puis les bonus du peuple. Tu peux suivre le conseil, les placer toi-même, ou tenter les dés.",
+        options: [
+          { id: "conseil", nom: `Répartition conseillée pour un ${classe.nom.toLowerCase()}`, desc: `${valeurs("conseil")}…`, conseil: true },
+          ...(classe.ordreAlternatif ? [{ id: "alternatif", nom: `Répartition pour un ${classe.ordreAlternatif.nom}`, desc: `${valeurs("alternatif")}…` }] : []),
+          { id: "manuel", nom: "Les placer moi-même", desc: "Tu choisis où vont le 15, le 14, le 13, le 12 et le 10 ; le 8 va à la dernière." },
+          { id: "des", nom: "Lancer les dés", desc: c.tirage ? `Déjà lancés : ${c.tirage.join(", ")}.` : "4d6 par caractéristique, on garde les trois meilleurs. Plus risqué : on peut faire mieux… ou pire !" },
+        ] };
+    }
   }
   switch (etape) {
     case "peuple": return { etape, titre: "Quel est le peuple de ton personnage ?",
@@ -680,10 +1082,93 @@ function questionCourante() {
   }
 }
 
+// Questions en série : bonus libres du demi-elfe, placement des valeurs, compétences, langues, tours de magie, sorts
+function questionSerie(c, etape, prefixe, k) {
+  const classe = trouver(REGLES.classes, c.classe);
+  const autres = n => Object.keys(c).filter(x => x !== etape && x.match(SERIES)?.[1] === prefixe).map(x => c[x]).filter(Boolean);
+  const { caracs } = calculerPersonnage(c);
+  if (prefixe === "libre") {
+    const peuple = trouver(REGLES.peuples, c.peuple), sr = trouver(peuple?.sousRaces, c.sousRace);
+    const fixes = sr?.remplaceBonus ? {} : peuple.bonus, pris = autres();
+    const options = CARACS.filter(x => !(x in fixes) && !pris.includes(x));
+    const conseil = classe.ordre.find(x => options.includes(x));
+    return { etape, serie: prefixe, titre: `${sr?.bonusLibres ? sr.nom : peuple.nom} : +1 dans quelle caractéristique ? (${k + 1} sur 2)`,
+      aide: sr?.bonusLibres ? "L'humain variante ajoute +1 à deux caractéristiques différentes de ton choix." : "Le demi-elfe a +2 en Charisme et +1 dans deux autres caractéristiques de ton choix.",
+      options: options.map(x => ({ id: x, nom: NOMS_CARACS[x], desc: x === conseil ? `Utile pour un ${classe.nom.toLowerCase()}.` : "", conseil: x === conseil })) };
+  }
+  if (prefixe === "carac") {
+    const { valeurs } = valeursDeBase(c), bonus = bonusRaciaux(c);
+    const pris = Array.from({ length: k }, (_, j) => c["carac" + j]);
+    const options = CARACS.filter(x => !pris.includes(x));
+    const conseil = classe.ordre.find(x => options.includes(x));
+    const v = valeurs[k];
+    return { etape, serie: prefixe, titre: `Où places-tu ton ${v} ?`,
+      aide: `${c.caracMethode === "des" ? `Tes dés ont donné : ${valeurs.join(", ")}. ` : ""}Une valeur par caractéristique. ⭐ = la plus utile pour un ${classe.nom.toLowerCase()}. Il reste à placer : ${valeurs.slice(k).join(", ")}.`,
+      options: options.map(x => ({ id: x, nom: NOMS_CARACS[x], conseil: x === conseil,
+        desc: `${v}${bonus[x] ? ` + ${bonus[x]} (peuple)` : ""} = ${v + (bonus[x] || 0)}, modificateur ${signe(modificateur(v + (bonus[x] || 0)))}` })) };
+  }
+  if (prefixe === "comp") {
+    const q = planCompetences(c)[k], pris = [...competencesFixes(c), ...autres()];
+    const options = q.liste.filter(x => !pris.includes(x));
+    const meilleur = Math.max(...options.map(x => caracs[COMP_CARAC[x]]));
+    return { etape, serie: prefixe, titre: q.titre,
+      aide: `${q.aide}${competencesFixes(c).length ? ` Il maîtrise déjà : ${competencesFixes(c).join(", ")}.` : ""} ⭐ = sa meilleure caractéristique.`,
+      options: options.map(x => ({ id: x, nom: x, conseil: caracs[COMP_CARAC[x]] === meilleur,
+        desc: `${DESC_COMPETENCES[x]} (${NOMS_CARACS[COMP_CARAC[x]]}, bonus ${signe(modificateur(caracs[COMP_CARAC[x]]) + 2)})` })) };
+  }
+  if (prefixe === "expertise") {
+    const pris = autres(), comps = competencesPersonnage(c).filter(x => !pris.includes(x));
+    const options = [...comps, ...(pris.includes("Outils de voleur") ? [] : ["Outils de voleur"])];
+    const conseil = ["Discrétion", "Perception", "Escamotage", "Outils de voleur"].find(x => options.includes(x));
+    return { etape, serie: prefixe, titre: `Expertise (${k + 1} sur 2)`, aide: "Le roublard double son bonus de maîtrise pour deux de ses compétences (ou ses outils de voleur).",
+      options: options.map(x => ({ id: x, nom: x, desc: DESC_COMPETENCES[x] || "crocheter les serrures, désamorcer les pièges", conseil: x === conseil })) };
+  }
+  if (prefixe === "langue") {
+    const q = planLangues(c)[k], pris = [...languesFixes(c), ...autres()];
+    return { etape, serie: prefixe, titre: q.titre, aide: q.aide,
+      options: LANGUES.filter(x => !pris.includes(x)).map(x => ({ id: x, nom: x, desc: DESC_LANGUES[x] ? `Parlée par : ${DESC_LANGUES[x]}` : "", conseil: ["Draconique", "Nain", "Elfique", "Gobelin"].includes(x) && !pris.includes(x) })) };
+  }
+  // tours de magie et sorts
+  const plan = prefixe === "tour" ? planTours(c) : planSorts(c), q = plan[k];
+  const pris = [...sortsFixes(c), ...autres()];
+  const conseils = CONSEIL_SORTS[classe.id] || [];
+  const fixes = sortsFixes(c).filter(x => prefixe === "tour" ? TOURS_TOUS.has(x) : !TOURS_TOUS.has(x));
+  return { etape, serie: prefixe, titre: q.titre, aide: `${q.aide}${fixes.length ? ` Il connaît déjà : ${fixes.join(", ")}.` : ""}`,
+    options: q.liste.filter(x => !pris.includes(x)).map(x => ({ id: x, nom: x, desc: DESC_SORTS[x] || "", conseil: conseils.includes(x) })) };
+}
+
+// « ⭐ Choix conseillés » : remplit le reste de la série (compétences, langues, sorts…) et passe à la suite
+function completerSerie() {
+  const c = choixCourant(), etapes = etapesPersonnage(c);
+  const prefixe = etapes[prep.q].match(SERIES)?.[1];
+  while (prep.q < etapes.length && etapes[prep.q].match(SERIES)?.[1] === prefixe) {
+    const q = questionCourante();
+    const o = q.options.find(x => x.conseil) || q.options[0];
+    if (!o) break;
+    c[q.etape] = o.id; prep.q++;
+  }
+  dessinerQuestion();
+}
+
 function repondre(valeur) {
   const c = choixCourant(), q = questionCourante();
-  if (q.etape === "peuple" && c.peuple !== valeur) { delete c.sousRace; }
-  if (q.etape === "classe" && c.classe !== valeur) Object.keys(c).filter(k => k.startsWith("equip")).forEach(k => delete c[k]);
+  const dependants = {
+    peuple: /^(sousRace|libre\d+|comp\d+|langue\d+|tour\d+|carac\d+|don)$/, sousRace: /^(libre\d+|comp\d+|langue\d+|tour\d+|don)$/,
+    classe: /^(equip\d+|sousClasse|ancetre|comp\d+|langue\d+|tour\d+|sort\d+|style|expertise\d+)$/, sousClasse: /^(ancetre|comp\d+|langue\d+|tour\d+|sort\d+|equip\d+)$/,
+    historique: /^(comp\d+|langue\d+)$/, caracMethode: /^carac\d+$/,
+  }[q.etape];
+  if (dependants && c[q.etape] !== valeur) Object.keys(c).filter(k => dependants.test(k)).forEach(k => delete c[k]);
+  if (q.etape === "classe" && c.caracMethode === "alternatif" && !trouver(REGLES.classes, valeur)?.ordreAlternatif) delete c.caracMethode;
+  // Dans une série, une valeur ne peut être choisie qu'une fois : on retire le doublon plus loin
+  const s = q.etape.match(SERIES);
+  if (s) Object.keys(c).filter(k => k !== q.etape && k.match(SERIES)?.[1] === s[1] && c[k] === valeur).forEach(k => delete c[k]);
+  if (s?.[1] === "carac" || s?.[1] === "libre") Object.keys(c).filter(k => /^sort\d+$/.test(k) && +k.slice(4) >= nombreSortsNiveau1({ ...c, [q.etape]: valeur })).forEach(k => delete c[k]);
+  // Les dés ne se lancent qu'une fois par personnage
+  if (q.etape === "caracMethode" && valeur === "des" && !c.tirage) {
+    const tirage = lancerCaracteristiques();
+    c.tirage = tirage.map(t => t.total); c.tirageDetail = tirage.map(t => `${t.total} (${t.des.join(", ")})`);
+    statut(`🎲 4d6 par caractéristique : ${c.tirageDetail.join(" · ")}`);
+  }
   c[q.etape] = valeur;
   prep.q++;
   dessinerQuestion();
@@ -730,7 +1215,7 @@ function dessinerQuestion() {
   if (q.etape === "recap") {
     const { caracs, pv, de } = calculerPersonnage(c);
     const peuple = trouver(REGLES.peuples, c.peuple), sr = trouver(peuple.sousRaces, c.sousRace);
-    const dernier = prep.i === prep.n - 1;
+    const dernier = prep.i === prep.n - 1, fiche = ficheDepuisChoix(c);
     e.innerHTML = `${entete}
       <h1>📜 ${echapper(c.nom)}</h1>
       <div class="fiche">
@@ -739,10 +1224,14 @@ function dessinerQuestion() {
           <b>Classe :</b> ${echapper(trouver(REGLES.classes, c.classe).nom)} (niveau 1)<br>
           <b>Historique :</b> ${echapper(trouver(REGLES.historiques, c.historique).nom)}<br>
           <b>Alignement :</b> ${echapper(trouver(REGLES.alignements, c.alignement).nom)}<br>
-          <b>Trait :</b> ${echapper(c.trait)}<br>
-          <b>Passé :</b> ${echapper(c.passe)}<br>
-          <b>Points de vie :</b> ${pv} (dé de vie d${de})
-          <p class="recap">Caractéristiques : tableau standard (15, 14, 13, 12, 10, 8) réparti selon la classe, plus les bonus du peuple. Le Maître du Jeu complétera la fiche (compétences, sorts, capacités).</p>
+          <b>Trait :</b> ${echapper(c.trait)} · <b>Passé :</b> ${echapper(c.passe)}<br>
+          ${fiche.sousClasse ? `<b>${c.classe === "clerc" ? "Domaine" : c.classe === "occultiste" ? "Protecteur" : "Origine"} :</b> ${echapper(fiche.sousClasse)}<br>` : ""}
+          <b>Points de vie :</b> ${pv} (dé de vie d${de}) · <b>Classe d'armure :</b> ${fiche.ca}<br>
+          <b>Sauvegardes :</b> ${echapper(fiche.sauvegardes.join(", "))}<br>
+          <b>Compétences :</b> ${echapper(fiche.competences.join(", "))}<br>
+          <b>Langues :</b> ${echapper(fiche.langues.join(", "))}<br>
+          ${fiche.sorts.length ? `<b>Sorts :</b> ${echapper(fiche.sorts.map(x => x.split(" — ")[0]).join(", "))} · emplacements : ${echapper(fiche.emplacements)}<br>` : ""}
+          <p class="recap" style="margin:.4vw 0 0">Caractéristiques : ${{ manuel: "tableau standard placé par toi", des: `tes dés (${(c.tirage || []).join(", ")})` }[c.caracMethode] || "tableau standard, répartition conseillée"}, plus les bonus du peuple. Le Maître du Jeu ajoutera les capacités de peuple et de classe.</p>
         </div>
         <div>
           <div class="caracs">${CARACS.map(k => `<div class="carac"><div class="n">${NOMS_CARACS[k]}</div><div class="v">${caracs[k]}</div><div class="m">${signe(modificateur(caracs[k]))}</div></div>`).join("")}</div>
@@ -778,6 +1267,7 @@ function dessinerQuestion() {
         </button>`).join("")}
     </div>
     <div class="ligne">
+      ${q.serie && !["carac"].includes(q.serie) ? `<button type="button" id="conseilSerie">⭐ Choix conseillés pour la suite</button>` : ""}
       <button type="button" id="repondreVoix">🎙️ ${q.libre ? ({ nom: "Dire un autre nom", trait: "Dire mon propre trait", passe: "Raconter son passé" })[q.etape] : "Répondre à voix haute"}</button>
       ${q.libre ? `<button type="button" id="ecrireReponse">⌨️</button>` : ""}
       <button type="button" id="precedent">↩️ ${prep.q ? "Question précédente" : (prep.i ? "Personnage précédent" : "Nombre de joueurs")}</button>
@@ -786,6 +1276,7 @@ function dessinerQuestion() {
     <div class="statut-ecran"></div>`;
   e.querySelectorAll("[data-choix]").forEach(b => b.addEventListener("click", () => repondre(b.dataset.choix)));
   $("repondreVoix").addEventListener("click", () => demanderVoix(repondreVoix));
+  $("conseilSerie")?.addEventListener("click", completerSerie);
   $("ecrireReponse")?.addEventListener("click", () => ouvrirEditeur({ titre: q.titre, valeur: c[q.etape] || "", surValider: v => { if (v.trim()) repondre(v.trim()); } }));
   $("precedent").addEventListener("click", reculer);
   $("modeLibre")?.addEventListener("click", () => { prep.libre = true; dessinerQuestion(); });
@@ -843,7 +1334,10 @@ function ajusterTaille(conteneur, selecteur, depart) {
   conteneur.style.fontSize = taille + "vw";
   const deborde = () => conteneur.scrollHeight > conteneur.clientHeight + 2 ||
     [...conteneur.querySelectorAll(selecteur)].some(c => c.scrollHeight > c.clientHeight + 2);
-  while (deborde() && taille > 0.7) { taille -= 0.05; conteneur.style.fontSize = taille.toFixed(2) + "vw"; }
+  conteneur.style.overflowY = ""; conteneur.style.gridAutoRows = "";
+  while (deborde() && taille > 0.9) { taille -= 0.05; conteneur.style.fontSize = taille.toFixed(2) + "vw"; }
+  // Longues listes (dons, sorts) : la grille défile ; la carte qui a le focus reste visible
+  if (deborde()) { conteneur.style.overflowY = "auto"; conteneur.style.gridAutoRows = "max-content"; conteneur.style.paddingRight = ".5vw"; }
 }
 
 // ================= Choix du chapitre =================
@@ -890,6 +1384,7 @@ function ajusterTexteOptions() {
 window.addEventListener("resize", () => { if (ouvert("ecranOptions")) ajusterTexteOptions(); });
 
 async function choisirOption(num) {
+  enPause = false;
   if (occupe) return;
   $("ecranOptions").classList.remove("ouvert");
   occupe = true;
@@ -924,7 +1419,39 @@ function definirChamp(id, valeur) {
   },
 })));
 
+function majOptionTdt() {
+  $("optTourDeTable").innerHTML = `🔁 Tour de table hors combat : <b>${tourDeTableActive() ? "activé" : "désactivé"}</b>
+    <span class="vide"> — chaque personnage annonce son action, puis tout part ensemble au MJ</span>`;
+}
+$("optTourDeTable").addEventListener("click", () => {
+  Reglages.ecrire({ ...Reglages.lire(), tourDeTable: !tourDeTableActive() });
+  majOptionTdt(); if (!tourDeTableActive()) annulerTdt();
+});
+const critiquesPartout = () => Reglages.lire().critiquesPartout === true;
+function majOptionCritiques() {
+  $("optCritiques").innerHTML = critiquesPartout()
+    ? `✨ 20 et 1 naturels : <b>règle maison</b><span class="vide"> — réussite ou échec critique sur tous les jets</span>`
+    : `✨ 20 et 1 naturels : <b>règles officielles</b><span class="vide"> — critique seulement pour les attaques</span>`;
+}
+$("optCritiques").addEventListener("click", () => {
+  Reglages.ecrire({ ...Reglages.lire(), critiquesPartout: !critiquesPartout() }); majOptionCritiques();
+});
+const OPTIONS_REGLES = [
+  { id: "optBrume", cle: "brume", vrai: true, faux: false, defaut: true, texte: v => `🌫️ Brouillard sur les cartes : <b>${v ? "oui" : "non"}</b><span class="vide"> — ${v ? "seul ce que les personnages ont vu est dévoilé" : "toute la carte est visible"}</span>` },
+  { id: "optMoral", cle: "moral", vrai: true, faux: false, defaut: true, texte: v => `🏳️ Moral des monstres : <b>${v ? "utilisé" : "non utilisé"}</b><span class="vide"> — jet de Sagesse pour fuir ou se rendre (Guide du maître)</span>` },
+  { id: "optMonstres", cle: "monstresAuto", vrai: true, faux: false, defaut: true, texte: v => `🐉 Attaques des monstres : <b>${v ? "lancées par la table" : "lancées par le MJ"}</b><span class="vide"> — ${v ? "dés, CA et dégâts calculés par l'application" : "Gemini lance lui-même les dés des monstres"}</span>` },
+  { id: "optDons", cle: "dons", texte: v => `🎖️ Dons : <b>${v ? "utilisés" : "non utilisés"}</b><span class="vide"> — un don au lieu d'une amélioration de caractéristiques</span>` },
+  { id: "optHumain", cle: "humainVariante", texte: v => `🧑 Humain variante : <b>${v ? "proposé" : "non proposé"}</b><span class="vide"> — +1 à deux caractéristiques, une compétence et un don</span>` },
+  { id: "optMulti", cle: "multiclasse", texte: v => `🔀 Multiclassage : <b>${v ? "autorisé" : "non autorisé"}</b><span class="vide"> — prendre un niveau dans une autre classe</span>` },
+  { id: "optXP", cle: "progression", vrai: "xp", faux: "etapes", texte: v => `📈 Progression : <b>${v ? "points d'expérience" : "étapes de l'histoire"}</b><span class="vide"> — ${v ? "le MJ donne des PX, l'app déclenche les niveaux" : "le MJ décide quand on monte de niveau"}</span>` },
+];
+const valeurOption = o => (Reglages.lire()[o.cle] ?? (o.defaut ? o.vrai : undefined)) === (o.vrai ?? true);
+function majOptionsRegles() { OPTIONS_REGLES.forEach(o => $(o.id).innerHTML = o.texte(valeurOption(o))); }
+OPTIONS_REGLES.forEach(o => $(o.id).addEventListener("click", () => {
+  Reglages.ecrire({ ...Reglages.lire(), [o.cle]: valeurOption(o) ? (o.faux ?? false) : (o.vrai ?? true) }); majOptionsRegles();
+}));
 function ouvrirReglages(message) {
+  majOptionTdt(); majOptionCritiques(); majOptionsRegles(); majEtatLivres();
   const r = Reglages.lire();
   definirChamp("cleGemini", r.gemini); definirChamp("cleEleven", r.eleven); definirChamp("modele", r.modele || MJ.GEMINI_MODEL_DEFAUT);
   $("resultatTest").innerHTML = message ? `<span class="ko">${echapper(message)}</span>` : "";
@@ -934,8 +1461,9 @@ function ouvrirReglages(message) {
 function fermerReglages() { $("reglages").classList.remove("ouvert"); (zoneOuverte() ? elementsNavigables()[0] : $("parler"))?.focus(); }
 
 function enregistrerCles() {
-  const r = { gemini: valeursChamps.cleGemini, eleven: valeursChamps.cleEleven, modele: valeursChamps.modele || MJ.GEMINI_MODEL_DEFAUT };
+  const r = { ...Reglages.lire(), gemini: valeursChamps.cleGemini, eleven: valeursChamps.cleEleven, modele: valeursChamps.modele || MJ.GEMINI_MODEL_DEFAUT };
   Reglages.ecrire(r);
+  Livre.chargerIntegres().then(majEtatLivres);   // nouvelle clé : déverrouille les livres intégrés
   return r;
 }
 
@@ -954,6 +1482,25 @@ $("fermerReglages").addEventListener("click", () => { enregistrerCles(); fermerR
 
 $("exporter").addEventListener("click", () => { Partie.exporter(); $("resultatTest").innerHTML = `<span class="ok">Sauvegarde exportée.</span>`; });
 $("importer").addEventListener("click", () => $("fichierImport").click());
+// Livre d'aventure : la copie du joueur, gardée seulement dans la mémoire de cet appareil
+function majEtatLivres() {
+  $("etatLivres").textContent = Livre.livres.length
+    ? `📖 Livre${Livre.livres.length > 1 ? "s" : ""} chargé${Livre.livres.length > 1 ? "s" : ""} : ${Livre.livres.map(l => `${l.titre} (${l.sections.length} sections)`).join(", ")} — gardé${Livre.livres.length > 1 ? "s" : ""} seulement sur cet appareil.`
+    : "Aucun livre d'aventure. Importe le fichier Markdown de ton livre (.md) : le MJ suivra le texte des lieux où se trouve le groupe.";
+  if (Livre.etatIntegres) $("etatLivres").textContent += " " + Livre.etatIntegres;
+}
+$("importerLivre").addEventListener("click", () => $("fichierLivre").click());
+$("fichierLivre").addEventListener("change", async e => {
+  const fichiers = [...e.target.files]; e.target.value = "";
+  const lignes = [];
+  for (const f of fichiers) {
+    try { const r = await Livre.importer(f); lignes.push(`<span class="ok">Livre « ${echapper(r.titre)} » importé ✔ (${r.sections} sections)</span>`); }
+    catch (err) { lignes.push(`<span class="ko">${echapper(f.name)} : ${echapper(err.message || String(err))}</span>`); }
+  }
+  if (lignes.length) $("resultatTest").innerHTML = lignes.join("<br>");
+  majEtatLivres();
+});
+$("retirerLivre").addEventListener("click", async () => { for (const l of [...Livre.livres]) await Livre.retirer(l.titre); majEtatLivres(); });
 $("fichierImport").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
   try { await Partie.importer(f); $("resultatTest").innerHTML = `<span class="ok">Campagne « ${echapper(Partie.d.titre)} » importée ✔ (elle est maintenant en cours)</span>`; afficherDernierEtat(); }
@@ -1000,6 +1547,15 @@ document.addEventListener("keydown", e => {
   const touche = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key) ? e.key : FLECHES[e.keyCode];
   if (!touche) return;
   if (["ecranAide", "ecranFiches", "ecranCarnet"].includes(zoneOuverte()) && touchePanneau(e, touche)) return;
+  // ◀ sur « Parler » (rien à sa gauche) : on passe au personnage suivant
+  if (!zoneOuverte() && touche === "ArrowLeft" && document.activeElement === $("parler") && pjNoms().length > 1) {
+    e.preventDefault(); e.stopPropagation();
+    const pjs = pjNoms();
+    choisirOrateur(pjs[(pjs.indexOf(orateur) + 1) % pjs.length]);
+    if (tdt.actif) afficherGuide(Partie.d.dernier?.aides);
+    statut(`🎙️ ${echapper(orateur)} a la parole.`);
+    return;
+  }
   const actif = document.activeElement;
   if (actif?.tagName === "INPUT" && (touche === "ArrowLeft" || touche === "ArrowRight")) {
     const debut = actif.selectionStart ?? 0, fin = actif.selectionEnd ?? 0, n = actif.value.length;
@@ -1012,6 +1568,7 @@ document.addEventListener("keydown", e => {
 // Bouton Retour (appelé aussi par l'application Android) : renvoie true si la page l'a géré
 window.toucheRetour = () => {
   if (ouvert("editeur")) { fermerEditeur(); return true; }
+  if (!zoneOuverte() && tdt.actif && Object.keys(tdt.actions).length) { annulerTdt(); statut("Tour de table annulé."); return true; }
   if (ouvert("reglages")) { fermerReglages(); return true; }
   if (ouvert("ecranAide")) { fermerAide(); return true; }
   if (ouvert("ecranFiches")) { fermerEcranLecture("ecranFiches"); return true; }
@@ -1023,14 +1580,13 @@ window.toucheRetour = () => {
   }
   if (ouvert("ecranOptions")) { $("ecranOptions").classList.remove("ouvert"); ouvrirAccueil(); return true; }
   if (ouvert("ecranCampagnes")) { ouvrirAccueil(); return true; }
-  if (ouvert("ecranAccueil")) return false;            // depuis l'accueil, Retour quitte l'application
-  ouvrirAccueil(); return true;                         // depuis le jeu, Retour ouvre l'accueil
   if (ouvert("ecranGroupe")) {
     if (prep.etape === "joueur") reculer();
     else { fermerPreparation(); ouvrirAccueil(); }
     return true;
   }
-  return false;
+  if (ouvert("ecranAccueil")) return false;            // depuis l'accueil, Retour quitte l'application
+  ouvrirAccueil(); return true;                         // depuis le jeu, Retour met en pause et ouvre l'accueil
 };
 document.addEventListener("keydown", e => {
   if (["Escape", "GoBack", "BrowserBack"].includes(e.key) && window.toucheRetour()) e.preventDefault();
@@ -1120,20 +1676,32 @@ function htmlFiche(f) {
   const caracs = f.caracs && Object.keys(f.caracs).length ? `<div class="caracs">${CARACS.filter(k => f.caracs[k] != null).map(k =>
     `<div class="carac"><div class="n">${NOMS_CARACS[k]}</div><div class="v">${f.caracs[k]}</div><div class="m">${signe(modificateur(f.caracs[k]))}</div></div>`).join("")}</div>` : "";
   return `<div class="fiche-entete"><h2>${echapper(f.nom)}</h2>
-      <span class="sous">${[f.peuple, f.classe && `${f.classe} niveau ${f.niveau || 1}`, f.historique, f.alignement].filter(Boolean).map(echapper).join(" · ")}</span></div>
+      <span class="sous">${[f.peuple, f.classe && `${f.classe}${f.sousClasse ? ` (${f.sousClasse})` : ""} niveau ${f.niveau || 1}`, f.historique, f.alignement].filter(Boolean).map(echapper).join(" · ")}</span></div>
     <div class="fiche-chiffres">
       ${f.pvMax ? `<div class="bloc pv"><div class="n">Points de vie</div><div class="v">${f.pv}/${f.pvMax}</div>
         <div class="pv-barre"><span style="width:${ratio * 100}%;background:${couleurPV(ratio)}"></span></div></div>` : ""}
       ${f.ca ? `<div class="bloc"><div class="n">Classe d'armure</div><div class="v">${f.ca}</div></div>` : ""}
+      ${f.desVie ? `<div class="bloc"><div class="n">Dés de vie</div><div class="v">${echapper(f.desVie)}</div></div>` : ""}
+      ${f.perceptionPassive ? `<div class="bloc"><div class="n">Perception passive</div><div class="v">${f.perceptionPassive}</div></div>` : ""}
+      ${f.pvTemp > 0 ? `<div class="bloc"><div class="n">PV temporaires</div><div class="v">${f.pvTemp}</div></div>` : ""}
+      ${f.epuisement ? `<div class="bloc"><div class="n">Épuisement</div><div class="v">${f.epuisement}</div></div>` : ""}
+      ${f.inspiration ? `<div class="bloc"><div class="n">Inspiration</div><div class="v">✨</div></div>` : ""}
+      ${f.xp != null || Options.xp() ? `<div class="bloc"><div class="n">Expérience</div><div class="v">${+f.xp || 0}${(f.niveau || 1) < 20 ? ` / ${SEUILS_XP[f.niveau || 1]}` : ""} PX</div></div>` : ""}
       <div class="bloc"><div class="n">Bonus de maîtrise</div><div class="v">+${bonusMaitrise(f.niveau || 1)}</div></div>
       ${f.po != null ? `<div class="bloc"><div class="n">Pièces d'or</div><div class="v">${f.po}</div></div>` : ""}
     </div>
     ${caracs}
-    ${f.etats?.length ? `<h3>États</h3><p>${f.etats.map(echapper).join(", ")}</p>` : ""}
+    ${f.caracs ? (() => { const p = penalitesArmure(f);
+      return `<p><b>Porte :</b> ${echapper(p.armure ? p.armure.objet : "aucune armure")}${p.bouclier ? ` + ${echapper(p.bouclier.objet)}` : ""}${[p.nonMaitrisee && "⚠️ armure non maîtrisée : désavantage aux attaques et jets de Force et Dextérité, pas de sorts", p.discretion && "désavantage en Discrétion", p.forceManquante && `vitesse −3 m (Force ${FORCE_ARMURE[p.armure.nom]} requise)`].filter(Boolean).map(x => ` · ${echapper(x)}`).join("")}</p>`; })() : ""}
+    ${f.etats?.length || f.jetsMort ? `<h3>États</h3><p>${[...(f.etats || []), ...(f.jetsMort ? [`jets contre la mort : ${f.jetsMort.succes} succès, ${f.jetsMort.echecs} échecs`] : [])].map(echapper).join(", ")}</p>` : ""}
+    ${f.epuisement ? `<p><b>Épuisement ${f.epuisement} :</b> ${echapper(EFFETS_EPUISEMENT.slice(1, f.epuisement + 1).join(", "))}.</p>` : ""}
+    ${Object.keys(f.ressources || {}).length ? `<h3>Ressources</h3><ul>${Object.entries(f.ressources).map(([k, v]) => `<li><b>${echapper(k)}</b> : ${v.max >= 99 ? "illimité" : `${v.reste}/${v.max}`} <span class="vide">(revient après un repos ${v.recharge})</span></li>`).join("")}</ul>` : ""}
+    ${f.sens || f.resistances?.length || f.caracs ? `<p>${[f.sens && `<b>Sens :</b> ${echapper(f.sens)}`, f.resistances?.length && `<b>Résistances :</b> ${echapper(f.resistances.join(", "))}`, f.caracs && `<b>Charge :</b> ${capaciteCharge(f)} kg au maximum`].filter(Boolean).join(" · ")}</p>` : ""}
     ${listeFiche("Jets de sauvegarde maîtrisés", f.sauvegardes)}
     ${listeFiche("Compétences maîtrisées", f.competences)}
+    ${f.langues?.length ? `<h3>Langues</h3><p>${f.langues.map(echapper).join(", ")}</p>` : ""}
     ${listeFiche("Capacités", f.capacites)}
-    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li>${formater(x)}</li>`).join("")}</ul>` : ""}
+    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li>${formater(x)}</li>`).join("")}</ul>` : ""}
     ${listeFiche("Inventaire", f.inventaire)}
     ${f.trait || f.passe ? `<h3>Personnalité</h3>${f.trait ? `<p><b>Trait :</b> ${echapper(f.trait)}</p>` : ""}${f.passe ? `<p><b>Passé :</b> ${echapper(f.passe)}</p>` : ""}` : ""}
     ${!f.ca && !f.competences?.length ? `<p class="recap">Le Maître du Jeu complétera cette fiche (classe d'armure, compétences, sorts…) au fil de la partie.</p>` : ""}`;
@@ -1154,7 +1722,7 @@ function fermerEcranLecture(id) {
 }
 $("ouvrirFiches").addEventListener("click", () => ouvrirFiches());
 $("fermerFiches").addEventListener("click", () => fermerEcranLecture("ecranFiches"));
-const cacherGroupe = () => { $("groupePV").hidden = true; };
+const cacherGroupe = () => { $("groupePV").hidden = true; $("ennemisPV").hidden = true; };
 
 // ================= Carnet de quête =================
 function ouvrirCarnet() {
@@ -1183,14 +1751,44 @@ async function ouvrirNiveau(n) {
   if (!n || occupe) return;
   retourEcran = document.activeElement;
   const f = ficheParNom(Partie.d.fiches, n.nom) || { nom: n.nom, niveau: n.niveau - 1 };
-  Object.assign(niv, { etape: "chargement", nom: f.nom || n.nom, niveau: n.niveau, fiche: f, gains: [], questions: [], q: 0, reponses: [], gainPV: 0,
-    de: deDeVie(f.classe), modCON: f.caracs?.CON != null ? modificateur(f.caracs.CON) : 0 });
+  const classes = classesDeFiche(f);
+  Object.assign(niv, { mode: "niveau", etape: "chargement", nom: f.nom || n.nom, niveau: n.niveau, fiche: f, gains: [], questions: [], q: 0, reponses: [], gainPV: 0,
+    classeChoisie: classes[0] || null, niveauClasse: classes.length > 1 ? (classes[0]?.niveau || 0) + 1 : n.niveau,
+    de: deDeVie(f.classe), modCON: f.caracs?.CON != null ? modificateur(f.caracs.CON) : 0,
+    bonusPV: (/nain des collines/.test(sansAccents(f.peuple || "")) ? 1 : 0) + (/draconique/.test(sansAccents(f.sousClasse || "")) ? 1 : 0) });
   $("ecranNiveau").classList.add("ouvert"); cacherGroupe(); Son.musiqueMenu();
+  // Multiclassage : d'abord choisir la classe qui gagne ce niveau
+  if (Options.multiclasse() && f.caracs) {
+    const nouvelles = REGLES.classes.filter(c => !classes.some(x => x.id === c.id) && remplitPrerequis(c.id, f.caracs) && classes.every(x => remplitPrerequis(x.id, f.caracs)));
+    if (nouvelles.length) { niv.optionsClasse = [...classes.map(c => trouver(REGLES.classes, c.id)).filter(Boolean), ...nouvelles]; niv.etape = "classe"; dessinerNiveau(); return; }
+  }
+  chargerGainsNiveau();
+}
+function choisirClasseNiveau(id) {
+  const k = trouver(REGLES.classes, id), ex = classesDeFiche(niv.fiche).find(c => c.id === id);
+  niv.classeChoisie = { id, nom: k.nom, niveau: ex?.niveau || 0 }; niv.niveauClasse = (ex?.niveau || 0) + 1;
+  niv.de = k.de; niv.etape = "chargement"; dessinerNiveau(); chargerGainsNiveau();
+}
+async function chargerGainsNiveau() {
+  const f = niv.fiche, n = { nom: niv.nom, niveau: niv.niveau };
+  const multi = Options.multiclasse() && (classesDeFiche(f).length > 1 || niv.niveauClasse !== n.niveau);
   dessinerNiveau();
   try {
-    const res = await gainsNiveau(f, n.niveau);
-    niv.gains = res.gains;
+    const res = await gainsNiveau(f, n.niveau, multi ? niv.classeChoisie?.nom : null, multi ? niv.niveauClasse : null);
+    // Capacités exactes du SRD pour ce niveau de classe ; Gemini complète pour les sous-classes hors SRD
+    const srd = capacitesAuNiveau(niv.classeChoisie?.id || classesDeFiche(f)[0]?.id, niv.niveauClasse, f.sousClasse)
+      .filter(c => !/^(amelioration de caracteristique|sorts)$/.test(sansAccents(c.nom)));
+    const nomsSrd = srd.map(c => sansAccents(c.nom));
+    niv.gains = [...srd.map(c => `📘 ${resumeCapacite(c)}`), ...res.gains.filter(g => !nomsSrd.some(n => sansAccents(g).includes(n)))];
     // Un choix « 2 sorts » devient deux questions successives
+    if (niveauxAmelioration(niv.classeChoisie?.nom || f.classe).includes(niv.niveauClasse) && f.caracs) {
+      [1, 2].forEach(rang => niv.questions.push({
+        asi: rang, titre: `Amélioration de caractéristiques : ${rang === 1 ? "premier" : "second"} point`, rang, total: 2,
+        aide: `À ce niveau, on ajoute +1 à deux caractéristiques, ou +2 à une seule (choisis-la deux fois). 20 au maximum.${Options.dons() ? " Ou bien un don à la place." : ""} ⭐ = la plus utile pour sa classe.`,
+        si: rang === 2 ? reps => !reps.some(x => x.ignorer) : null }));
+      if (Options.dons()) niv.questions.push({ titre: "Don", aide: "Un talent spécial à la place de l'amélioration de caractéristiques. Le Maître du Jeu appliquera ses effets.",
+        si: reps => reps.some(x => x.ignorer), options: DONS.filter(d => !(f.capacites || []).some(c => c.includes(d.nom))).map(d => ({ nom: d.nom, desc: d.desc, don: true })) });
+    }
     res.choix.forEach(c => { const k = Math.max(1, Math.min(6, +c.nombre || 1)); for (let i = 0; i < k; i++) niv.questions.push({ ...c, rang: i + 1, total: k }); });
     niv.etape = "gains";
   } catch (e) { niv.etape = "erreur"; niv.erreur = e.message; }
@@ -1198,12 +1796,27 @@ async function ouvrirNiveau(n) {
 }
 function dessinerNiveau() {
   const e = $("ecranNiveau");
-  const titre = `<div class="progression">Montée de niveau</div><h1>⭐ ${echapper(niv.nom)} passe au niveau ${niv.niveau}</h1>`;
+  const titre = niv.mode === "prep" ? `<div class="progression">Repos long · sorts préparés</div><h1>📖 ${echapper(niv.nom)} prépare ses sorts</h1>`
+    : `<div class="progression">Montée de niveau</div><h1>⭐ ${echapper(niv.nom)} passe au niveau ${niv.niveau}</h1>`;
   const pied = `<div class="statut-ecran"></div>`;
+  if (niv.etape === "classe") {
+    const actuelles = classesDeFiche(niv.fiche);
+    e.innerHTML = `${titre}<h1 class="question">Dans quelle classe prend-il ce niveau ?</h1>
+      <p class="sous-titre">Multiclassage : il peut continuer sa classe ou en commencer une nouvelle, s'il a 13 dans les caractéristiques qu'elle demande.</p>
+      <div class="choix" id="grilleNiveau" style="grid-template-columns:repeat(3, 1fr)">
+        ${niv.optionsClasse.map(k => { const ex = actuelles.find(c => c.id === k.id);
+          return `<button type="button" class="carte-choix ${ex ? "recommande" : ""}" data-classe="${k.id}">${ex ? `<span class="conseil">⭐</span>` : ""}<span class="nom">${echapper(k.nom)}</span>
+            <span class="desc">${ex ? `Continuer : ${k.nom.toLowerCase()} niveau ${ex.niveau + 1}` : `Nouvelle classe (niveau 1), dé de vie d${k.de}`}</span></button>`; }).join("")}
+      </div><div class="ligne"><button type="button" id="nivFermer">↩️ Plus tard</button></div>${pied}`;
+    e.querySelectorAll("[data-classe]").forEach(b => b.addEventListener("click", () => choisirClasseNiveau(b.dataset.classe)));
+    $("nivFermer").addEventListener("click", fermerNiveau);
+    ajusterTaille($("grilleNiveau"), ".carte-choix", 1.25);
+    e.querySelector(".carte-choix.recommande")?.focus(); return;
+  }
   if (niv.etape === "chargement") { e.innerHTML = `${titre}<div class="chargement attente">Le Maître du Jeu consulte les règles…</div>${pied}`; return; }
   if (niv.etape === "erreur") {
     e.innerHTML = `${titre}<p class="sous-titre">⚠️ ${echapper(niv.erreur)}</p><div class="ligne"><button type="button" id="nivReessayer">🔄 Réessayer</button><button type="button" id="nivFermer">↩️ Plus tard</button></div>${pied}`;
-    $("nivReessayer").addEventListener("click", () => ouvrirNiveau({ nom: niv.nom, niveau: niv.niveau }));
+    $("nivReessayer").addEventListener("click", () => niv.mode === "prep" ? ouvrirPreparation(niv.nom) : ouvrirNiveau({ nom: niv.nom, niveau: niv.niveau }));
     $("nivFermer").addEventListener("click", fermerNiveau); $("nivReessayer").focus(); return;
   }
   if (niv.etape === "gains") {
@@ -1218,14 +1831,14 @@ function dessinerNiveau() {
   if (niv.etape === "pv") {
     const moyenne = niv.de / 2 + 1;
     e.innerHTML = `${titre}<h1 class="question">Points de vie gagnés</h1>
-      <p class="sous-titre">Règle : on lance le dé de vie de sa classe (d${niv.de}) et on ajoute son modificateur de Constitution (${signe(niv.modCON)}), ou on prend la valeur moyenne pour ne pas prendre de risque.</p>
+      <p class="sous-titre">Règle : on lance le dé de vie de sa classe (d${niv.de}) et on ajoute son modificateur de Constitution (${signe(niv.modCON)}), ou on prend la valeur moyenne pour ne pas prendre de risque.${niv.bonusPV ? ` <b>+${niv.bonusPV} PV de plus</b> (${[/nain des collines/.test(sansAccents(niv.fiche.peuple || "")) && "ténacité naine", /draconique/.test(sansAccents(niv.fiche.sousClasse || "")) && "résistance draconique"].filter(Boolean).join(", ")}), ajouté automatiquement.` : ""}</p>
       ${niv.gainPV ? `<div class="grand-resultat">+${niv.gainPV} PV</div>` : ""}
       <div class="ligne">
         ${niv.gainPV ? `<button type="button" id="nivPVSuite" class="principal">▶ Continuer</button>` : `
-        <button type="button" id="nivLancer" class="principal">🎲 Lancer le d${niv.de} ${signe(niv.modCON)}</button>
-        <button type="button" id="nivMoyenne">📊 Prendre la moyenne : ${Math.max(1, moyenne + niv.modCON)}</button>`}
+        <button type="button" id="nivLancer" class="principal">🎲 Lancer le d${niv.de} ${signe(niv.modCON)}${niv.bonusPV ? ` +${niv.bonusPV}` : ""}</button>
+        <button type="button" id="nivMoyenne">📊 Prendre la moyenne : ${Math.max(1, moyenne + niv.modCON) + niv.bonusPV}</button>`}
       </div>${pied}`;
-    const fixer = v => { niv.gainPV = Math.max(1, v); dessinerNiveau(); };
+    const fixer = v => { niv.gainPV = Math.max(1, v) + niv.bonusPV; dessinerNiveau(); };
     $("nivLancer")?.addEventListener("click", () => { const d = 1 + Math.floor(Math.random() * niv.de); fixer(d + niv.modCON); statut(`Le d${niv.de} donne ${d}.`); });
     $("nivMoyenne")?.addEventListener("click", () => fixer(moyenne + niv.modCON));
     $("nivPVSuite")?.addEventListener("click", () => { niv.etape = niv.questions.length ? "choix" : "recap"; niv.q = 0; dessinerNiveau(); });
@@ -1233,35 +1846,75 @@ function dessinerNiveau() {
   }
   if (niv.etape === "choix") {
     const q = niv.questions[niv.q];
-    const dejaPris = niv.reponses.filter(r => r.titre === q.titre).map(r => r.valeur);
-    const options = q.options.filter(o => !dejaPris.includes(o.nom));
+    const dejaPris = niv.reponses.filter(r => r.titre === q.titre && r.q < niv.q).map(r => r.valeur);
+    let options;
+    if (q.asi) {
+      // Valeur actuelle + point déjà choisi au premier tour ; on ne dépasse jamais 20
+      const caracs = { ...niv.fiche.caracs };
+      niv.reponses.filter(r => r.carac).forEach(r => caracs[r.carac] = (caracs[r.carac] || 10) + 1);
+      const utile = (trouverParNom(REGLES.classes, niv.fiche.classe || "")?.ordre || CARACS).find(x => (caracs[x] ?? 10) < 20);
+      options = CARACS.filter(x => (caracs[x] ?? 10) < 20).map(x => ({ nom: NOMS_CARACS[x], carac: x, conseil: x === utile,
+        desc: `${caracs[x] ?? 10} → ${(caracs[x] ?? 10) + 1}, modificateur ${signe(modificateur((caracs[x] ?? 10) + 1))}` }));
+      if (q.asi === 1 && Options.dons()) options.push({ nom: "🎖️ Un don à la place", ignorer: true, desc: "Pas d'amélioration : il choisit un talent spécial." });
+    } else options = q.options.filter(o => !dejaPris.includes(o.nom));
     const n = options.length, colonnes = n <= 3 ? n : n === 4 ? 2 : n <= 9 ? 3 : 4;
     e.innerHTML = `${titre}<h1 class="question">${echapper(q.titre)}${q.total > 1 ? ` (${q.rang} sur ${q.total})` : ""}</h1>
       <p class="sous-titre">${echapper(q.aide || "")}</p>
       <div class="choix" id="grilleNiveau" style="grid-template-columns:repeat(${colonnes}, 1fr)">
-        ${options.map(o => `<button type="button" class="carte-choix" data-nom="${echapper(o.nom)}"><span class="nom">${echapper(o.nom)}</span>${o.desc ? `<span class="desc">${echapper(o.desc)}</span>` : ""}</button>`).join("")}
+        ${options.filter(o => !dejaPris.includes(o.nom)).map(o => `<button type="button" class="carte-choix ${o.conseil ? "recommande" : ""}" data-nom="${echapper(o.nom)}">${o.conseil ? `<span class="conseil">⭐</span>` : ""}<span class="nom">${echapper(o.nom)}</span>${o.desc ? `<span class="desc">${echapper(o.desc)}</span>` : ""}</button>`).join("")}
       </div>
-      <div class="ligne"><button type="button" id="nivVoix">🎙️ Répondre à voix haute</button><button type="button" id="nivPrecedent">↩️ Précédent</button></div>${pied}`;
-    const choisir = nom => { niv.reponses = niv.reponses.slice(0, niv.q); niv.reponses.push({ titre: q.titre, valeur: nom }); niv.q++; if (niv.q >= niv.questions.length) niv.etape = "recap"; dessinerNiveau(); };
+      <div class="ligne">${niv.mode === "prep" && (niv.fiche.sortsPrepares || []).length >= niv.questions.length ? `<button type="button" id="nivGarder">✔ Garder ceux d'hier</button>` : ""}<button type="button" id="nivVoix">🎙️ Répondre à voix haute</button><button type="button" id="nivPrecedent">↩️ Précédent</button></div>${pied}`;
+    const choisir = nom => {
+      const o = options.find(x => x.nom === nom);
+      niv.reponses = niv.reponses.filter(x => x.q < niv.q);
+      niv.reponses.push({ q: niv.q, titre: q.titre, valeur: nom, carac: o?.carac, don: o?.don, ignorer: o?.ignorer });
+      niv.q = questionValide(niv.q + 1, 1);
+      if (niv.q >= niv.questions.length) niv.etape = "recap"; dessinerNiveau();
+    };
     e.querySelectorAll("[data-nom]").forEach(b => b.addEventListener("click", () => choisir(b.dataset.nom)));
     $("nivVoix").addEventListener("click", () => demanderVoix(t => {
       const o = trouverOptionDite(t, options.map(x => ({ id: x.nom, nom: x.nom })));
       if (o) choisir(o.id); else statut(`Je n'ai pas reconnu « ${echapper(t)} ». Choisis avec les flèches ou réessaie.`);
     }));
-    $("nivPrecedent").addEventListener("click", () => { if (niv.q > 0) { niv.q--; niv.reponses = niv.reponses.slice(0, niv.q); } else niv.etape = "pv"; dessinerNiveau(); });
+    $("nivPrecedent").addEventListener("click", () => {
+      const avant = questionValide(niv.q - 1, -1);
+      if (avant >= 0) { niv.q = avant; niv.reponses = niv.reponses.filter(x => x.q < niv.q); }
+      else if (niv.mode === "prep") { fermerNiveau(); return; } else niv.etape = "pv";
+      dessinerNiveau();
+    });
+    $("nivGarder")?.addEventListener("click", () => {
+      niv.reponses = (niv.fiche.sortsPrepares || []).slice(0, niv.questions.length).map((v, k) => ({ q: k, titre: q.titre, valeur: v }));
+      niv.q = niv.questions.length; niv.etape = "recap"; dessinerNiveau();
+    });
     ajusterTaille($("grilleNiveau"), ".carte-choix", 1.25);
-    e.querySelector("[data-nom]")?.focus(); return;
+    (e.querySelector(".carte-choix.recommande") || e.querySelector("[data-nom]"))?.focus(); return;
+  }
+  if (niv.etape === "recap" && niv.mode === "prep") {
+    e.innerHTML = `${titre}<h1 class="question">Sorts préparés aujourd'hui</h1>
+      <ul class="gains">${niv.reponses.map(x => `<li><b>${echapper(x.valeur)}</b>${DESC_SORTS[x.valeur] ? ` — ${echapper(DESC_SORTS[x.valeur])}` : ""}</li>`).join("")}</ul>
+      <p class="recap">Il garde aussi ses tours de magie${niv.info?.classe.id === "clerc" ? " et les sorts de son domaine, toujours préparés" : ""}.</p>
+      <div class="ligne"><button type="button" id="nivValider" class="principal">✔ Valider</button><button type="button" id="nivRecommencer">🔄 Recommencer</button></div>${pied}`;
+    $("nivValider").addEventListener("click", () => {
+      niv.fiche.sortsPrepares = niv.reponses.map(x => x.valeur);
+      Partie.d.preparationsEnAttente = (Partie.d.preparationsEnAttente || []).filter(x => sansAccents(x) !== sansAccents(niv.nom));
+      Partie.sauver(); fermerNiveau(); afficherGuide(Partie.d.dernier?.aides);
+      statut(`📖 ${echapper(niv.nom)} a préparé : ${echapper(niv.fiche.sortsPrepares.join(", "))}.`);
+    });
+    $("nivRecommencer").addEventListener("click", () => { niv.reponses = []; niv.q = 0; niv.etape = "choix"; dessinerNiveau(); });
+    $("nivValider").focus(); return;
   }
   if (niv.etape === "recap") {
     e.innerHTML = `${titre}<h1 class="question">Récapitulatif</h1>
       <ul class="gains"><li><b>Points de vie :</b> +${niv.gainPV} (maximum ${(niv.fiche.pvMax || 0) + niv.gainPV})</li>
-        ${niv.reponses.map(r => `<li><b>${echapper(r.titre)} :</b> ${echapper(r.valeur)}</li>`).join("")}</ul>
+        ${niv.classeChoisie && classesDeFiche(niv.fiche).length + (classesDeFiche(niv.fiche).some(c => c.id === niv.classeChoisie.id) ? 0 : 1) > 1 ? `<li><b>Classe :</b> ${echapper(niv.classeChoisie.nom)} niveau ${niv.niveauClasse}</li>` : ""}
+        ${niv.reponses.filter(r => !r.ignorer).map(r => `<li><b>${echapper(r.titre)} :</b> ${echapper(r.valeur)}</li>`).join("")}</ul>
       <p class="recap">Le Maître du Jeu va mettre à jour la fiche avec tous les nouveaux pouvoirs.</p>
       <div class="ligne"><button type="button" id="nivValider" class="principal">✔ Valider</button><button type="button" id="nivRecommencer">🔄 Recommencer</button></div>${pied}`;
     $("nivValider").addEventListener("click", async () => {
       $("ecranNiveau").classList.remove("ouvert");
       occupe = true; cacherGuide(); statut(attenteHtml("Le Maître du Jeu met à jour la fiche…"));
-      try { const rep = await validerNiveau(niv.nom, niv.niveau, niv.gainPV, niv.reponses); statut(""); await afficher(rep, `${niv.nom} passe au niveau ${niv.niveau}`); }
+      enPause = false;
+      try { const rep = await validerNiveau(niv.nom, niv.niveau, niv.gainPV, niv.reponses.filter(x => !x.ignorer), Options.multiclasse() ? niv.classeChoisie?.id : null); statut(""); await afficher(rep, `${niv.nom} passe au niveau ${niv.niveau}`); }
       catch (err) { statut(""); afficher({ type: "erreur", message: err.message }); afficherGuide(Partie.d.dernier?.aides); }
       finally { occupe = false; if (!zoneOuverte()) (premierJetEnAttente() || $("guide").querySelector(".niveau") || $("parler")).focus(); }
     });
@@ -1269,6 +1922,40 @@ function dessinerNiveau() {
     $("nivValider").focus();
   }
 }
+// Prochaine question à poser (certaines dépendent des réponses : don au lieu du second point…)
+function questionValide(k, sens) {
+  while (k >= 0 && k < niv.questions.length && niv.questions[k].si && !niv.questions[k].si(niv.reponses.filter(x => x.q < k))) k += sens;
+  return k;
+}
+
+// ================= Sorts préparés (après un repos long) =================
+async function ouvrirPreparation(nom) {
+  const f = ficheParNom(Partie.d.fiches, nom), info = f && infoPreparation(f);
+  if (!info || occupe) { if (f && !info) statut(`${echapper(f.nom)} ne prépare pas ses sorts.`); return; }
+  retourEcran = document.activeElement;
+  Object.assign(niv, { mode: "prep", etape: "chargement", nom: f.nom, niveau: f.niveau, fiche: f, info, gains: [], questions: [], q: 0, reponses: [] });
+  $("ecranNiveau").classList.add("ouvert"); cacherGroupe(); Son.musiqueMenu();
+  dessinerNiveau();
+  try {
+    const toujours = (f.sorts || []).filter(x => /toujours préparé|tour de magie/i.test(x)).map(x => renommerSort(nomSort(x)));
+    let liste;
+    if (info.classe.id === "magicien") liste = (f.sorts || []).filter(x => !/tour de magie/i.test(x)).map(nomSort).map(x => ({ nom: x, niveau: null }));
+    else {
+      // Listes officielles du SRD, jusqu'au plus haut niveau d'emplacement du personnage
+      liste = SORTS_1[info.classe.id].map(x => ({ nom: x, niveau: 1 }));
+      const max = emplacementsMax(f).niveaux?.length || 1;
+      for (let n = 2; n <= max; n++) sortsSRDDeClasse(info.classe.id, n).forEach(x => liste.push({ nom: x, niveau: n }));
+    }
+    liste = liste.filter((x, i) => !toujours.includes(x.nom) && liste.findIndex(y => y.nom === x.nom) === i);
+    const actuels = f.sortsPrepares || [], n = Math.min(info.nombre, liste.length);
+    for (let k = 0; k < n; k++) niv.questions.push({ titre: "Sort préparé", rang: k + 1, total: n,
+      aide: `${info.classe.id === "magicien" ? "Il prépare, parmi les sorts de son grimoire," : `Un ${info.classe.nom.toLowerCase()} prépare, dans toute sa liste,`} ${n} sorts pour la journée (${NOMS_CARACS[info.carac]} + niveau). ⭐ = préparé hier.`,
+      options: liste.map(x => ({ nom: x.nom, conseil: actuels.includes(x.nom), desc: [x.niveau ? `niveau ${x.niveau}` : "", DESC_SORTS[x.nom] || ""].filter(Boolean).join(" — ") })) });
+    niv.etape = n ? "choix" : "erreur"; if (!n) niv.erreur = "Aucun sort à préparer.";
+  } catch (e) { niv.etape = "erreur"; niv.erreur = e.message; }
+  if (ouvert("ecranNiveau")) dessinerNiveau();
+}
+
 function fermerNiveau() {
   $("ecranNiveau").classList.remove("ouvert"); afficherGroupe();
   const d = Partie.d.dernier; if (d?.nomCarte) Son.changerAmbiance(d.nomCarte);
@@ -1302,6 +1989,9 @@ const dateLisible = iso => { try { return new Date(iso).toLocaleDateString("fr-C
 
 function ouvrirAccueil() {
   fermerEcrans();
+  // Pause : le narrateur se tait tout de suite ; la musique du menu reprend
+  enPause = true;
+  Son.arreterVoix(); Son.sourdine(false);
   Son.musiqueMenu();
   const enCours = Partie.aDuContenu(), autres = Partie.index().filter(c => c.id !== Partie.id).length;
   const groupe = nomsGroupe(Partie.d);
@@ -1373,7 +2063,11 @@ function afficherDernierEtat() {
     Carte.dessiner($("canvas"), d.nomCarte, d.positions || []).catch(() => {});
     $("recit").innerHTML = `<h1>${echapper(Partie.d.titre || "Le Maître du Jeu")}</h1>${htmlSegments(d.segments)}`;
     afficherGroupe();
-    afficherGuide(d.aides);
+    annulerTdt(false);
+    afficherGuide(d.aides, false);
+    const vise = pjNoms().find(n => memeNom(n, d.aides?.tour || ""));
+    choisirOrateur(vise || pjNoms()[0] || null);
+    if (tourDeTableApplicable(d.aides)) { demarrerTdt(); afficherGuide(d.aides); }
   } else {
     cacherGuide();
     effacerCarte("🗺️<br>Appuyez sur « Parler » et dites<br>« nouvelle campagne » pour commencer.");
@@ -1383,11 +2077,18 @@ function afficherDernierEtat() {
 
 async function reprendrePartie() {
   fermerEcrans();
+  if (occupe) {
+    // Une réponse du MJ arrivait au moment de la pause : on l'attend (sans la lire) avant de résumer
+    statut(attenteHtml("Le MJ termine sa réponse…"));
+    while (occupe) await new Promise(f => setTimeout(f, 200));
+  }
+  enPause = false;
+  Son.arreterVoix();
   afficherDernierEtat();
   const d = Partie.d.dernier;
   if (d?.type === "narration") Son.changerAmbiance(d.nomCarte);
   $("parler").focus();
-  if (d?.type !== "narration" || !Reglages.complets()) { statut(""); return; }
+  if (d?.type !== "narration" || !Reglages.complets()) { statut(""); reprendreSuite(); return; }
   Partie.sauvegardeAuto();
   // « Précédemment dans… » lu par le narrateur, puis la dernière scène reste affichée en dessous
   const id = Partie.id;
@@ -1405,6 +2106,14 @@ async function reprendrePartie() {
     if (res.erreur) statut(`Voix de secours : ${echapper(res.erreur)}`);
     else statut("🔊 Répéter pour réécouter la dernière scène.");
   } catch (e) { statut("Reprise de la partie. 🔊 Répéter pour réécouter la dernière scène."); }
+  reprendreSuite();
+}
+// Des résultats de monstres n'avaient pas encore été racontés au moment de la pause
+function reprendreSuite() {
+  const m = Partie.d.suiteEnAttente;
+  if (!m || zoneOuverte() || enPause) return;
+  Partie.d.suiteEnAttente = null; Partie.sauver();
+  setTimeout(() => envoyer(m, "brut-auto"), 400);
 }
 
 // Le son ne peut démarrer qu'après une première touche de la manette
@@ -1413,6 +2122,7 @@ document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended")
 // ================= Démarrage =================
 (async () => {
   await Partie.charger();
+  Livre.charger().then(() => Livre.chargerIntegres()).then(() => { if (typeof majEtatLivres === "function") majEtatLivres(); });
   effacerCarte("🗺️");
   ouvrirAccueil();
   if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");

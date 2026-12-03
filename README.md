@@ -1,136 +1,259 @@
-# 🐉 Maître du Jeu D&D : Discord + Google TV
+# 🐉 Table D&D — Maître du Jeu IA pour Google TV
 
-Un Maître du Jeu IA (Gemini pour l'histoire, ElevenLabs pour les voix) qui gère la narration, les cartes tactiques, les ambiances sonores, les fiches et l'inventaire.
+Une table de **Donjons et Dragons** (5e édition) sur la télévision : un Maître du Jeu IA raconte l'histoire avec des voix différentes, affiche les cartes tactiques, gère les fiches et les dés, et on joue **à la voix**, avec la manette de la Google TV.
 
-Trois façons de jouer :
+- **Histoire** : Gemini (Google).
+- **Voix** : ElevenLabs, avec la voix intégrée de la TV en secours.
+- **Hébergement** : GitHub Pages, donc pas besoin de PC allumé.
+- **Application Google TV** : un APK fabriqué automatiquement par GitHub, installé avec Downloader.
 
-| Fichiers | Usage | PC allumé ? |
-|---|---|---|
-| `index.html` + `web/` | **Table de jeu en ligne (GitHub Pages)**, ouverte sur la Google TV et pilotée à la voix | Non |
-| `python/bot.py` + `python/moteur_mj.py` | Bot Discord (`!nouvelle_campagne`, `!continuer`, `!jet`, `!choisir`) | Oui |
-| `python/serveur_tv.py` + `python/table_tv.html` | Table de jeu servie depuis le PC sur le Wi-Fi | Oui |
+| Lien | Adresse |
+|---|---|
+| Table en ligne | https://louisvolt-glitch.github.io/D-D-GAME/ |
+| Dernière application (à entrer dans Downloader) | https://github.com/louisvolt-glitch/D-D-GAME/releases/latest/download/TableDnD.apk |
 
-## Organisation du dossier
+---
 
-```
-├── index.html              Table de jeu GitHub Pages (doit rester à la racine)
-├── web/                    moteur.js, constantes.js (code de la table en ligne)
-├── python/                 bot Discord, moteur Python, serveur TV local
-├── assets/
-│   ├── cartes/             cartes .jpg
-│   ├── ambiances/          ambiance_*.mp3
-│   └── sons/               effets sonores
-├── donnees/                personnages.txt, inventaire.txt, memoire_campagne.txt
-├── android/                application Google TV (APK fabriqué par GitHub Actions)
-├── .github/workflows/      fabrication automatique de l'APK
-├── local/                  NON publié : clé de l'application, ancien bot, modèle kokoro, audio généré
-├── .env                    tes clés (NON publié, à créer depuis .env.example)
-└── lancer_tv.bat, lancer_bot_discord.bat, generer_constantes.bat
-```
+## ✨ Ce que fait l'application
 
-Pour ajouter une carte : place le `.jpg` dans `assets/cartes/` et ajoute son nom dans `CARTES_DISPONIBLES` (fichier `python/moteur_mj.py`), puis lance `generer_constantes.bat`.
+- **🏠 Menu d'accueil** : continuer la dernière campagne, en charger une autre, en commencer une nouvelle, ouvrir l'aide ou les réglages.
+- **🛡️ Création de personnages pas à pas**, selon les règles officielles :
+  - le peuple et la sous-race, la classe, l'historique, l'équipement de départ, l'alignement, le nom, le trait de caractère et le passé ;
+  - des ⭐ sur les choix les plus cohérents ;
+  - les caractéristiques (répartition conseillée, placées soi-même ou aux dés 4d6), les compétences, la sous-classe du niveau 1, les sorts de départ et les langues ;
+  - un récapitulatif avec la fiche calculée : points de vie, classe d'armure, sauvegardes, compétences.
+- **📜 Choix de l'aventure** : trois chapitres adaptés au groupe, affichés en entier. L'histoire commence au tout début.
+- **🎙️ Jeu à la voix** : on parle dans la manette et le MJ répond à voix haute. Le texte affiché **suit la voix**, et les cartes, les pions et l'ambiance sonore changent selon les lieux.
+- **🎯 Aides de jeu** :
+  - à qui c'est le tour, et l'ordre d'initiative en combat ;
+  - trois actions suggérées ;
+  - des **boutons 🎲 pour les jets demandés**, avec le bon bonus. Les résultats sont envoyés au MJ automatiquement.
+- **❤️ Points de vie toujours visibles** sur la carte, qui deviennent rouges quand un personnage est en danger.
+- **🐉 317 monstres officiels** du SRD 5.1 : la table garde leurs vraies statistiques, suit leurs points de vie (⚔️ Ennemis sur la carte), compare les attaques à leur CA et lance leurs propres attaques contre les personnages. Le MJ raconte les résultats.
+- **📏 Règles du Manuel des joueurs appliquées par l'app** : coups critiques, jets contre la mort (comptés), PV temporaires, états (avantage, désavantage, critiques automatiques), épuisement, classe d'armure, bonus d'attaque et dégâts des armes, ressources de classe (Rage, ki…), emplacements de sorts, sorts préparés, repos court et long, amélioration de caractéristiques, initiative, capacités des monstres (attaques multiples, recharge, actions et Résistance légendaires). Règles optionnelles dans les réglages : dons, humain variante, multiclassage, points d'expérience.
+- **🔮 317 sorts officiels** du SRD 5.1 : la table vérifie que le sort est connu ou préparé et que la cible est à portée, dépense l'emplacement, lance les dégâts ou les soins une seule fois, fait faire les sauvegardes, gère la concentration, les emplacements plus élevés et les tours de magie qui grandissent.
+- **🛡️ Capacités de classe du SRD** ajoutées à la fiche à chaque niveau (une sous-classe officielle par classe) ; les plus courantes sont appliquées par la table : Attaque supplémentaire, Attaque sournoise, Châtiment divin, Second souffle, Imposition des mains, Fougue, Inspiration bardique, arts martiaux, Champion, Critique brutal, styles de combat et expertise.
+- **📏 Grille de combat** : chaque carte a sa propre grille, posée sur la grille imprimée quand la carte en a une (1 case = 1,50 m ; les cartes à cases de 3 m sont subdivisées). La table vérifie les déplacements, l'allonge, la portée des armes et des sorts, et résout les attaques d'opportunité.
+- **🗺️ Lieux et brouillard** : pour chaque carte, l'app connaît les murs, les portes (fermées, verrouillées, secrètes), l'eau, le terrain difficile, les gouffres, les hauteurs et les objets (coffres, pièges, leviers, trésors). Elle fait contourner les murs, ouvre les portes au passage, déclenche les pièges, applique les chutes, vérifie la ligne de vue et les abris, et dévoile la carte au fur et à mesure de ce que voient les personnages (brouillard désactivable dans les réglages). Gemini reçoit ce que le groupe voit et ce qui est caché.
+- **📖 Livre d'aventure** : importe ta copie de l'aventure (fichier Markdown .md) dans Réglages → 📖 Importer un livre d'aventure. Elle reste dans la mémoire de la TV (jamais sur GitHub). Les cartes et leurs zones sont reliées aux sections du livre (ex. « Wave Echo Cave > W9 ») : le MJ reçoit le texte de la salle où se trouve le groupe et des lieux dont on parle. Les cartes de *Phandelver and Below* sont déjà reliées (Wave Echo Cave W1–W20, repaire de Cragmaw H1–H8, Phandalin, Thundertree, Old Owl Well, Wyvern Tor, château de Cragmaw, repaire des Rousse-Marque, embuscade gobeline). Range ton fichier dans le dossier `livres/` : il est exclu de GitHub.
+- **🎲 Arbitrage** : le DD d'un test est fixé avant le jet et caché aux joueurs ; la difficulté des rencontres et le moral des monstres suivent le Guide du maître.
+- **📜 Fiches de personnage** complètes, tenues à jour par le MJ.
+- **📓 Carnet de quête** : objectifs, personnages rencontrés, lieux visités, chronique.
+- **⭐ Montée de niveau guidée** : les gains expliqués simplement, les points de vie, puis les choix imposés par les règles.
+- **🧠 Mémoire de la campagne** : une chronique résumée tenue à jour automatiquement, et un **« Précédemment dans… »** lu par le narrateur quand on reprend une partie.
+- **📖 Aide et règles pour débutants** : 15 sujets, du « C'est quoi D&D ? » au combat et à la magie.
+- **💾 Sauvegardes** : plusieurs campagnes, sauvegarde automatique dans la TV, export et import.
 
-## ⭐ Jouer sur la Google TV sans PC (GitHub Pages)
+---
 
-1. Publie le dépôt sur GitHub en **public** (voir plus bas).
-2. Sur GitHub : **Settings → Pages → Build and deployment → Source : Deploy from a branch**, branche `main`, dossier `/ (root)`, puis **Save**.
-   Après une à deux minutes, ta table est en ligne à l'adresse `https://TON_NOM.github.io/NOM_DU_DEPOT/`.
-3. Sur la Google TV, ouvre cette adresse dans un navigateur (par exemple TV Bro ou Puffin TV, sur le Play Store) et ajoute-la en favori.
-4. Au premier lancement, l'écran **Réglages** demande tes clés Gemini et ElevenLabs. Elles sont gardées **uniquement dans le navigateur de la TV**, jamais sur GitHub.
-   Astuce : l'application Google TV du téléphone permet de coller du texte sur la TV au lieu de le taper avec la manette.
-5. Sélectionne le champ en bas, appuie sur le **micro de la manette** et parle.
+## 🚀 Mise en route
 
-**Sauvegarde** : la partie (historique, fiches, inventaire) est enregistrée dans le navigateur de la TV. Dans Réglages, « Exporter la partie » crée un fichier de sauvegarde, et « Importer une partie » le recharge. Fais un export de temps en temps.
-Au tout premier lancement, la page part de `donnees/personnages.txt`, `donnees/inventaire.txt` et, s'il est publié, de `donnees/memoire_campagne.txt`.
+### 1. Publier la table en ligne (une seule fois)
 
-**Si ElevenLabs ne répond pas** (clé invalide, plus de crédits), la page utilise la voix intégrée du navigateur comme voix de secours.
+1. Le dépôt doit être **public** : c'est obligatoire pour GitHub Pages gratuit.
+2. Sur GitHub, va dans **Settings → Pages → Build and deployment → Source : Deploy from a branch**, choisis la branche `main` et le dossier `/ (root)`, puis **Save**.
+3. Après une ou deux minutes, la table est en ligne à l'adresse indiquée plus haut.
 
-**Sécurité des clés** : dans la console Google Cloud, tu peux restreindre ta clé Gemini aux « sites web » `https://TON_NOM.github.io/*`. Ainsi, même si quelqu'un la voyait, elle ne marcherait nulle part ailleurs.
+### 2. Fabriquer l'application Google TV (une seule fois)
 
-**Si tu modifies les prompts** dans `python/moteur_mj.py`, double-clique sur `generer_constantes.bat` pour mettre à jour `web/constantes.js`, puis publie sur GitHub.
+1. Sur le PC, ouvre `local/CLE_ANDROID_A_METTRE_DANS_GITHUB.txt`. Ce fichier n'est jamais publié.
+2. Sur GitHub, va dans **Settings → Secrets and variables → Actions → New repository secret**, puis crée les deux secrets `KEYSTORE_PASSWORD` et `KEYSTORE_BASE64` avec les valeurs du fichier.
+3. Dans l'onglet **Actions → Construire l'APK Google TV**, clique sur **Run workflow**. Après environ 3 minutes, une coche verte apparaît et l'APK est publié dans **Releases**.
+4. ⚠️ Garde précieusement `local/tabledd.p12` et le fichier de la clé, par exemple sur une clé USB. Sans eux, les mises à jour ne pourront plus s'installer par-dessus l'application.
 
-## Comment ça marche avec la Google TV
+### 3. Installer sur la Google TV
 
-GitHub sert seulement à **stocker** le code. Le programme tourne sur **ton PC**, et la Google TV affiche la table de jeu dans un navigateur, sur ton réseau Wi-Fi :
-
-```
-Manette (micro) ──▶ Google TV (navigateur) ──Wi-Fi──▶ PC : serveur_tv.py ──▶ Gemini + ElevenLabs
-                         ▲                                     │
-                         └──── carte + narration + voix ◀──────┘
-```
-
-## Installation sur le PC (une seule fois)
-
-1. Installer **Python 3.10+** et **ffmpeg** (ffmpeg doit être dans le PATH).
-2. Dans le dossier du projet :
-   ```
-   pip install -r requirements.txt
-   ```
-3. Copier `.env.example` en `.env` (à la racine du projet) et y mettre tes clés (Discord, Gemini, ElevenLabs).
-   ⚠️ Le fichier `.env` est exclu de GitHub par `.gitignore` : ne le partage jamais.
-
-## 📺 Application Google TV (icône sur l'écran d'accueil)
-
-Le dossier `android/` contient une petite application qui ouvre la table en plein écran. GitHub la fabrique tout seul (onglet **Actions**) et la publie dans **Releases**.
-
-**Une seule fois, sur le PC :**
-1. Ouvre `local/CLE_ANDROID_A_METTRE_DANS_GITHUB.txt` (ce fichier n'est jamais publié).
-2. Sur GitHub : **Settings → Secrets and variables → Actions → New repository secret**, puis crée les deux secrets `KEYSTORE_PASSWORD` et `KEYSTORE_BASE64` avec les valeurs du fichier.
-3. Onglet **Actions → Construire l'APK Google TV → Run workflow**. Après environ 3 minutes, l'APK apparaît dans **Releases**.
-4. Garde précieusement `local/tabledd.p12` et le fichier de la clé (par exemple sur une clé USB) : sans eux, les mises à jour ne pourront plus s'installer par-dessus l'application.
-
-**Sur la Google TV :**
 1. Installe **Downloader** (AFTVnews) depuis le Play Store.
-2. Autorise Downloader à installer des applications : **Paramètres → Système → À propos → appuie 7 fois sur « Build du système d'exploitation Android TV »** pour activer le mode développeur, puis **Paramètres → Applications → Sécurité et restrictions → Sources inconnues → Downloader**. Le chemin exact peut varier selon le modèle.
-3. Dans Downloader, entre l'adresse : `https://github.com/TON_NOM/NOM_DU_DEPOT/releases/latest/download/TableDnD.apk`
-   (astuce : le raccourcisseur d'adresses d'AFTVnews donne un code à quelques chiffres, plus rapide à taper).
-4. Installe : l'icône **Table D&D** apparaît dans tes applications. Ajoute-la à tes favoris de l'écran d'accueil.
+2. Autorise-le à installer des applications. Active d'abord le mode développeur : **Paramètres → Système → À propos**, puis appuie 7 fois sur « Build du système d'exploitation Android TV ». Ensuite, va dans **Paramètres → Applications → Sécurité et restrictions → Sources inconnues** et active **Downloader**. Le chemin exact peut varier selon le modèle.
+3. Dans Downloader, entre l'adresse de la dernière application (tableau plus haut). Astuce : le raccourcisseur d'adresses d'AFTVnews donne un code de quelques chiffres, plus rapide à taper.
+4. Installe. L'icône **Table D&D** apparaît dans les applications ; ajoute-la aux favoris de l'écran d'accueil.
+5. Au premier lancement, entre tes clés **Gemini** et **ElevenLabs** dans ⚙️ Réglages, puis choisis **« Enregistrer et tester »**.
+   - Le zéro est barré (0) pour ne pas le confondre avec la lettre O.
+   - Pour éviter de taper les clés avec la manette, l'application Google TV du téléphone permet de coller du texte.
+   - Les clés restent **uniquement dans la TV**, jamais sur GitHub.
 
-**Mises à jour :**
-- Changer la table (prompts, cartes, page) ne demande **pas** de réinstaller l'application : elle charge toujours la dernière version en ligne.
-- Seule une modification du dossier `android/` produit un nouvel APK. Réinstalle-le alors avec la même adresse dans Downloader : ta partie est conservée.
+On peut aussi ouvrir la table dans un navigateur, mais seule l'application donne accès au micro de la manette.
 
-Dans l'application, « Exporter la partie » enregistre la sauvegarde dans le dossier Téléchargements de la TV. Les clés Gemini et ElevenLabs sont à entrer une fois dans les Réglages de l'application : elle a son propre stockage, distinct de celui du navigateur.
+---
 
-## Jouer sur la Google TV depuis le PC (sans Internet public)
+## 🎮 Jouer
 
-1. Sur le PC, double-clique sur `lancer_tv.bat`. La console affiche une adresse comme `http://192.168.1.42:5000`.
-   Si Windows demande l'autorisation du pare-feu, accepte pour les **réseaux privés**.
-2. Sur la Google TV, installe un navigateur depuis le Play Store (par exemple TV Bro ou Puffin TV), puis ouvre cette adresse. Ajoute-la en favori.
-3. Sélectionne le champ en bas de l'écran, appuie sur le **bouton micro de la manette** et parle.
-   Si le navigateur gère la reconnaissance vocale, un bouton « 🎙️ Parler » apparaît aussi.
+### Commencer une campagne
+**🛡️ Nouvelle campagne** se déroule en trois étapes :
+1. Choisis le nombre d'aventuriers, de 1 à 6.
+2. Chaque joueur crée son personnage, question par question. Tu peux aussi choisir « Décrire librement » pour le présenter en une phrase.
+3. Choisis l'une des trois aventures proposées : le MJ commence l'histoire au tout début.
 
-Le PC et la TV doivent être sur le même réseau Wi-Fi, et le PC doit rester allumé pendant la partie.
+Une nouvelle campagne n'efface jamais les autres : elles restent dans **📚 Charger une autre campagne**.
+
+- **Une vraie histoire derrière chaque option** : en plus de l'accroche, le MJ prépare pour chaque option un plan secret (but final, méchant, 4 à 6 étapes avec leurs lieux et cartes, secrets, rebondissements). Les joueurs ne voient que l'accroche. Pendant la partie, le MJ suit l'étape en cours sans jamais forcer les joueurs, et ramène doucement l'intrigue vers eux s'ils s'en écartent.
+- **Livres intégrés, sans import sur la TV** : range tes livres (.md) dans `livres/` (jamais publié) et lance `chiffrer_livres.bat`. Il les chiffre avec ta clé Gemini du fichier `.env` dans `assets/livres/` ; envoie ce dossier sur GitHub. Au démarrage, la TV (qui a la même clé Gemini) les déchiffre toute seule. Sans ta clé, les fichiers publiés sont illisibles. Relance le .bat si tu ajoutes un livre ou changes de clé Gemini.
+- **Options tirées de tes livres** : si des livres d'aventure sont importés sur la TV, une des trois options est une vraie aventure de ces livres (marquée 📖), adaptée au niveau du groupe. Son plan suit les chapitres du livre et, à chaque étape, le MJ reçoit le texte de la section correspondante.
+
+### La barre du bas
+| Bouton | Rôle |
+|---|---|
+| 🎙️ **Parler — Lorien** (OK) | Dire ce que fait ce personnage. **◀** sur ce bouton change de personnage |
+| 🔊 **Répéter** | Réécouter la dernière scène |
+| ⌨️ | Écrire au clavier (secours) |
+| 📜 | Fiches des personnages |
+| 📓 | Carnet de quête et chronique |
+| 📖 | Aide et règles |
+| 🏠 | Menu d'accueil |
+| ⚙️ | Réglages |
+
+**Au-dessus de la barre**, la bande d'aide affiche :
+- à qui c'est le tour ;
+- les jets à lancer (🎲, avec ❓ pour comprendre le jet) ;
+- les montées de niveau (⭐) ;
+- trois actions suggérées.
+
+**À la manette :**
+- les flèches passent d'un bouton à l'autre ;
+- **▲▼** fait défiler le récit ;
+- **Retour** revient en arrière : depuis le jeu, il ouvre l'accueil.
 
 ### Commandes vocales
-
 | Tu dis | Effet |
 |---|---|
-| « Nouvelle campagne » | Le MJ propose 3 chapitres |
-| « Option deux » / « Choix 3 » | Choisit une des propositions |
-| « Lance un d20 plus 5 », « Jet 2d6 » | Lance les dés à l'écran |
-| « Répète » | Réaffiche et rejoue la dernière narration |
-| N'importe quoi d'autre | Action envoyée au MJ (comme `!continuer`) |
+| « Nouvelle campagne » | Préparer le groupe et choisir une aventure |
+| N'importe quelle action | Envoyée au MJ au nom du personnage qui a la parole : « J'ouvre la porte », « Je questionne l'aubergiste »… |
+| « Varga, je fouille le coffre » | Donne la parole à Varga et envoie son action |
+| « Lance le dé » | Lance le prochain jet demandé par le MJ |
+| « Suggestion deux » | Choisit une des actions suggérées |
+| « Lance un d20 plus 5 », « Jet 2d6 » | Jet de dé libre |
+| « Répète » | Réécouter la dernière scène |
+| « Aide » / « Règles » | Ouvrir l'aide |
+| « Réglages » | Ouvrir les réglages |
 
-## Bot Discord
+Quand tu parles, la musique et la voix du MJ se coupent automatiquement.
 
-Double-clique sur `lancer_bot_discord.bat` (ou `python python/bot.py`). Les commandes sont les mêmes qu'avant.
+### Chacun son tour
+Comme à une vraie table, **le MJ ne fait jamais agir vos personnages à votre place** : il décrit le monde, joue les PNJ et les monstres, raconte le résultat de **votre** action en quelques phrases, puis vous rend la main.
+- **Le bouton Parler** affiche le personnage qui a la parole. Il suit automatiquement celui à qui le MJ s'adresse : « Varga, que fais-tu ? ».
+- **🔁 Tour de table**, hors combat, quand le MJ s'adresse à tout le groupe : l'application demande à chaque personnage, l'un après l'autre, ce qu'il fait. Quand tout le monde a parlé, les actions partent **ensemble** au MJ.
+  - ⏭️ **Passer** : ce personnage ne fait rien de particulier.
+  - 📤 **Envoyer maintenant** : sans attendre les autres.
+  - **Retour** : annule le tour de table en cours.
+  - Le tour de table se désactive dans ⚙️ Réglages.
+- **En combat**, on suit l'ordre d'initiative : seul le personnage dont c'est le tour agit, puis le MJ fait jouer les monstres et s'arrête au personnage suivant.
 
-## Mettre le projet sur GitHub
+---
 
-Avec **GitHub Desktop** (le plus simple) : *File → Add local repository* → choisir ce dossier → *Create a repository* → *Publish repository* en **décochant** « Keep this code private » (GitHub Pages gratuit exige un dépôt public).
+## 💾 Sauvegardes
 
-Ou en ligne de commande :
+- **Automatique (application)** : tous les 3 tours, et à chaque « Continuer », la campagne est enregistrée dans **Téléchargements/TableDnD**, avec un fichier par campagne.
+- **Manuelle** : ⚙️ Réglages → **📤 Exporter la partie** crée un fichier dans Téléchargements. Dans un navigateur, l'accueil le rappelle après 10 tours sans copie.
+- **Import** : ⚙️ Réglages → **📥 Importer une partie**. Le fichier devient une nouvelle campagne, sans rien écraser. La TV a besoin d'un gestionnaire de fichiers : si l'application affiche « Aucun gestionnaire de fichiers », installe *File Commander* ou *X-plore* depuis le Play Store.
+
+**Mettre à jour l'application sans perdre ses parties :** installe le nouvel APK **par-dessus** l'ancien, avec Downloader et la même adresse. **Ne désinstalle pas** : une désinstallation efface les campagnes et les clés de l'application.
+
+Si tu dois quand même désinstaller :
+1. Ouvre chaque campagne avec « Continuer » pour mettre sa sauvegarde à jour.
+2. Désinstalle, puis réinstalle.
+3. Remets tes clés dans ⚙️ Réglages.
+4. Réimporte chaque fichier de **Téléchargements/TableDnD**.
+
+Pour une vraie sécurité, copie aussi ces fichiers hors de la TV de temps en temps, par exemple vers Google Drive avec le gestionnaire de fichiers.
+
+---
+
+## 🔄 Mettre à jour
+
+| Ce qui change | Quoi faire |
+|---|---|
+| La page (`index.html`, `web/…`), les cartes, les sons | Envoyer sur GitHub. La table se met à jour seule en 1 à 2 minutes, **sans réinstaller** |
+| Le dossier `android/` | Envoyer sur GitHub. Un nouvel APK est fabriqué (onglet Actions), puis réinstalle-le **par-dessus** avec Downloader |
+
+**Numéro de version :** il suit le numéro de fabrication sur GitHub. **apk-3** dans Releases donne la version **1.3** sur la TV, à vérifier dans **Paramètres → Applications → Table D&D**. Un lancement de la tâche qui n'a rien produit compte quand même : il peut donc manquer des numéros.
+
+### Envoyer les fichiers sur GitHub
+- **Recommandé : GitHub Desktop.** Ajoute le dossier, vérifie que `.env` n'apparaît **pas** dans la liste, puis *Commit* et *Push*. Le fichier `.gitignore` écarte tout seul les fichiers privés.
+- **Sur le site de GitHub**, attention à trois pièges :
+  - le site ignore `.gitignore` : n'envoie jamais `.env` ni le dossier `local/` ;
+  - il refuse les fichiers de plus de 25 Mo ;
+  - il ne crée pas les dossiers à partir de noms contenant `\`. Ouvre d'abord le bon dossier, puis utilise *Add file → Upload files*, ou tape le chemin avec des `/` dans le nom du fichier, comme `.github/workflows/apk-android.yml`.
+
+---
+
+## 📁 Organisation du dossier
+
 ```
-git init
-git add .
-git status          # vérifie que .env n'apparaît PAS dans la liste
-git commit -m "Maître du Jeu D&D"
-git branch -M main
-git remote add origin https://github.com/TON_NOM/dnd-maitre-du-jeu.git
-git push -u origin main
+├── index.html                 La table de jeu (doit rester à la racine pour GitHub Pages)
+├── web/
+│   ├── moteur.js              Moteur : Gemini, voix, carte, sauvegardes, fiches, chronique
+│   ├── regles.js              Règles de création de personnage (peuples, classes, équipement…)
+│   ├── combat.js              Monstres en jeu : PV, CA, attaques, sauvegardes ; sorts des personnages
+│   ├── grille.js              Échelle des cartes, distances, déplacements, portées, attaques d'opportunité
+│   ├── sorts.js               Les 317 sorts du SRD 5.1 (généré par python/extraire_sorts.py)
+│   ├── capacites.js           Capacités de classe du SRD 5.1 (généré par python/extraire_capacites.py)
+│   ├── monstres.js            Les 317 monstres du SRD 5.1 en français (généré par python/extraire_monstres.py)
+│   ├── aide.js                Contenu de l'aide pour débutants
+│   └── constantes.js          Prompts, cartes, voix et sons (généré depuis python/moteur_mj.py)
+├── assets/
+│   ├── cartes/                Cartes .jpg
+│   ├── ambiances/             Musiques d'ambiance (ambiance_*.mp3)
+│   └── sons/                  Effets sonores
+├── donnees/                   personnages.txt, inventaire.txt (point de départ des anciennes versions)
+├── outils/grilles.html        Réglage des grilles de combat de chaque carte
+├── android/                   Application Google TV
+├── .github/workflows/         Fabrication automatique de l'APK
+├── python/                    Bot Discord et serveur local (ancienne version, voir plus bas)
+├── local/                     NON publié : clé de l'application, ancien bot, gros fichiers
+├── .env                       NON publié : clés pour le bot Discord et le serveur local
+└── *.bat                      Raccourcis Windows
 ```
 
-Le dépôt est public : tout le monde peut voir le code, les cartes et les fiches. Seules les clés (fichier `.env` et navigateur de la TV) restent privées.
+---
 
-Fichiers volontairement exclus du dépôt : `.env` (clés), tout le dossier `local/` (ancien bot, `kokoro-v1.0.onnx` de 325 Mo, `voices-v1.0.bin`, audio généré) et `donnees/memoire_campagne.txt` (retire la ligne correspondante dans `.gitignore` si tu veux reprendre ta campagne actuelle sur la TV : elle sera alors visible publiquement).
+## 🎨 Personnaliser
+
+- **Ajouter une carte** : place le `.jpg` dans `assets/cartes/`, ajoute son nom dans `CARTES_DISPONIBLES` (fichier `python/moteur_mj.py`), puis double-clique sur `generer_constantes.bat`. Pour la grille de combat, ajoute aussi sa grille dans `ECHELLES_CARTES` (`web/grille.js`) : taille de l'image en pixels, taille d'une case de 1,50 m en pixels et décalage de la première ligne ; sans ça, la carte s'affiche sans grille. Ça met à jour `web/constantes.js`, que tu envoies ensuite sur GitHub. Des images d'environ 2 000 pixels de large suffisent pour la TV, et elles s'affichent bien plus vite que des fichiers de 20 Mo.
+- **Régler les grilles de combat** : double-clique sur `regler_grilles.bat` (ou ouvre `outils/grilles.html` sur ton site GitHub Pages). Choisis une carte à gauche, zoome avec la molette, puis ajuste la taille des cases et leur position (boutons, flèches du clavier, Maj + glisser, ou 📐 Mesurer en cliquant sur deux coins de cases dessinées). Avec 🖌️ Peindre la zone (rectangle, pinceau ou baguette magique), choisis les cases des vraies pièces et chemins : la grille ne s'affichera que là, et un pion posé dans un mur sera ramené dans la zone. Quand tu as fini, ⬇️ Télécharger grille.js, remplace `web/grille.js` et envoie-le sur GitHub.
+  Les onglets 🧱 Murs, 🌊 Terrain, ⛰️ Hauteur, 🧭 Secteurs, 🚪 Objets et 👁️ Vue de l'outil servent à décrire chaque lieu. Les encarts d'une même image (grottes, étages, sous-sols) sont des secteurs séparés, reliés par des passages (escalier « Vers C2E » ↔ « Escalier C2E ») ; les étiquettes de zone (C1, C2 — A…) disent au MJ où sont les personnages : peins les murs, l'eau, le terrain difficile, le vide, les obstacles bas et les escaliers ; indique les hauteurs ; pose les portes (fermées, verrouillées, secrètes), les coffres, les pièges, les leviers et les trésors avec une note pour le MJ ; choisis si le lieu est éclairé ou sombre, et teste ce qu'un personnage voit depuis une case.
+- **Cartes de jeu** : l'application utilise uniquement les 186 cartes Universal VTT de Tessa Presents Maps, avec leurs murs, portes et lumières : Lost Mine of Phandelver (35, avec repères et liens vers le livre, dont la grotte et le château des Cragmaw, le repaire des Brigands Rouges, Thundertree et la caverne de l'Écho des Vagues), Dragon of Icespire Peak (16, liées au livre), Phandelver and Below (le village entier de Phandalin), Icewind Dale: Rime of the Frostmaiden (44), Quests from the Infinite Staircase (26), Spelljammer (12), The Wild Beyond the Witchlight (9), Dragons of Stormwreck Isle (8), Don't Say Vecna (6), Shadow of the Dragon Queen (4), Call of the Netherdeep (3), Ghosts of Saltmarsh (15), Heroes of the Borderlands (2, dont les Cavernes du Chaos), Keys from the Golden Vault (1) et 3 lieux libres (tombeau du désert, mausolée d'Ebondeath, temple des îles volantes). Les noms commencent par le code de la campagne (`idrf_`, `qis_`, `sja_`, `wbw_`, `dsi_`, `dsv_`, `sdq_`, `cotn_`, `gos_`, `hob_`, `kgv_`, `pab_`, `dip_`, `divers_`) ; celles de Lost Mine of Phandelver gardent leurs noms (`phandalin_place`, `rencontre_…`). Les très grandes cartes sont réduites à 4096 pixels de côté pour la TV.
+- **Importer les murs, portes et lumières d'un fichier VTT** : télécharge les fichiers Universal VTT (.dd2vtt, .uvtt, .df2vtt) de tes cartes dans le dossier `cartes_vtt/` (exclu de GitHub). Dans l'outil de grilles, choisis la carte, onglet 📏 Grille → 📥 Importer un fichier VTT. Accepte d'utiliser l'image du fichier (les murs tombent alors pile dessus), télécharge-la avec ⬇️ et remplace `assets/cartes/<carte>.jpg`. Ensuite, onglet 🧱 Murs → outil 🪣 « Remplir jusqu'aux murs » : un clic dans chaque pièce pour la grille. Les murs et les portes du fichier bloquent la vue et les déplacements dans le jeu, et les lumières éclairent les lieux sombres.
+- **Associer une ambiance à une carte** : `AMBIANCES_CONFIG` dans `python/moteur_mj.py`, puis `generer_constantes.bat`.
+- **Changer la musique des menus** : `MUSIQUE_MENU` en haut de la partie « Son » de `web/moteur.js`. Elle vaut `ambiance_base.mp3` par défaut.
+- **Changer les prompts du MJ** : `PROMPT_BASE` et `PROMPT_CHAPITRES` dans `python/moteur_mj.py`, puis `generer_constantes.bat`.
+
+---
+
+## 🛠️ Dépannage
+
+| Problème | Solution |
+|---|---|
+| « Clé Gemini refusée » | Vérifie la clé dans ⚙️ Réglages, en particulier les **0** (barrés) et les **O**. Utilise « Enregistrer et tester » |
+| « Voix de secours : crédits ElevenLabs épuisés » | La formule gratuite d'ElevenLabs limite le nombre de caractères par mois. Attends le mois suivant ou change de formule |
+| Le micro ne marche pas | Utilise l'**application** Table D&D, pas un navigateur. Vérifie la version dans Paramètres → Applications |
+| L'application affiche « Réessayer » | La TV n'a pas Internet, ou GitHub Pages n'est pas activé |
+| Le MJ oublie de mettre une fiche à jour | Dis-le-lui à voix haute : « Mets à jour la fiche de Lorien, il a perdu 5 PV ». Il renvoie alors la fiche complète |
+| Une carte s'affiche lentement | Elle est trop lourde : voir « Personnaliser » |
+
+**Sécurité de la clé Gemini :** dans la console Google Cloud, restreins-la aux « sites web » `https://louisvolt-glitch.github.io/*`. Même si quelqu'un la voyait, elle ne fonctionnerait nulle part ailleurs.
+
+---
+
+## 🖥️ Ancienne version : bot Discord et serveur local
+
+Le dossier `python/` contient la première version du projet :
+- **`python/bot.py`** est un bot Discord. Lance-le avec `lancer_bot_discord.bat`. Commandes : `!nouvelle_campagne`, `!continuer`, `!jet`, `!choisir`.
+- **`python/serveur_tv.py`** est une table servie depuis le PC sur le Wi-Fi. Lance-la avec `lancer_tv.bat`.
+
+Ils demandent Python 3.10+, **ffmpeg** et `pip install -r requirements.txt`, ainsi qu'un fichier `.env` à la racine, créé à partir de `.env.example`.
+
+⚠️ Cette ancienne version **n'a pas reçu les nouveautés** de la table Google TV : création de personnage, aides de jeu, fiches, carnet, chronique, plusieurs campagnes. Elle partage seulement les prompts, les cartes et les sons.
+
+---
+
+## 📚 Licence du contenu de jeu
+
+Ce travail comprend la documentation tirée du Document de Référence du Système 5.1 (« SRD 5.1 ») par Wizards of the Coast LLC et disponible à l'adresse https://dnd.wizards.com/fr/resources/systems-reference-document. Le SRD 5.1 est distribué en vertu de la licence Creative Commons Attribution 4.0 International, disponible à l'adresse https://creativecommons.org/licenses/by/4.0/legalcode.fr.
+
+Toutes les cartes de `assets/cartes/` sont de Tessa Presents Maps (cartes Universal VTT de son Google Drive).
+
+Les profils de monstres (`web/monstres.js`) sont extraits du PDF officiel en français par `python/extraire_monstres.py`.
+
+---
+
+Le dépôt est public : le code, les cartes et les sons sont visibles par tous. Les clés ne le sont jamais : elles sont dans `.env` sur le PC, ou dans la TV.

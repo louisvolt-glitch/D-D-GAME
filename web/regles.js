@@ -156,29 +156,54 @@ const signe = n => (n >= 0 ? "+" : "") + n;
 function bonusRaciaux(choix) {
   const peuple = trouver(REGLES.peuples, choix.peuple);
   if (!peuple) return {};
-  const total = { ...peuple.bonus };
   const sr = trouver(peuple.sousRaces, choix.sousRace);
+  const fixes = sr?.remplaceBonus ? {} : { ...peuple.bonus };
+  const total = { ...fixes };
   for (const [c, v] of Object.entries(sr?.bonus || {})) total[c] = (total[c] || 0) + v;
-  if (peuple.bonusLibres) {
+  const nLibres = sr?.bonusLibres || peuple.bonusLibres || 0;
+  if (nLibres) {
+    // Choisis par le joueur (libre0, libre1) ; sinon les caractéristiques les plus utiles à la classe
     const classe = trouver(REGLES.classes, choix.classe);
-    const ordre = (classe?.ordre || CARACS).filter(c => !(c in peuple.bonus));
-    ordre.slice(0, peuple.bonusLibres).forEach(c => total[c] = (total[c] || 0) + 1);
+    const choisis = [...new Set(Array.from({ length: nLibres }, (_, k) => choix["libre" + k]).filter(c => CARACS.includes(c) && !(c in fixes)))];
+    const ordre = (classe?.ordre || CARACS).filter(c => !(c in fixes) && !choisis.includes(c));
+    [...choisis, ...ordre].slice(0, nLibres).forEach(c => total[c] = (total[c] || 0) + 1);
   }
   return total;
 }
 
-// Tableau standard réparti selon la classe, plus les bonus raciaux ; PV de niveau 1
+// Valeurs de base selon la méthode choisie : répartition conseillée, répartition libre du tableau standard, ou 4d6
+function valeursDeBase(choix) {
+  const classe = trouver(REGLES.classes, choix.classe);
+  const methode = choix.caracMethode || "conseil";
+  if (methode === "conseil" || methode === "alternatif" || !["manuel", "des"].includes(methode)) {
+    const ordre = (methode === "alternatif" && classe?.ordreAlternatif?.ordre) || classe?.ordre || CARACS;
+    return { base: Object.fromEntries(ordre.map((c, i) => [c, TABLEAU_STANDARD[i]])), valeurs: TABLEAU_STANDARD };
+  }
+  const valeurs = methode === "des" && choix.tirage?.length === 6 ? [...choix.tirage].sort((a, b) => b - a) : TABLEAU_STANDARD;
+  const base = {}, restantes = [];
+  valeurs.forEach((v, k) => { const c = choix["carac" + k]; if (k < 5 && CARACS.includes(c) && !(c in base)) base[c] = v; else restantes.push(v); });
+  // Caractéristiques pas encore placées : les valeurs restantes, dans l'ordre conseillé pour la classe
+  (classe?.ordre || CARACS).filter(c => !(c in base)).forEach((c, i) => base[c] = restantes[i]);
+  return { base, valeurs };
+}
+// 4d6, on garde les trois meilleurs, six fois
+function lancerCaracteristiques() {
+  return Array.from({ length: 6 }, () => {
+    const des = Array.from({ length: 4 }, () => 1 + Math.floor(Math.random() * 6)).sort((a, b) => b - a);
+    return { total: des[0] + des[1] + des[2], des };
+  });
+}
 function calculerPersonnage(choix) {
   const classe = trouver(REGLES.classes, choix.classe);
   const peuple = trouver(REGLES.peuples, choix.peuple);
   const sr = trouver(peuple?.sousRaces, choix.sousRace);
-  const base = {};
-  (classe?.ordre || CARACS).forEach((c, i) => base[c] = TABLEAU_STANDARD[i]);
+  const { base } = valeursDeBase(choix);
   const bonus = bonusRaciaux(choix);
   const caracs = {};
   CARACS.forEach(c => caracs[c] = (base[c] || 10) + (bonus[c] || 0));
-  const pv = classe ? classe.de + modificateur(caracs.CON) + (sr?.pvParNiveau || 0) : null;
-  return { caracs, bonus, pv, de: classe?.de };
+  const pvParNiveau = (sr?.pvParNiveau || 0) + (sousClasse(choix)?.pvParNiveau || 0);
+  const pv = classe ? classe.de + modificateur(caracs.CON) + pvParNiveau : null;
+  return { caracs, bonus, pv, de: classe?.de, pvParNiveau };
 }
 
 // Classes conseillées : celles dont les caractéristiques principales profitent des bonus du peuple
@@ -202,16 +227,30 @@ function equipementPersonnage(choix) {
   return { classe: liste, historique: hist?.equipement || "" };
 }
 
+// Choix d'une série de questions (« comp0 », « comp1 »…)
+const choixSerie = (choix, prefixe, n) => Array.from({ length: n }, (_, k) => choix[prefixe + k]).filter(Boolean);
+function competencesPersonnage(choix) { return [...new Set([...competencesFixes(choix), ...choixSerie(choix, "comp", planCompetences(choix).length)])]; }
+function languesPersonnage(choix) { return [...new Set([...languesFixes(choix), ...choixSerie(choix, "langue", planLangues(choix).length)])]; }
+function sortsPersonnage(choix) {
+  const fixes = sortsFixes(choix), tours = choixSerie(choix, "tour", planTours(choix).length), sorts = choixSerie(choix, "sort", planSorts(choix).length);
+  return { tours: [...new Set([...tours, ...fixes.filter(x => TOURS_TOUS.has(x))])], sorts: [...new Set([...sorts, ...fixes.filter(x => !TOURS_TOUS.has(x))])] };
+}
+let TOURS_TOUS = new Set();   // rempli plus bas, avec les listes de tours de magie
+
 // Texte complet envoyé au Maître du Jeu
 function resumePersonnage(choix) {
   const peuple = trouver(REGLES.peuples, choix.peuple), sr = trouver(peuple?.sousRaces, choix.sousRace);
   const classe = trouver(REGLES.classes, choix.classe), hist = trouver(REGLES.historiques, choix.historique);
-  const align = trouver(REGLES.alignements, choix.alignement);
+  const align = trouver(REGLES.alignements, choix.alignement), sc = sousClasse(choix);
   const { caracs, pv, de } = calculerPersonnage(choix);
+  const f = ficheDepuisChoix(choix);
   const peupleTexte = peuple ? (sr ? (peuple.id === "drakeide" ? `Drakéide (ascendance ${sr.nom.toLowerCase()})` : sr.nom) : peuple.nom) : "";
-  return `${choix.nom || "Sans nom"} — ${peupleTexte}, ${classe?.nom || ""} niveau 1, historique ${hist?.nom || "?"}, alignement ${align?.nom || "?"}. ` +
-    `Caractéristiques (tableau standard + bonus raciaux) : ${CARACS.map(c => `${c} ${caracs[c]} (${signe(modificateur(caracs[c]))})`).join(", ")}. ` +
-    `Points de vie niveau 1 : ${pv} (dé de vie d${de}). Trait de caractère : ${choix.trait || "à définir"}. ${choix.passe ? `Son passé : ${choix.passe}. ` : ""}` +
+  const methode = { manuel: "tableau standard réparti par le joueur", des: "4d6 lancés par le joueur" }[choix.caracMethode] || "tableau standard";
+  return `${choix.nom || "Sans nom"} — ${peupleTexte}, ${classe?.nom || ""}${sc ? ` (${sc.nom}${choix.ancetre ? `, ancêtre ${choix.ancetre}` : ""})` : ""} niveau 1, historique ${hist?.nom || "?"}, alignement ${align?.nom || "?"}. ` +
+    `Caractéristiques (${methode}, bonus raciaux compris) : ${CARACS.map(c => `${c} ${caracs[c]} (${signe(modificateur(caracs[c]))})`).join(", ")}. ` +
+    `Points de vie niveau 1 : ${pv} (dé de vie d${de}). Classe d'armure : ${f.ca}. Sauvegardes : ${f.sauvegardes.join(", ")}. Compétences : ${f.competences.join(", ")}. ` +
+    `Langues : ${f.langues.join(", ")}. ${f.sorts.length ? `Sorts choisis par le joueur : ${f.sorts.map(x => x.split(" — ")[0]).join(", ")} (emplacements : ${f.emplacements}). ` : ""}` +
+    `${choix.don ? `Don : ${choix.don} (le joueur l'a choisi ; applique ses effets). ` : ""}Trait de caractère : ${choix.trait || "à définir"}. ${choix.passe ? `Son passé : ${choix.passe}. ` : ""}` +
     `Équipement de départ : ${[...equipementPersonnage(choix).classe, equipementPersonnage(choix).historique].filter(Boolean).join(" ; ")}.`;
 }
 
@@ -220,18 +259,55 @@ const bonusMaitrise = niveau => 2 + Math.floor((Math.max(1, niveau) - 1) / 4);
 
 // Fiche de départ construite à partir des choix de l'assistant ; le MJ complète CA, compétences, sorts…
 function ficheDepuisChoix(choix) {
+  const f = ficheDepuisChoixBrute(choix);
+  normaliserEmplacements(f, true);
+  f.sens = sensDePeuple(f.peuple); f.resistances = resistancesDePeuple(f.peuple); f.pvTemp = 0; f.epuisement = 0;
+  // Le personnage porte l'armure et le bouclier de son équipement de départ
+  delete f.armurePortee;
+  f.armurePortee = armurePortee(f)?.nom || ""; f.bouclier = !!bouclierPorte(f);
+  f.classes = f.classes?.length ? f.classes : classesDeFiche(f);
+  f.ca = caDepuisFiche(f) ?? f.ca;            // avec le style Défense, la lignée draconique…
+  return f;
+}
+function ficheDepuisChoixBrute(choix) {
   const peuple = trouver(REGLES.peuples, choix.peuple), sr = trouver(peuple?.sousRaces, choix.sousRace);
   const classe = trouver(REGLES.classes, choix.classe), hist = trouver(REGLES.historiques, choix.historique);
   const { caracs, pv } = calculerPersonnage(choix);
-  const eq = equipementPersonnage(choix);
+  const eq = equipementPersonnage(choix), sc = sousClasse(choix);
+  const maitrise = 2, comps = competencesPersonnage(choix);
+  const expertise = [...(sc?.competences?.expertise ? choixSerie(choix, "comp", planCompetences(choix).length).slice(-sc.competences.nombre) : []),
+    ...[choix.expertise0, choix.expertise1].filter(x => x && x in COMP_CARAC)];
+  const bonusComp = c => modificateur(caracs[COMP_CARAC[c]]) + maitrise * (expertise.includes(c) ? 2 : 1);
+  const { tours, sorts } = sortsPersonnage(choix);
+  const decrire = (x, type) => `${x}${type ? ` (${type})` : ""}${DESC_SORTS[x] ? ` — ${DESC_SORTS[x]}` : ""}`;
+  const toujours = sc?.sorts || [];
+  const choisisSorts = choixSerie(choix, "sort", planSorts(choix).length);
+  const don = choix.don ? DONS.find(x => x.nom === choix.don) : null;
+  const style = choix.style ? STYLES_COMBAT.find(x => x.nom === choix.style) : null;
+  // Capacités du niveau 1 tirées du SRD (classe et, si elle y figure, sous-classe)
+  const capacitesN1 = classe ? capacitesAuNiveau(classe.id, 1, sc?.nom)
+    .filter(c => !/^(style de combat|expertise|domaine divin|origine magique|protecteur d.outre-monde)$/i.test(sansAccentsRegles(c.nom).replace(/[’']/g, "'")))
+    .map(resumeCapacite) : [];
   const po = +(((eq.historique || "").match(/(\d+)\s*po/) || [])[1] || 0);
   return {
     nom: choix.nom || "Sans nom",
     peuple: sr ? (peuple.id === "drakeide" ? `Drakéide (${sr.nom.toLowerCase()})` : sr.nom) : (peuple?.nom || ""),
-    classe: classe?.nom || "", niveau: 1, historique: hist?.nom || "",
+    classe: classe?.nom || "", sousClasse: sc ? `${sc.nom}${choix.ancetre ? ` (ancêtre ${choix.ancetre})` : ""}` : "", niveau: 1, historique: hist?.nom || "",
     alignement: trouver(REGLES.alignements, choix.alignement)?.nom || "",
-    pv, pvMax: pv, ca: null, caracs,
-    sauvegardes: [], competences: [], capacites: [], sorts: [], emplacements: "",
+    pv, pvMax: pv, desVie: classe ? `1/1 d${classe.de}` : "", ca: classe ? calculerCA(choix, caracs) : null, caracs,
+    sauvegardes: (classe?.sauvegardes || []).map(c => `${NOMS_CARACS[c]} ${signe(modificateur(caracs[c]) + maitrise)}`),
+    competences: comps.sort((a, b) => a.localeCompare(b, "fr")).map(c => `${c} ${signe(bonusComp(c))}${expertise.includes(c) ? " (expertise)" : ""}`),
+    perceptionPassive: 10 + (comps.includes("Perception") ? bonusComp("Perception") : modificateur(caracs.SAG)),
+    langues: languesPersonnage(choix),
+    capacites: [...capacitesN1, style ? `Style de combat — ${style.nom} : ${style.desc}` : "", hist?.capacite ? `Historique — ${hist.capacite}` : "", sc ? `${sc.nom} — ${sc.desc}` : "", don ? `Don — ${don.nom} : ${don.desc}` : "",
+      choix.expertise0 ? `Expertise — bonus de maîtrise doublé pour : ${[choix.expertise0, choix.expertise1].filter(Boolean).join(", ")}` : ""].filter(Boolean),
+    attaquesParAction: 1,
+    sorts: [...tours.map(x => decrire(x, "tour de magie")), ...sorts.map(x => decrire(x, toujours.includes(x) ? "toujours préparé" : ""))],
+    ...(classe?.magie?.prepares || classe?.magie?.grimoire ? { sortsPrepares: classe.magie.grimoire
+      ? choisisSorts.slice(0, Math.max(1, modificateur(caracs.INT) + 1)) : choisisSorts } : {}),
+    classes: classe ? [{ id: classe.id, nom: classe.nom, niveau: 1 }] : [],
+    emplacements: classe?.magie?.emplacements || "",
+    inspiration: false,
     inventaire: [...eq.classe, (eq.historique || "").replace(/\s*et\s*\d+\s*po\s*$/, "")].filter(Boolean),
     po, trait: choix.trait || "", passe: choix.passe || "",
   };
@@ -243,3 +319,669 @@ function deDeVie(nomClasse) {
   const c = REGLES.classes.find(k => n.includes(k.nom.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")));
   return c?.de || 8;
 }
+
+// ================= Compétences, sauvegardes, langues (Manuel des joueurs) =================
+const COMP_CARAC = {
+  "Acrobaties": "DEX", "Arcanes": "INT", "Athlétisme": "FOR", "Discrétion": "DEX", "Dressage": "SAG", "Escamotage": "DEX",
+  "Histoire": "INT", "Intimidation": "CHA", "Intuition": "SAG", "Investigation": "INT", "Médecine": "SAG", "Nature": "INT",
+  "Perception": "SAG", "Persuasion": "CHA", "Religion": "INT", "Représentation": "CHA", "Survie": "SAG", "Tromperie": "CHA",
+};
+const TOUTES_COMPETENCES = Object.keys(COMP_CARAC);
+const DESC_COMPETENCES = {
+  "Acrobaties": "garder l'équilibre, faire des cabrioles", "Arcanes": "connaître la magie et ses symboles", "Athlétisme": "grimper, sauter, nager, lutter",
+  "Discrétion": "se cacher, passer sans bruit", "Dressage": "calmer et guider les animaux", "Escamotage": "pickpocket, tours de passe-passe",
+  "Histoire": "connaître les royaumes, les guerres, les légendes", "Intimidation": "faire peur pour obtenir ce qu'on veut", "Intuition": "deviner les intentions, repérer un mensonge",
+  "Investigation": "chercher des indices, déduire", "Médecine": "soigner, stabiliser un mourant", "Nature": "connaître les plantes, les bêtes, le climat",
+  "Perception": "repérer un danger, entendre un bruit", "Persuasion": "convaincre avec diplomatie", "Religion": "connaître les dieux, les rites, les morts-vivants",
+  "Représentation": "chanter, jouer, divertir", "Survie": "pister, chasser, s'orienter", "Tromperie": "mentir, bluffer, se déguiser",
+};
+const LANGUES = ["Commun", "Elfique", "Géant", "Gnome", "Gobelin", "Halfelin", "Nain", "Orc", "Abyssal", "Céleste", "Commun des profondeurs", "Draconique", "Infernal", "Primordial", "Profond", "Sylvestre"];
+const DESC_LANGUES = { "Elfique": "elfes", "Géant": "géants, ogres", "Gnome": "gnomes", "Gobelin": "gobelins, hobgobelins", "Halfelin": "halfelins", "Nain": "nains",
+  "Orc": "orcs", "Abyssal": "démons", "Céleste": "anges, célestes", "Commun des profondeurs": "marchands de l'Outreterre", "Draconique": "dragons, kobolds, magie",
+  "Infernal": "diables", "Primordial": "élémentaires", "Profond": "aberrations", "Sylvestre": "fées, dryades" };
+
+// Peuples : langues, compétences de peuple, sorts innés
+Object.entries({
+  humain: { langues: ["Commun"], languesLibres: 1 },
+  elfe: { langues: ["Commun", "Elfique"], competences: ["Perception"] },
+  nain: { langues: ["Commun", "Nain"] },
+  halfelin: { langues: ["Commun", "Halfelin"] },
+  gnome: { langues: ["Commun", "Gnome"] },
+  "demi-elfe": { langues: ["Commun", "Elfique"], languesLibres: 1, competencesLibres: 2 },
+  "demi-orc": { langues: ["Commun", "Orc"], competences: ["Intimidation"] },
+  drakeide: { langues: ["Commun", "Draconique"] },
+  tieffelin: { langues: ["Commun", "Infernal"], sorts: ["Thaumaturgie"] },
+}).forEach(([id, v]) => Object.assign(trouver(REGLES.peuples, id), v));
+Object.assign(trouver(trouver(REGLES.peuples, "elfe").sousRaces, "haut-elfe"), { languesLibres: 1, tourMagicien: 1 });
+Object.assign(trouver(trouver(REGLES.peuples, "elfe").sousRaces, "drow"), { sorts: ["Lumières dansantes"] });
+Object.assign(trouver(trouver(REGLES.peuples, "gnome").sousRaces, "gnome-forets"), { sorts: ["Illusion mineure"] });
+
+// Historiques : compétences, langues, capacité
+Object.entries({
+  acolyte: { competences: ["Intuition", "Religion"], langues: 2, capacite: "Abri du fidèle : le temple et les fidèles de sa foi l'hébergent et le soignent gratuitement." },
+  artisan: { competences: ["Intuition", "Persuasion"], langues: 1, capacite: "Membre de guilde : la guilde l'héberge, le défend et lui ouvre ses contacts." },
+  artiste: { competences: ["Acrobaties", "Représentation"], capacite: "À la demande du public : trouve toujours un lieu où se produire, contre le gîte et le couvert." },
+  charlatan: { competences: ["Escamotage", "Tromperie"], capacite: "Fausse identité : possède une seconde identité, avec papiers et contacts." },
+  criminel: { competences: ["Discrétion", "Tromperie"], capacite: "Contact criminel : connaît quelqu'un qui relaie ses messages dans le milieu." },
+  "enfant-rues": { competences: ["Discrétion", "Escamotage"], capacite: "Secrets de la ville : connaît les passages secrets et se déplace deux fois plus vite en ville." },
+  ermite: { competences: ["Médecine", "Religion"], langues: 1, capacite: "Découverte : sa retraite lui a révélé un secret important, à découvrir avec le MJ." },
+  heros: { competences: ["Dressage", "Survie"], capacite: "Hospitalité rustique : les gens du peuple le cachent et l'hébergent." },
+  marin: { competences: ["Athlétisme", "Perception"], capacite: "Passage de navire : obtient un passage gratuit sur un navire pour lui et ses compagnons." },
+  noble: { competences: ["Histoire", "Persuasion"], langues: 1, capacite: "Position privilégiée : bien accueilli dans la haute société, reçu par les nobles." },
+  sage: { competences: ["Arcanes", "Histoire"], langues: 2, capacite: "Chercheur : sait où et auprès de qui trouver une information." },
+  sauvageon: { competences: ["Athlétisme", "Survie"], langues: 1, capacite: "Voyageur : se souvient des lieux et trouve toujours de quoi nourrir le groupe dans la nature." },
+  soldat: { competences: ["Athlétisme", "Intimidation"], capacite: "Grade militaire : les soldats de son ancienne armée le respectent et l'aident." },
+}).forEach(([id, v]) => Object.assign(trouver(REGLES.historiques, id), v));
+
+// ================= Sorts de niveau 0 (tours de magie) et 1 =================
+const DESC_SORTS = {
+  "Amis": "avantage pour charmer une personne une minute", "Aspersion acide": "bulle d'acide sur une ou deux cibles", "Assistance": "+1d4 à un test d'un allié",
+  "Bouffée de poison": "nuage toxique à bout portant", "Contact glacial": "main spectrale, empêche de se soigner", "Coup au but": "avantage sur sa prochaine attaque",
+  "Décharge occulte": "rayon d'énergie, le meilleur tour d'attaque", "Druidisme": "petits effets naturels (prédire la météo, faire éclore une fleur)",
+  "Épargner les mourants": "stabilise une créature à 0 PV", "Flamme sacrée": "flamme divine, la cible doit esquiver", "Flammes": "flamme dans la main, éclaire ou se lance",
+  "Fouet épineux": "liane qui frappe et attire la cible", "Gourdin magique": "bâton ou gourdin magique qui frappe avec la Sagesse", "Illusion mineure": "un son ou une image immobile",
+  "Lumière": "un objet brille comme une torche", "Lumières dansantes": "jusqu'à quatre lumières mobiles", "Main du mage": "main spectrale qui manipule des objets à distance",
+  "Message": "chuchoter un message à distance", "Moquerie cruelle": "insulte magique qui blesse et gêne la cible", "Poigne électrique": "décharge au contact, empêche les réactions",
+  "Prestidigitation": "petits tours de magie (nettoyer, chauffer, étincelles)", "Rayon de givre": "rayon glacé qui ralentit", "Réparation": "répare un objet cassé",
+  "Résistance": "+1d4 à un jet de sauvegarde d'un allié", "Thaumaturgie": "voix tonitruante, tremblements, flammes qui vacillent", "Trait de feu": "trait de feu à distance, gros dégâts",
+  "Protection contre les armes": "résistance aux coups d'armes jusqu'à ton prochain tour",
+  "Alarme": "alerte si quelqu'un entre dans une zone", "Amitié avec les animaux": "charme une bête", "Appel de familier": "un esprit animal qui t'aide et explore",
+  "Armure d'Agathys": "PV temporaires et froid contre qui te frappe", "Armure du mage": "CA 13 + Dextérité sans armure pendant 8 heures", "Baies nourricières": "dix baies qui soignent et nourrissent",
+  "Bénédiction": "+1d4 aux attaques et sauvegardes de trois alliés", "Blessure": "toucher nécrotique très puissant", "Bouclier": "réaction : +5 à la CA contre une attaque",
+  "Bouclier de la foi": "+2 à la CA d'une créature", "Bras d'Hadar": "tentacules sombres autour de toi", "Charme-personne": "une personne te considère comme un ami",
+  "Communication avec les animaux": "parler avec les bêtes", "Compréhension des langues": "comprendre toute langue parlée ou écrite", "Couleurs dansantes": "aveugle plusieurs créatures",
+  "Création ou destruction d'eau": "fait apparaître ou disparaître de l'eau", "Déguisement": "changer d'apparence par illusion", "Détection de la magie": "sentir la magie autour de soi",
+  "Détection du mal et du bien": "sentir morts-vivants, fiélons, célestes", "Détection du poison et des maladies": "repérer poisons et maladies", "Disque flottant de Tenser": "disque qui porte une charge",
+  "Éclair traçant": "trait de lumière ; la prochaine attaque contre la cible a l'avantage", "Enchevêtrement": "plantes qui immobilisent dans une zone", "Faveur divine": "+1d4 dégâts radiants à tes coups",
+  "Feuille morte": "réaction : ralentit une chute", "Fléau": "−1d4 aux attaques et sauvegardes de trois ennemis", "Fou rire de Tasha": "la cible tombe à terre de rire",
+  "Graisse": "sol glissant qui fait tomber", "Grande foulée": "+3 m de vitesse pendant une heure", "Héroïsme": "immunité à la peur et PV temporaires",
+  "Identification": "connaître les pouvoirs d'un objet magique", "Image silencieuse": "illusion visuelle mobile", "Injonction": "un ordre d'un mot que la cible doit suivre",
+  "Lueurs féeriques": "révèle les invisibles ; avantage pour les toucher", "Maléfice": "dégâts en plus et désavantage sur une caractéristique", "Mains brûlantes": "cône de flammes à courte portée",
+  "Mot de guérison": "soin à distance, en action bonus", "Murmures dissonants": "dégâts psychiques ; la cible s'enfuit", "Nappe de brouillard": "épais brouillard qui bloque la vue",
+  "Orbe chromatique": "orbe de l'élément de ton choix, gros dégâts", "Projectile magique": "trois fléchettes qui touchent toujours", "Protection contre le mal et le bien": "protège des fiélons, morts-vivants, fées…",
+  "Purification de nourriture et d'eau": "rend comestible", "Rayon empoisonné": "rayon qui empoisonne", "Repli expéditif": "foncer en action bonus à chaque tour",
+  "Représailles infernales": "réaction : flammes contre qui t'a blessé", "Sanctuaire": "les ennemis hésitent à attaquer la cible", "Saut": "triple la distance de saut",
+  "Serviteur invisible": "une force invisible fait des tâches simples", "Simulacre de vie": "PV temporaires", "Soins": "soigne une créature au toucher",
+  "Sommeil": "endort plusieurs créatures faibles", "Texte illusoire": "message secret lisible par certains seulement", "Trait ensorcelé": "arc de foudre maintenu sur la cible",
+  "Vague tonnante": "onde de tonnerre qui repousse autour de toi",
+};
+const TOURS = {
+  barde: ["Amis", "Coup au but", "Illusion mineure", "Lumière", "Lumières dansantes", "Main du mage", "Message", "Moquerie cruelle", "Prestidigitation", "Réparation", "Protection contre les armes"],
+  clerc: ["Assistance", "Épargner les mourants", "Flamme sacrée", "Lumière", "Réparation", "Résistance", "Thaumaturgie"],
+  druide: ["Assistance", "Bouffée de poison", "Druidisme", "Flammes", "Fouet épineux", "Gourdin magique", "Réparation", "Résistance"],
+  ensorceleur: ["Amis", "Aspersion acide", "Bouffée de poison", "Contact glacial", "Coup au but", "Illusion mineure", "Lumière", "Lumières dansantes", "Main du mage", "Message", "Poigne électrique", "Prestidigitation", "Rayon de givre", "Réparation", "Trait de feu", "Protection contre les armes"],
+  occultiste: ["Amis", "Bouffée de poison", "Contact glacial", "Coup au but", "Décharge occulte", "Illusion mineure", "Main du mage", "Prestidigitation", "Protection contre les armes"],
+};
+TOURS.magicien = TOURS.ensorceleur;
+const SORTS_1 = {
+  barde: ["Charme-personne", "Communication avec les animaux", "Compréhension des langues", "Déguisement", "Détection de la magie", "Feuille morte", "Fou rire de Tasha", "Grande foulée", "Héroïsme", "Identification", "Image silencieuse", "Lueurs féeriques", "Mot de guérison", "Murmures dissonants", "Serviteur invisible", "Soins", "Sommeil", "Texte illusoire", "Vague tonnante"],
+  clerc: ["Bénédiction", "Blessure", "Bouclier de la foi", "Création ou destruction d'eau", "Détection de la magie", "Détection du mal et du bien", "Détection du poison et des maladies", "Éclair traçant", "Fléau", "Injonction", "Mot de guérison", "Protection contre le mal et le bien", "Purification de nourriture et d'eau", "Sanctuaire", "Soins"],
+  druide: ["Amitié avec les animaux", "Baies nourricières", "Charme-personne", "Communication avec les animaux", "Création ou destruction d'eau", "Détection de la magie", "Détection du poison et des maladies", "Enchevêtrement", "Grande foulée", "Lueurs féeriques", "Mot de guérison", "Nappe de brouillard", "Purification de nourriture et d'eau", "Saut", "Soins", "Vague tonnante"],
+  ensorceleur: ["Armure du mage", "Bouclier", "Charme-personne", "Compréhension des langues", "Couleurs dansantes", "Déguisement", "Détection de la magie", "Feuille morte", "Image silencieuse", "Mains brûlantes", "Nappe de brouillard", "Orbe chromatique", "Projectile magique", "Rayon empoisonné", "Repli expéditif", "Saut", "Simulacre de vie", "Sommeil", "Trait ensorcelé", "Vague tonnante"],
+  magicien: ["Alarme", "Appel de familier", "Armure du mage", "Bouclier", "Charme-personne", "Compréhension des langues", "Couleurs dansantes", "Déguisement", "Détection de la magie", "Disque flottant de Tenser", "Feuille morte", "Fou rire de Tasha", "Graisse", "Grande foulée", "Identification", "Image silencieuse", "Mains brûlantes", "Nappe de brouillard", "Orbe chromatique", "Projectile magique", "Protection contre le mal et le bien", "Rayon empoisonné", "Repli expéditif", "Saut", "Serviteur invisible", "Simulacre de vie", "Sommeil", "Texte illusoire", "Trait ensorcelé", "Vague tonnante"],
+  occultiste: ["Armure d'Agathys", "Bras d'Hadar", "Charme-personne", "Compréhension des langues", "Maléfice", "Protection contre le mal et le bien", "Repli expéditif", "Représailles infernales", "Serviteur invisible", "Texte illusoire", "Trait ensorcelé"],
+};
+const CONSEIL_SORTS = {
+  barde: ["Moquerie cruelle", "Illusion mineure", "Mot de guérison", "Murmures dissonants", "Sommeil", "Fou rire de Tasha"],
+  clerc: ["Flamme sacrée", "Assistance", "Épargner les mourants", "Soins", "Bénédiction", "Éclair traçant", "Mot de guérison", "Bouclier de la foi", "Injonction"],
+  druide: ["Gourdin magique", "Assistance", "Soins", "Enchevêtrement", "Baies nourricières", "Mot de guérison", "Lueurs féeriques"],
+  ensorceleur: ["Trait de feu", "Rayon de givre", "Main du mage", "Lumière", "Bouclier", "Projectile magique"],
+  magicien: ["Trait de feu", "Main du mage", "Lumière", "Projectile magique", "Bouclier", "Armure du mage", "Sommeil", "Détection de la magie", "Mains brûlantes"],
+  occultiste: ["Décharge occulte", "Main du mage", "Maléfice", "Armure d'Agathys"],
+};
+
+// ================= Données de classe : sauvegardes, compétences, sorts du niveau 1 =================
+Object.entries({
+  barbare: { sauvegardes: ["FOR", "CON"], competences: { nombre: 2, liste: ["Athlétisme", "Dressage", "Intimidation", "Nature", "Perception", "Survie"] } },
+  barde: { sauvegardes: ["DEX", "CHA"], competences: { nombre: 3, liste: TOUTES_COMPETENCES }, magie: { carac: "CHA", tours: 2, sorts: 4, emplacements: "2 de niveau 1" } },
+  clerc: { sauvegardes: ["SAG", "CHA"], competences: { nombre: 2, liste: ["Histoire", "Intuition", "Médecine", "Persuasion", "Religion"] },
+    magie: { carac: "SAG", tours: 3, prepares: true, emplacements: "2 de niveau 1" } },
+  druide: { sauvegardes: ["INT", "SAG"], competences: { nombre: 2, liste: ["Arcanes", "Dressage", "Intuition", "Médecine", "Nature", "Perception", "Religion", "Survie"] },
+    magie: { carac: "SAG", tours: 2, prepares: true, emplacements: "2 de niveau 1" } },
+  ensorceleur: { sauvegardes: ["CON", "CHA"], competences: { nombre: 2, liste: ["Arcanes", "Intimidation", "Intuition", "Persuasion", "Religion", "Tromperie"] },
+    magie: { carac: "CHA", tours: 4, sorts: 2, emplacements: "2 de niveau 1" } },
+  guerrier: { sauvegardes: ["FOR", "CON"], competences: { nombre: 2, liste: ["Acrobaties", "Athlétisme", "Dressage", "Histoire", "Intimidation", "Intuition", "Perception", "Survie"] },
+    ordreAlternatif: { ordre: ["DEX", "CON", "SAG", "FOR", "CHA", "INT"], nom: "guerrier archer ou à la rapière" } },
+  magicien: { sauvegardes: ["INT", "SAG"], competences: { nombre: 2, liste: ["Arcanes", "Histoire", "Intuition", "Investigation", "Médecine", "Religion"] },
+    magie: { carac: "INT", tours: 3, sorts: 6, grimoire: true, emplacements: "2 de niveau 1" } },
+  moine: { sauvegardes: ["FOR", "DEX"], competences: { nombre: 2, liste: ["Acrobaties", "Athlétisme", "Discrétion", "Histoire", "Intuition", "Religion"] } },
+  occultiste: { sauvegardes: ["SAG", "CHA"], competences: { nombre: 2, liste: ["Arcanes", "Histoire", "Intimidation", "Investigation", "Nature", "Religion", "Tromperie"] },
+    magie: { carac: "CHA", tours: 2, sorts: 2, emplacements: "1 de niveau 1 (magie de pacte : revient après un repos court)" } },
+  paladin: { sauvegardes: ["SAG", "CHA"], competences: { nombre: 2, liste: ["Athlétisme", "Intimidation", "Intuition", "Médecine", "Persuasion", "Religion"] } },
+  rodeur: { sauvegardes: ["FOR", "DEX"], competences: { nombre: 3, liste: ["Athlétisme", "Discrétion", "Dressage", "Intuition", "Investigation", "Nature", "Perception", "Survie"] } },
+  roublard: { sauvegardes: ["DEX", "INT"], competences: { nombre: 4, liste: ["Acrobaties", "Athlétisme", "Discrétion", "Escamotage", "Intimidation", "Intuition", "Investigation", "Perception", "Persuasion", "Représentation", "Tromperie"] } },
+}).forEach(([id, v]) => Object.assign(trouver(REGLES.classes, id), v));
+
+// Sous-classes choisies dès le niveau 1
+const SOUS_CLASSES_N1 = {
+  clerc: { titre: "Quel domaine divin sert-il ?", aide: "Le domaine est le cœur de la foi du clerc : il donne des pouvoirs dès le niveau 1 et deux sorts toujours préparés.", options: [
+    { id: "vie", nom: "Domaine de la Vie", desc: "Le meilleur soigneur : ses soins sont renforcés. Armure lourde.", sorts: ["Bénédiction", "Soins"], conseil: true },
+    { id: "guerre", nom: "Domaine de la Guerre", desc: "Prêtre combattant : armes de guerre, armure lourde, attaques bénies.", sorts: ["Bouclier de la foi", "Faveur divine"] },
+    { id: "lumiere", nom: "Domaine de la Lumière", desc: "Feu et lumière : éblouit ceux qui l'attaquent. Tour de magie Lumière.", sorts: ["Mains brûlantes", "Lueurs féeriques"], tours: ["Lumière"] },
+    { id: "tempete", nom: "Domaine de la Tempête", desc: "Foudre et tonnerre contre ceux qui le frappent. Armes de guerre, armure lourde.", sorts: ["Nappe de brouillard", "Vague tonnante"] },
+    { id: "connaissance", nom: "Domaine de la Connaissance", desc: "Savoir et secrets : deux langues et deux compétences de savoir avec un bonus doublé.", sorts: ["Injonction", "Identification"],
+      competences: { nombre: 2, liste: ["Arcanes", "Histoire", "Nature", "Religion"], expertise: true }, langues: 2 },
+    { id: "nature", nom: "Domaine de la Nature", desc: "Prêtre des forêts : un tour de magie de druide, une compétence de nature, armure lourde.", sorts: ["Amitié avec les animaux", "Communication avec les animaux"],
+      competences: { nombre: 1, liste: ["Dressage", "Nature", "Survie"] }, tourDe: "druide" },
+    { id: "duperie", nom: "Domaine de la Duperie", desc: "Ruse et illusions : peut aider un allié à se cacher.", sorts: ["Charme-personne", "Déguisement"] },
+  ] },
+  ensorceleur: { titre: "D'où vient sa magie ?", aide: "L'origine magique de l'ensorceleur lui donne des pouvoirs dès le niveau 1.", options: [
+    { id: "draconique", nom: "Lignée draconique", desc: "Sang de dragon : +1 PV par niveau, CA 13 + Dextérité sans armure, parle draconique.", conseil: true, pvParNiveau: 1, languesFixes: ["Draconique"] },
+    { id: "sauvage", nom: "Magie sauvage", desc: "Magie imprévisible : des effets surprenants peuvent jaillir de ses sorts." },
+  ] },
+  occultiste: { titre: "Avec qui a-t-il passé un pacte ?", aide: "Le protecteur de l'occultiste lui donne ses pouvoirs et des sorts de plus à choisir.", options: [
+    { id: "fielon", nom: "Le Fiélon", desc: "Un diable : gagne des PV temporaires quand il abat un ennemi.", sorts1: ["Mains brûlantes", "Injonction"], conseil: true },
+    { id: "archifee", nom: "L'Archifée", desc: "Un prince des fées : peut charmer ou effrayer autour de lui.", sorts1: ["Lueurs féeriques", "Sommeil"] },
+    { id: "grand-ancien", nom: "Le Grand Ancien", desc: "Une entité indicible : parle par télépathie.", sorts1: ["Murmures dissonants", "Fou rire de Tasha"] },
+  ] },
+};
+
+// Améliorations de caractéristiques (niveaux de la classe)
+function niveauxAmelioration(classeNom) {
+  const n = sansAccentsRegles(classeNom);
+  return [4, 8, 12, 16, 19, ...(n.includes("guerrier") ? [6, 14] : []), ...(n.includes("roublard") ? [10] : [])];
+}
+const sansAccentsRegles = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+const trouverParNom = (liste, nom) => liste.find(x => sansAccentsRegles(nom).includes(sansAccentsRegles(x.nom)));
+
+// ================= Plans de choix de l'assistant =================
+// Chaque plan est une liste de questions successives (une par choix) : [{ liste, titre, aide }]
+function sousClasse(choix) { return trouver(SOUS_CLASSES_N1[choix.classe]?.options, choix.sousClasse); }
+function competencesFixes(choix) {
+  const peuple = trouver(REGLES.peuples, choix.peuple), hist = trouver(REGLES.historiques, choix.historique);
+  return [...new Set([...(peuple?.competences || []), ...(hist?.competences || [])])];
+}
+function planCompetences(choix) {
+  const peuple = trouver(REGLES.peuples, choix.peuple), classe = trouver(REGLES.classes, choix.classe), sc = sousClasse(choix);
+  const plan = [];
+  const ajouter = (n, liste, titre, aide) => { for (let i = 0; i < n; i++) plan.push({ liste, titre: `${titre}${n > 1 ? ` (${i + 1} sur ${n})` : ""}`, aide }); };
+  if (classe?.competences) ajouter(classe.competences.nombre, classe.competences.liste, `Compétence de ${classe.nom.toLowerCase()}`,
+    `Un ${classe.nom.toLowerCase()} choisit ${classe.competences.nombre} compétences dans cette liste. Il y ajoute son bonus de maîtrise (+2).`);
+  if (peuple?.competencesLibres) ajouter(peuple.competencesLibres, TOUTES_COMPETENCES, "Compétence de demi-elfe", "Le demi-elfe maîtrise deux compétences de plus, au choix.");
+  const srC = trouver(peuple?.sousRaces, choix.sousRace);
+  if (srC?.competencesLibres) ajouter(srC.competencesLibres, TOUTES_COMPETENCES, `Compétence d'${srC.nom.toLowerCase()}`, "Une compétence de plus, au choix.");
+  if (sc?.competences) ajouter(sc.competences.nombre, sc.competences.liste, `Compétence du ${sc.nom}`, sc.competences.expertise ? "Son bonus de maîtrise compte double pour ces compétences." : "");
+  return plan;
+}
+function planLangues(choix) {
+  const peuple = trouver(REGLES.peuples, choix.peuple), sr = trouver(peuple?.sousRaces, choix.sousRace);
+  const hist = trouver(REGLES.historiques, choix.historique), sc = sousClasse(choix);
+  const n = (peuple?.languesLibres || 0) + (sr?.languesLibres || 0) + (hist?.langues || 0) + (sc?.langues || 0);
+  return Array.from({ length: n }, (_, i) => ({ liste: LANGUES, titre: `Langue supplémentaire${n > 1 ? ` (${i + 1} sur ${n})` : ""}`,
+    aide: `Il parle déjà : ${languesFixes(choix).join(", ")}. Son peuple, son historique ou sa classe lui en apprennent ${n === 1 ? "une autre" : `${n} autres`}.` }));
+}
+function languesFixes(choix) {
+  const peuple = trouver(REGLES.peuples, choix.peuple), sc = sousClasse(choix);
+  return [...new Set([...(peuple?.langues || ["Commun"]), ...(sc?.languesFixes || [])])];
+}
+function sortsFixes(choix) {
+  const peuple = trouver(REGLES.peuples, choix.peuple), sr = trouver(peuple?.sousRaces, choix.sousRace), sc = sousClasse(choix);
+  return [...(peuple?.sorts || []), ...(sr?.sorts || []), ...(sc?.tours || []), ...(sc?.sorts || [])];
+}
+function nombreSortsNiveau1(choix) {
+  const classe = trouver(REGLES.classes, choix.classe), m = classe?.magie;
+  if (!m) return 0;
+  if (m.prepares) return Math.max(1, modificateur(calculerPersonnage(choix).caracs[m.carac]) + 1);
+  return m.sorts;
+}
+function planTours(choix) {
+  const peuple = trouver(REGLES.peuples, choix.peuple), sr = trouver(peuple?.sousRaces, choix.sousRace);
+  const classe = trouver(REGLES.classes, choix.classe), sc = sousClasse(choix), plan = [];
+  if (sr?.tourMagicien) plan.push({ liste: TOURS.magicien, titre: "Tour de magie de haut-elfe", aide: "Le haut-elfe connaît un tour de magie de magicien (il utilise l'Intelligence)." });
+  const n = classe?.magie?.tours || 0;
+  for (let i = 0; i < n; i++) plan.push({ liste: TOURS[classe.id], titre: `Tour de magie${n > 1 ? ` (${i + 1} sur ${n})` : ""}`,
+    aide: "Les tours de magie se lancent à volonté, sans limite." });
+  if (sc?.tourDe) plan.push({ liste: TOURS[sc.tourDe], titre: "Tour de magie de druide", aide: `Le ${sc.nom} donne un tour de magie de druide.` });
+  return plan;
+}
+function planSorts(choix) {
+  const classe = trouver(REGLES.classes, choix.classe), m = classe?.magie, sc = sousClasse(choix);
+  if (!m) return [];
+  const n = nombreSortsNiveau1(choix), liste = [...SORTS_1[classe.id], ...(sc?.sorts1 || [])];
+  const aide = m.grimoire ? `Son grimoire contient ${n} sorts de niveau 1. Chaque jour, il en prépare ${Math.max(1, modificateur(calculerPersonnage(choix).caracs.INT) + 1)} parmi eux.`
+    : m.prepares ? `Un ${classe.nom.toLowerCase()} prépare ${n} sorts chaque matin dans toute sa liste (Sagesse + niveau). Choisis ceux de départ ; il pourra en changer après un repos long.`
+    : `Un ${classe.nom.toLowerCase()} connaît ${n} sorts de niveau 1. Il a ${m.emplacements} emplacements pour les lancer.`;
+  return Array.from({ length: n }, (_, i) => ({ liste, titre: `${m.grimoire ? "Sort du grimoire" : m.prepares ? "Sort préparé" : "Sort de niveau 1"}${n > 1 ? ` (${i + 1} sur ${n})` : ""}`, aide }));
+}
+
+// ================= Classe d'armure de départ (d'après l'équipement) =================
+function calculerCA(choix, caracs) {
+  const eq = equipementPersonnage(choix), classe = trouver(REGLES.classes, choix.classe), sc = sousClasse(choix);
+  return caDepuisFiche({ caracs, inventaire: eq.classe, classes: classe ? [{ id: classe.id, nom: classe.nom, niveau: 1 }] : [], sousClasse: sc?.nom || "" });
+}
+function calculerCAAncien(choix, caracs) {
+  const classe = trouver(REGLES.classes, choix.classe), sc = sousClasse(choix);
+  const eq = equipementPersonnage(choix), texte = sansAccentsRegles([...eq.classe].join(" ; "));
+  const dex = modificateur(caracs.DEX);
+  let ca;
+  if (/cotte de mailles/.test(texte)) ca = 16;
+  else if (/armure d'ecailles/.test(texte)) ca = 14 + Math.min(2, dex);
+  else if (/armure de cuir cloute/.test(texte)) ca = 12 + dex;
+  else if (/armure de cuir/.test(texte)) ca = 11 + dex;
+  else if (classe?.id === "barbare") ca = 10 + dex + modificateur(caracs.CON);
+  else if (classe?.id === "moine") ca = 10 + dex + modificateur(caracs.SAG);
+  else if (sc?.id === "draconique") ca = 13 + dex;
+  else ca = 10 + dex;
+  if (/bouclier/.test(texte) && classe?.id !== "moine") ca += 2;
+  return ca;
+}
+
+TOURS_TOUS = new Set(Object.values(TOURS).flat());
+
+// ================= Humain variante (règle optionnelle) =================
+trouver(REGLES.peuples, "humain").sousRaces = [
+  { id: "standard", nom: "Humain", bonus: {}, desc: "+1 à toutes les caractéristiques." },
+  { id: "variante", nom: "Humain variante", bonus: {}, remplaceBonus: true, bonusLibres: 2, competencesLibres: 1, don: true,
+    desc: "+1 à deux caractéristiques au choix, une compétence et un don (règle optionnelle)." },
+];
+trouver(REGLES.peuples, "humain").titreSousRace = "Quelle sorte d'humain";
+
+// ================= Dons (règle optionnelle du Manuel des joueurs) =================
+const DONS = [
+  ["Acteur", "+1 Charisme ; avantage pour se faire passer pour quelqu'un, imite les voix."],
+  ["Adepte élémentaire", "Ses sorts d'un élément ignorent la résistance ; les 1 aux dégâts comptent comme des 2."],
+  ["Adepte martial", "Deux manœuvres de combat et un dé de supériorité."],
+  ["Athlète", "+1 Force ou Dextérité ; se relève et escalade plus facilement."],
+  ["Bagarreur de taverne", "+1 Force ou Constitution ; frappe à mains nues 1d4, empoigne en action bonus."],
+  ["Chanceux", "3 points de chance par jour pour relancer un d20."],
+  ["Chargeur", "Après avoir foncé, attaque ou bouscule en action bonus."],
+  ["Chef inspirant", "Un discours donne des PV temporaires à six alliés."],
+  ["Combattant à deux armes", "+1 CA avec deux armes ; peut manier deux armes non légères."],
+  ["Combattant monté", "Avantage contre les créatures plus petites que sa monture, protège sa monture."],
+  ["Doué", "Maîtrise trois compétences ou outils de plus."],
+  ["Duelliste défensif", "Réaction : ajoute son bonus de maîtrise à sa CA avec une arme de finesse."],
+  ["Embusqué", "Se cache dans la pénombre ; rater une attaque ne révèle pas sa position."],
+  ["Esprit vif", "+1 Intelligence ; sait toujours où est le nord et se souvient de tout ce qu'il a vu le dernier mois."],
+  ["Expert en arbalète", "Ignore le rechargement ; tire au corps à corps sans désavantage."],
+  ["Explorateur de donjons", "Avantage pour repérer les portes secrètes et contre les pièges."],
+  ["Guérisseur", "Une trousse de soins rend des PV et relève un mourant à 1 PV."],
+  ["Initié à la magie", "Deux tours de magie et un sort de niveau 1 d'une autre classe."],
+  ["Linguiste", "+1 Intelligence ; trois langues de plus, crée des codes secrets."],
+  ["Lutteur", "Avantage contre une créature qu'il empoigne ; peut l'immobiliser."],
+  ["Mage de guerre", "Avantage pour garder sa concentration ; lance un sort en attaque d'opportunité."],
+  ["Maître d'armes", "+1 Force ou Dextérité ; maîtrise quatre armes."],
+  ["Maître d'armes d'hast", "Attaque bonus avec le manche ; attaque d'opportunité quand on entre à sa portée."],
+  ["Maître des armes lourdes", "Attaque bonus après un critique ou une mise à terre ; −5 au toucher pour +10 aux dégâts."],
+  ["Maître des armures intermédiaires", "Dextérité jusqu'à +3 en armure intermédiaire, pas de désavantage en Discrétion."],
+  ["Maître des armures lourdes", "+1 Force ; réduit de 3 les dégâts des armes en armure lourde."],
+  ["Maître des boucliers", "Bouscule avec son bouclier ; meilleur contre les effets de zone."],
+  ["Mobile", "+3 m de vitesse ; pas d'attaque d'opportunité de la cible qu'il a attaquée."],
+  ["Observateur", "+1 Intelligence ou Sagesse ; lit sur les lèvres, +5 en Perception et Investigation passives."],
+  ["Protection intermédiaire", "+1 Force ou Dextérité ; maîtrise des armures intermédiaires et des boucliers."],
+  ["Protection légère", "+1 Force ou Dextérité ; maîtrise des armures légères."],
+  ["Protection lourde", "+1 Force ; maîtrise des armures lourdes."],
+  ["Résilient", "+1 dans une caractéristique et maîtrise de son jet de sauvegarde."],
+  ["Ritualiste", "Lance des sorts rituels depuis un livre."],
+  ["Robuste", "+2 PV maximum par niveau."],
+  ["Sentinelle", "Ses attaques d'opportunité arrêtent l'ennemi ; protège ses alliés."],
+  ["Sniper de sorts", "Portée des sorts d'attaque doublée ; ignore les abris partiels."],
+  ["Tireur d'élite", "Pas de désavantage à longue portée ; −5 au toucher pour +10 aux dégâts."],
+  ["Tueur de mages", "Attaque en réaction un lanceur de sorts proche ; avantage contre ses sorts."],
+  ["Vigilant", "+5 à l'initiative ; ne peut pas être surpris."],
+  ["Résistant", "+1 Constitution ; récupère au moins deux fois son modificateur de Constitution avec un dé de vie."],
+  ["Attaquant sauvage", "Relance une fois par tour les dés de dégâts d'une arme."],
+].map(([nom, desc]) => ({ nom, desc }));
+
+// ================= Multiclassage (règle optionnelle) : conditions =================
+const PREREQUIS_MULTICLASSE = {
+  barbare: [["FOR"]], barde: [["CHA"]], clerc: [["SAG"]], druide: [["SAG"]], ensorceleur: [["CHA"]], guerrier: [["FOR"], ["DEX"]],
+  magicien: [["INT"]], moine: [["DEX", "SAG"]], occultiste: [["CHA"]], paladin: [["FOR", "CHA"]], rodeur: [["DEX", "SAG"]], roublard: [["DEX"]],
+};
+// Une des combinaisons doit avoir 13 partout
+const remplitPrerequis = (id, caracs) => (PREREQUIS_MULTICLASSE[id] || [[]]).some(combi => combi.every(c => (caracs?.[c] ?? 10) >= 13));
+// Classes d'une fiche : [{ id, nom, niveau }] (« Guerrier 3 / Magicien 1 » ou une seule classe)
+function classesDeFiche(f) {
+  if (Array.isArray(f.classes) && f.classes.length) return f.classes;
+  const c = trouverParNom(REGLES.classes, f.classe || "");
+  return c ? [{ id: c.id, nom: c.nom, niveau: f.niveau || 1 }] : [];
+}
+const nomClasses = classes => classes.length > 1 ? classes.map(c => `${c.nom} ${c.niveau}`).join(" / ") : (classes[0]?.nom || "");
+
+// ================= Points d'expérience (règle optionnelle) =================
+const SEUILS_XP = [0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000, 265000, 305000, 355000];
+const niveauPourXP = xp => SEUILS_XP.filter(s => xp >= s).length;
+
+// ================= Emplacements de sorts (tables du Manuel des joueurs) =================
+const TABLE_EMPLACEMENTS = [null,
+  [2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2],
+  [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 3, 2, 2, 1, 1]];
+const PACTE = n => n < 1 ? null : { nombre: n === 1 ? 1 : n < 11 ? 2 : n < 17 ? 3 : 4, niveau: Math.min(5, Math.ceil(n / 2)) };
+const LANCEURS = { barde: 1, clerc: 1, druide: 1, ensorceleur: 1, magicien: 1, paladin: 2, rodeur: 2 };
+// → { niveaux: [n1, n2…] ou null, pacte: { nombre, niveau } ou null }
+function emplacementsMax(f) {
+  const classes = classesDeFiche(f), sc = sansAccentsRegles(f.sousClasse || "") + " " + sansAccentsRegles((f.capacites || []).join(" "));
+  const tiers = c => (c.id === "guerrier" && /chevalier occulte/.test(sc)) || (c.id === "roublard" && /escroc arcanique/.test(sc));
+  const lanceurs = classes.filter(c => LANCEURS[c.id] || tiers(c));
+  let niveauLanceur = 0;
+  if (lanceurs.length === 1) {
+    const c = lanceurs[0];
+    niveauLanceur = LANCEURS[c.id] === 1 ? c.niveau : LANCEURS[c.id] === 2 ? (c.niveau >= 2 ? Math.ceil(c.niveau / 2) : 0) : (c.niveau >= 3 ? Math.ceil(c.niveau / 3) : 0);
+  } else lanceurs.forEach(c => niveauLanceur += LANCEURS[c.id] === 1 ? c.niveau : LANCEURS[c.id] === 2 ? Math.floor(c.niveau / 2) : Math.floor(c.niveau / 3));
+  const occ = classes.find(c => c.id === "occultiste");
+  return { niveaux: niveauLanceur ? TABLE_EMPLACEMENTS[Math.min(20, niveauLanceur)] : null, pacte: occ ? PACTE(occ.niveau) : null };
+}
+// Garde les emplacements restants indiqués par le MJ (« niv. 1 : 2/4 »), mais avec les maximums de la table
+function normaliserEmplacements(f, toutRecuperer = false) {
+  const max = emplacementsMax(f);
+  if (!max.niveaux && !max.pacte) return;
+  const texte = String(f.emplacements || "");
+  const restants = {};
+  for (const m of texte.matchAll(/niv(?:eau|\.)?\s*(\d)\s*:\s*(\d+)/gi)) restants[+m[1]] = +m[2];
+  const pacte = texte.match(/pacte[^:]*:\s*(\d+)/i);
+  const parties = [];
+  (max.niveaux || []).forEach((n, i) => parties.push(`niv. ${i + 1} : ${toutRecuperer || !(i + 1 in restants) ? n : Math.min(n, restants[i + 1])}/${n}`));
+  if (max.pacte) parties.push(`pacte (niv. ${max.pacte.niveau}) : ${toutRecuperer || !pacte ? max.pacte.nombre : Math.min(max.pacte.nombre, +pacte[1])}/${max.pacte.nombre}`);
+  f.emplacements = parties.join(" · ");
+}
+
+// ================= Classe d'armure calculée d'après la fiche =================
+// [nom, expression, CA de base, Dextérité maximale, catégorie]
+const ARMURES = [
+  ["Harnois", /harnois|armure de plates/, 18, 0, "lourde"], ["Clibanion", /clibanion/, 17, 0, "lourde"], ["Cotte de mailles", /cotte de mailles/, 16, 0, "lourde"],
+  ["Broigne", /broigne/, 14, 0, "lourde"], ["Demi-plate", /demi-plate|demi plate/, 15, 2, "intermediaire"], ["Cuirasse", /cuirasse/, 14, 2, "intermediaire"],
+  ["Armure d'écailles", /armure d.ecailles/, 14, 2, "intermediaire"], ["Chemise de mailles", /chemise de mailles/, 13, 2, "intermediaire"],
+  ["Armure de peaux", /armure de peaux/, 12, 2, "intermediaire"], ["Armure de cuir clouté", /cuir cloute/, 12, 99, "legere"],
+  ["Armure de cuir", /armure de cuir(?! cloute)/, 11, 99, "legere"], ["Armure matelassée", /armure matelassee/, 11, 99, "legere"],
+].map(([nom, re, base, dexMax, categorie]) => ({ nom, re, base, dexMax, categorie }));
+// Désavantage aux tests de Dextérité (Discrétion) ; Force minimale (sinon vitesse −3 m)
+const ARMURES_BRUYANTES = /matelassee|armure d.ecailles|demi.plate|broigne|cotte de mailles|clibanion|harnois|armure de plates/;
+const FORCE_ARMURE = { "Cotte de mailles": 13, "Clibanion": 15, "Harnois": 15 };
+const MAITRISES_ARMURES = { barbare: "legere intermediaire bouclier", barde: "legere", clerc: "legere intermediaire bouclier", druide: "legere intermediaire bouclier",
+  guerrier: "legere intermediaire lourde bouclier", paladin: "legere intermediaire lourde bouclier", rodeur: "legere intermediaire bouclier", roublard: "legere",
+  occultiste: "legere", ensorceleur: "", magicien: "", moine: "" };
+const armureNommee = texte => { const t = sansAccentsRegles(texte || "").replace(/[’']/g, "'"); return ARMURES.find(a => a.re.test(t) || sansAccentsRegles(a.nom).replace(/[’']/g, "'") === t) || null; };
+const bonusMagiqueObjet = t => +((sansAccentsRegles(t || "").match(/\+\s*(\d)/) || [])[1] || 0);
+// Armure portée : le champ "armurePortee" de la fiche (vide = sans armure) ; ancienne fiche : la meilleure armure transportée
+function armurePortee(f) {
+  const objets = f.inventaire || [];
+  const possede = a => objets.find(o => a.re.test(sansAccentsRegles(o).replace(/[’']/g, "'")));
+  if ("armurePortee" in f) {
+    const a = f.armurePortee ? armureNommee(f.armurePortee) : null;
+    const objet = a && possede(a);
+    return objet ? { ...a, objet, magie: bonusMagiqueObjet(objet) } : null;
+  }
+  const dex = modificateur(f.caracs?.DEX ?? 10);
+  let meilleure = null;
+  for (const a of ARMURES) { const o = possede(a); if (o) { const ca = a.base + Math.min(dex, a.dexMax) + bonusMagiqueObjet(o); if (!meilleure || ca > meilleure.ca) meilleure = { ...a, objet: o, magie: bonusMagiqueObjet(o), ca }; } }
+  return meilleure;
+}
+function bouclierPorte(f) {
+  const objet = (f.inventaire || []).find(o => /\bbouclier\b/.test(sansAccentsRegles(o)));
+  if (!objet || f.bouclier === false) return null;
+  return { objet, magie: bonusMagiqueObjet(objet) };
+}
+function maitriseArmure(f, categorie) {
+  const classes = classesDeFiche(f), sc = sansAccentsRegles(f.sousClasse || ""), p = sansAccentsRegles(f.peuple || ""), capa = sansAccentsRegles((f.capacites || []).join(" "));
+  if (classes.some(c => (MAITRISES_ARMURES[c.id] || "").includes(categorie))) return true;
+  if (categorie === "lourde" && classes.some(c => c.id === "clerc") && /vie|guerre|tempete|nature/.test(sc)) return true;
+  if (/nain des montagnes/.test(p) && ["legere", "intermediaire"].includes(categorie)) return true;
+  return new RegExp(`protection ${({ legere: "legere", intermediaire: "intermediaire", lourde: "lourde" })[categorie]}`).test(capa);
+}
+// Conséquences de l'armure portée : maîtrise, Discrétion, Force minimale
+function penalitesArmure(f) {
+  const a = armurePortee(f), b = bouclierPorte(f);
+  const nonMaitrisee = (a && !maitriseArmure(f, a.categorie)) || (b && !maitriseArmure(f, "bouclier"));
+  return { armure: a, bouclier: b, nonMaitrisee: !!nonMaitrisee, discretion: !!(a && ARMURES_BRUYANTES.test(sansAccentsRegles(a.nom))),
+    forceManquante: !!(a && FORCE_ARMURE[a.nom] && (f.caracs?.FOR ?? 10) < FORCE_ARMURE[a.nom]) };
+}
+function caDepuisFiche(f) {
+  if (!f.caracs) return null;
+  const dex = modificateur(f.caracs.DEX ?? 10);
+  const etats = (f.etats || []).map(sansAccentsRegles), classes = classesDeFiche(f).map(c => c.id);
+  const armure = armurePortee(f), bouclier = bouclierPorte(f);
+  const plusBouclier = bouclier ? 2 + bouclier.magie : 0;
+  const candidats = [];
+  const styleDefense = (f.capacites || []).map(sansAccentsRegles).some(t => /\bdefense\b/.test(t) && !/sans armure/.test(t));
+  if (armure) candidats.push(armure.base + Math.min(dex, armure.dexMax) + armure.magie + (styleDefense ? 1 : 0) + plusBouclier);
+  else {
+    candidats.push(10 + dex + plusBouclier);
+    if (classes.includes("barbare")) candidats.push(10 + dex + modificateur(f.caracs.CON ?? 10) + plusBouclier);
+    if (classes.includes("moine") && !bouclier) candidats.push(10 + dex + modificateur(f.caracs.SAG ?? 10));
+    if (/draconique/.test(sansAccentsRegles(f.sousClasse || "")) || etats.some(e => /armure du mage/.test(e))) candidats.push(13 + dex + plusBouclier);
+  }
+  let ca = Math.max(...candidats);
+  if ((f.inventaire || []).map(sansAccentsRegles).some(t => /anneau de protection|cape de protection/.test(t))) ca += 1;
+  if (etats.some(e => /bouclier de la foi/.test(e))) ca += 2;
+  etats.forEach(e => { const m = e.match(/\bca\s*([+-])\s*(\d+)/); if (m) ca += (m[1] === "-" ? -1 : 1) * +m[2]; });   // autre effet noté par le MJ : « CA +1 : … »
+  return ca;
+}
+
+// ================= Sorts préparés =================
+// Clerc, druide, paladin : préparés dans toute la liste ; magicien : dans son grimoire
+function infoPreparation(f) {
+  const classes = classesDeFiche(f);
+  const c = classes.find(x => ["clerc", "druide", "magicien", "paladin"].includes(x.id) && (x.id !== "paladin" || x.niveau >= 2));
+  if (!c) return null;
+  const carac = { clerc: "SAG", druide: "SAG", magicien: "INT", paladin: "CHA" }[c.id];
+  const nombre = Math.max(1, modificateur(f.caracs?.[carac] ?? 10) + (c.id === "paladin" ? Math.floor(c.niveau / 2) : c.niveau));
+  return { classe: c, carac, nombre };
+}
+const nomSort = t => String(t).split(" — ")[0].replace(/\s*\(.*?\)\s*$/, "").trim();
+SORTS_1.paladin = ["Bénédiction", "Bouclier de la foi", "Châtiment ardent", "Châtiment courroucé", "Châtiment tonitruant", "Détection de la magie", "Détection du mal et du bien",
+  "Détection du poison et des maladies", "Duel forcé", "Faveur divine", "Héroïsme", "Protection contre le mal et le bien", "Purification de nourriture et d'eau", "Soins"];
+Object.assign(DESC_SORTS, { "Châtiment ardent": "l'arme s'enflamme au prochain coup", "Châtiment courroucé": "le prochain coup effraie la cible",
+  "Châtiment tonitruant": "le prochain coup repousse et fait tomber", "Duel forcé": "force une créature à se battre contre toi" });
+
+// ================= Armes du Manuel des joueurs =================
+// [nom, dé, type de dégâts, catégorie (c = courante, g = de guerre), portée (m = corps à corps, d = distance), propriétés, dé polyvalent]
+const ARMES = [
+  ["Bâton", "1d6", "contondants", "c", "m", "polyvalente", "1d8"], ["Dague", "1d4", "perforants", "c", "m", "finesse légère lancer"],
+  ["Gourdin", "1d4", "contondants", "c", "m", "légère"], ["Hachette", "1d6", "tranchants", "c", "m", "légère lancer"],
+  ["Javeline", "1d6", "perforants", "c", "m", "lancer"], ["Lance", "1d6", "perforants", "c", "m", "lancer polyvalente", "1d8"],
+  ["Marteau léger", "1d4", "contondants", "c", "m", "légère lancer"], ["Masse d'armes", "1d6", "contondants", "c", "m", ""],
+  ["Massue", "1d8", "contondants", "c", "m", "deux mains"], ["Serpe", "1d4", "tranchants", "c", "m", "légère"],
+  ["Arbalète légère", "1d8", "perforants", "c", "d", "munitions chargement deux mains"], ["Arc court", "1d6", "perforants", "c", "d", "munitions deux mains"],
+  ["Fléchette", "1d4", "perforants", "c", "d", "finesse lancer"], ["Fronde", "1d4", "contondants", "c", "d", "munitions"],
+  ["Cimeterre", "1d6", "tranchants", "g", "m", "finesse légère"], ["Coutille", "1d10", "tranchants", "g", "m", "lourde allonge deux mains"],
+  ["Épée à deux mains", "2d6", "tranchants", "g", "m", "lourde deux mains"], ["Épée courte", "1d6", "perforants", "g", "m", "finesse légère"],
+  ["Épée longue", "1d8", "tranchants", "g", "m", "polyvalente", "1d10"], ["Fléau d'armes", "1d8", "contondants", "g", "m", ""],
+  ["Fouet", "1d4", "tranchants", "g", "m", "finesse allonge"], ["Hache à deux mains", "1d12", "tranchants", "g", "m", "lourde deux mains"],
+  ["Hache d'armes", "1d8", "tranchants", "g", "m", "polyvalente", "1d10"], ["Hallebarde", "1d10", "tranchants", "g", "m", "lourde allonge deux mains"],
+  ["Lance d'arçon", "1d12", "perforants", "g", "m", "allonge"], ["Maillet d'armes", "2d6", "contondants", "g", "m", "lourde deux mains"],
+  ["Marteau de guerre", "1d8", "contondants", "g", "m", "polyvalente", "1d10"], ["Morgenstern", "1d8", "perforants", "g", "m", ""],
+  ["Pic de guerre", "1d8", "perforants", "g", "m", ""], ["Pique", "1d10", "perforants", "g", "m", "lourde allonge deux mains"],
+  ["Rapière", "1d8", "perforants", "g", "m", "finesse"], ["Trident", "1d6", "perforants", "g", "m", "lancer polyvalente", "1d8"],
+  ["Arbalète de poing", "1d6", "perforants", "g", "d", "munitions légère chargement"], ["Arbalète lourde", "1d10", "perforants", "g", "d", "munitions lourde chargement deux mains"],
+  ["Arc long", "1d8", "perforants", "g", "d", "munitions lourde deux mains"], ["Sarbacane", "1", "perforants", "g", "d", "munitions chargement"],
+].map(([nom, de, type, cat, portee, props, polyvalent]) => ({ nom, de, type, cat, portee, props, polyvalent }));
+// Armes maîtrisées par classe et par peuple
+const MAITRISES_ARMES = {
+  barbare: "courantes guerre", guerrier: "courantes guerre", paladin: "courantes guerre", rodeur: "courantes guerre",
+  barde: "courantes|Arbalète de poing|Épée longue|Rapière|Épée courte", roublard: "courantes|Arbalète de poing|Épée longue|Rapière|Épée courte",
+  clerc: "courantes", occultiste: "courantes", moine: "courantes|Épée courte",
+  druide: "|Gourdin|Dague|Fléchette|Javeline|Masse d'armes|Bâton|Cimeterre|Serpe|Fronde|Lance",
+  ensorceleur: "|Dague|Fléchette|Fronde|Bâton|Arbalète légère", magicien: "|Dague|Fléchette|Fronde|Bâton|Arbalète légère",
+};
+const ARMES_DE_PEUPLE = { elfe: ["Épée longue", "Épée courte", "Arc court", "Arc long"], nain: ["Hache d'armes", "Hachette", "Marteau léger", "Marteau de guerre"],
+  drow: ["Rapière", "Épée courte", "Arbalète de poing"] };
+function maitriseArme(f, arme) {
+  const classes = classesDeFiche(f), p = sansAccentsRegles(f.peuple || ""), sc = sansAccentsRegles(f.sousClasse || "");
+  if (classes.some(c => {
+    const m = MAITRISES_ARMES[c.id] || "";
+    return (arme.cat === "c" && m.includes("courantes")) || (arme.cat === "g" && m.includes("guerre")) || m.split("|").includes(arme.nom)
+      || (c.id === "clerc" && arme.cat === "g" && /guerre|tempete/.test(sc));
+  })) return true;
+  const peuple = /drow|elfe noir/.test(p) ? "drow" : /elfe/.test(p) && !/demi/.test(p) ? "elfe" : /nain/.test(p) ? "nain" : null;
+  return !!(peuple && ARMES_DE_PEUPLE[peuple].includes(arme.nom)) || (/elfe/.test(p) && !/demi/.test(p) && ARMES_DE_PEUPLE.elfe.includes(arme.nom));
+}
+// Arme nommée dans un texte (« Attaque à la hache à deux mains ») : le nom le plus long gagne
+function armeDans(texte) {
+  const t = " " + sansAccentsRegles(texte).replace(/[’']/g, " ") + " ";
+  let meilleure = null;
+  for (const a of ARMES) {
+    const variantes = [a.nom, a.nom.replace(/^(\S+).*/, "$1")].map(x => sansAccentsRegles(x).replace(/[’']/g, " "));
+    const n = variantes[0];
+    if (t.includes(" " + n + " ") && (!meilleure || n.length > meilleure.n.length)) meilleure = { a, n };
+  }
+  if (meilleure) return meilleure.a;
+  // « la hache » → Hache d'armes ou Hache à deux mains selon l'inventaire : on laisse l'appelant choisir
+  return null;
+}
+const CARAC_LANCEUR = { barde: "CHA", ensorceleur: "CHA", occultiste: "CHA", paladin: "CHA", clerc: "SAG", druide: "SAG", rodeur: "SAG", magicien: "INT" };
+const bonusRage = n => n >= 16 ? 4 : n >= 9 ? 3 : 2;
+// Bonus d'attaque et dés de dégâts d'une arme (ou d'un sort d'attaque) pour une fiche
+function calculerAttaque(f, nomJet, deuxMains = false) {
+  const mod = c => modificateur(f.caracs?.[c] ?? 10), maitrise = bonusMaitrise(f.niveau || 1);
+  const t = sansAccentsRegles(nomJet), capa = sansAccentsRegles((f.capacites || []).join(" "));
+  // Arme : dans le nom du jet, sinon une seule arme de ce genre dans l'inventaire
+  let arme = armeDans(nomJet);
+  const objet = (f.inventaire || []).find(o => arme && sansAccentsRegles(o).includes(sansAccentsRegles(arme.nom)));
+  if (!arme) {
+    const mot = (t.match(/\b(hache|epee|arc|arbalete|marteau|lance|masse|dague|baton|fleau|pic)\b/) || [])[1];
+    const candidates = mot ? (f.inventaire || []).map(o => armeDans(o)).filter(a => a && sansAccentsRegles(a.nom).startsWith(mot)) : [];
+    if (candidates.length === 1) arme = candidates[0];
+  }
+  if (arme) {
+    const objetArme = objet || (f.inventaire || []).find(o => sansAccentsRegles(o).includes(sansAccentsRegles(arme.nom))) || "";
+    const magie = +((sansAccentsRegles(objetArme).match(/\+\s*(\d)/) || [])[1] || 0);
+    const distance = arme.portee === "d" || (/lancer/.test(arme.props) && /lance|jette|distance/.test(t) && !/corps a corps/.test(t));
+    // Arts martiaux : armes de moine = épée courte et armes courantes de corps à corps sans « lourde » ni « deux mains »
+    const moine = classesDeFiche(f).find(c => c.id === "moine");
+    const armeDeMoine = moine && (arme.nom === "Épée courte" || (arme.cat === "c" && arme.portee === "m" && !/lourde|deux mains/.test(arme.props)));
+    const carac = arme.props.includes("finesse") || armeDeMoine ? (mod("DEX") >= mod("FOR") ? "DEX" : "FOR") : arme.portee === "d" ? "DEX" : "FOR";
+    const m = mod(carac), maitrisee = maitriseArme(f, arme);
+    const archerie = arme.portee === "d" && /archerie/.test(capa) ? 2 : 0;
+    const enRage = (f.etats || []).some(e => /^rage/i.test(sansAccentsRegles(e))) && carac === "FOR" && !distance;
+    const duel = /\bduel\b/.test(capa) && arme.portee === "m" && !arme.props.includes("deux mains") && !deuxMains ? 2 : 0;
+    let de = (deuxMains || /deux mains/.test(t)) && arme.polyvalent ? arme.polyvalent : arme.de;
+    if (armeDeMoine) {
+      const n = moine.niveau, arts = n >= 17 ? "1d10" : n >= 11 ? "1d8" : n >= 5 ? "1d6" : "1d4";
+      if (+arts.split("d")[1] > +(de.split("d")[1] || 0) && !/^2d/.test(de)) de = arts;
+    }
+    const bonusDegats = m + magie + duel + (enRage ? bonusRage(classesDeFiche(f).find(c => c.id === "barbare")?.niveau || 1) : 0);
+    return { arme: arme.nom, type: arme.type, distance, de, finesseOuDistance: arme.props.includes("finesse") || arme.portee === "d",
+      deuxMainsStyle: /arme a deux mains/.test(capa) && arme.portee === "m" && (arme.props.includes("deux mains") || ((deuxMains || /deux mains/.test(t)) && !!arme.polyvalent)),
+      attaque: m + (maitrisee ? maitrise : 0) + magie + archerie,
+      degats: `${de}${bonusDegats ? (bonusDegats > 0 ? "+" : "") + bonusDegats : ""}`,
+      detail: `${NOMS_CARACS[carac]} ${signe(m)}${maitrisee ? `, maîtrise +${maitrise}` : ", arme non maîtrisée"}${magie ? `, magique +${magie}` : ""}${archerie ? ", Archerie +2" : ""}`,
+      detailDegats: `${de} de l'arme, ${NOMS_CARACS[carac]} ${signe(m)}${magie ? `, magique +${magie}` : ""}${duel ? ", Duel +2" : ""}${enRage ? `, Rage +${bonusRage(classesDeFiche(f).find(c => c.id === "barbare")?.niveau || 1)}` : ""}` };
+  }
+  // Mains nues : arts martiaux du moine (Dextérité possible, dé d'arts martiaux), sinon 1 + Force
+  if (/mains nues|\bpoing|coup de pied|deluge de coups|frappe a mains/.test(t)) {
+    const moine = classesDeFiche(f).find(c => c.id === "moine");
+    const carac = moine && mod("DEX") > mod("FOR") ? "DEX" : "FOR", m = mod(carac);
+    return { arme: "mains nues", type: "contondants", distance: false, attaque: m + maitrise,
+      degats: moine ? `${deArtsMartiaux(moine.niveau)}${m ? signe(m) : ""}` : `${Math.max(1, 1 + m)}`,
+      detail: `${NOMS_CARACS[carac]} ${signe(m)}, maîtrise +${maitrise}`, detailDegats: moine ? `arts martiaux ${deArtsMartiaux(moine.niveau)}, ${NOMS_CARACS[carac]} ${signe(m)}` : "1 + Force" };
+  }
+  // Sort à jet d'attaque : maîtrise + caractéristique de lanceur
+  if (/sort|trait de feu|rayon|decharge occulte|contact glacial|poigne electrique|projectile|orbe|eclair tracant|flammes|fouet epineux|trait ensorcele/.test(t)) {
+    const c = classesDeFiche(f).map(x => CARAC_LANCEUR[x.id]).find(Boolean);
+    if (c) return { sort: true, attaque: mod(c) + maitrise, detail: `attaque de sort : ${NOMS_CARACS[c]} ${signe(mod(c))}, maîtrise +${maitrise}` };
+  }
+  return null;
+}
+
+// ================= Ressources de classe (Manuel des joueurs) =================
+// → { nom: { max, recharge: "court" | "long" } }
+function ressourcesMax(f) {
+  const r = {}, mod = c => modificateur(f.caracs?.[c] ?? 10);
+  const ajout = (nom, max, recharge) => { if (max > 0) r[nom] = { max, recharge }; };
+  for (const c of classesDeFiche(f)) {
+    const n = c.niveau;
+    if (c.id === "barbare") ajout("Rage", n >= 20 ? 99 : n >= 17 ? 6 : n >= 12 ? 5 : n >= 6 ? 4 : n >= 3 ? 3 : 2, "long");
+    if (c.id === "guerrier") { ajout("Second souffle", 1, "court"); if (n >= 2) ajout("Fougue", n >= 17 ? 2 : 1, "court"); if (n >= 9) ajout("Indomptable", n >= 17 ? 3 : n >= 13 ? 2 : 1, "long"); }
+    if (c.id === "moine" && n >= 2) ajout("Points de ki", n, "court");
+    if (c.id === "paladin") { ajout("Imposition des mains (PV)", 5 * n, "long"); ajout("Sens divin", 1 + Math.max(0, mod("CHA")), "long"); if (n >= 3) ajout("Canalisation divine", 1, "court"); }
+    if (c.id === "clerc" && n >= 2) ajout("Canalisation divine", n >= 18 ? 3 : n >= 6 ? 2 : 1, "court");
+    if (c.id === "barde") ajout("Inspiration bardique", Math.max(1, mod("CHA")), n >= 5 ? "court" : "long");
+    if (c.id === "druide" && n >= 2) ajout("Forme sauvage", 2, "court");
+    if (c.id === "ensorceleur" && n >= 2) ajout("Points de sorcellerie", n, "long");
+    if (c.id === "magicien") ajout("Restauration arcanique", 1, "long");
+    if (c.id === "roublard" && n >= 20) ajout("Coup de chance", 1, "court");
+  }
+  const p = sansAccentsRegles(f.peuple || ""), capa = sansAccentsRegles((f.capacites || []).join(" "));
+  if (/drakeide/.test(p)) ajout("Souffle draconique", 1, "court");
+  if (/demi-orc|demi orc/.test(p)) ajout("Endurance implacable", 1, "long");
+  if (/don — chanceux|don - chanceux|\bchanceux\b/.test(capa)) ajout("Points de chance", 3, "long");
+  return r;
+}
+
+// ================= Peuples : vision, résistances, capacité de charge =================
+function sensDePeuple(peuple) {
+  const p = sansAccentsRegles(peuple || "");
+  if (/drow|elfe noir/.test(p)) return "vision dans le noir 36 m";
+  if (/elfe|nain|gnome|demi-orc|demi orc|tieffelin/.test(p)) return "vision dans le noir 18 m";
+  return "";
+}
+function resistancesDePeuple(peuple) {
+  const p = sansAccentsRegles(peuple || "");
+  if (/tieffelin/.test(p)) return ["feu"];
+  if (/nain|robuste/.test(p)) return ["poison"];
+  if (/drakeide/.test(p)) {
+    const couleur = { noir: "acide", cuivre: "acide", bleu: "foudre", bronze: "foudre", airain: "feu", or: "feu", rouge: "feu", argent: "froid", blanc: "froid", vert: "poison" };
+    const k = Object.keys(couleur).find(c => p.includes(c));
+    return k ? [couleur[k]] : [];
+  }
+  return [];
+}
+// Capacité de charge : Force × 7,5 kg (Manuel des joueurs, version métrique)
+const capaciteCharge = f => Math.round((f.caracs?.FOR ?? 10) * 7.5);
+// Épuisement (niveaux 1 à 6)
+const EFFETS_EPUISEMENT = ["", "désavantage aux tests de caractéristique", "vitesse divisée par deux", "désavantage aux jets d'attaque et de sauvegarde",
+  "maximum de points de vie divisé par deux", "vitesse réduite à 0", "mort"];
+
+// ================= Sorts : noms du SRD 5.1 et listes de classe =================
+// Quelques sorts portent un autre nom dans le SRD ; ceux du seul Manuel des joueurs restent proposés (gérés par le MJ)
+const RENOMMAGES_SORTS = { "Épargner les mourants": "Stabilisation", "Éclair traçant": "Rayon traçant", "Fou rire de Tasha": "Fou rire",
+  "Disque flottant de Tenser": "Disque flottant", "Création ou destruction d'eau": "Création ou destruction d’eau",
+  "Purification de nourriture et d'eau": "Purification de la nourriture et de l’eau" };
+const renommerSort = n => RENOMMAGES_SORTS[n] || n;
+const sortsSRDDeClasse = (id, niveau) => (typeof SORTS_SRD !== "undefined" ? SORTS_SRD : [])
+  .filter(s => s.niveau === niveau && s.classes.includes(id === "rodeur" ? "rôdeur" : id)).map(s => s.nom);
+const parNomFr = (a, b) => a.localeCompare(b, "fr");
+for (const c of Object.keys(TOURS)) TOURS[c] = [...new Set([...sortsSRDDeClasse(c, 0), ...TOURS[c].map(renommerSort)])].sort(parNomFr);
+for (const c of Object.keys(SORTS_1)) SORTS_1[c] = [...new Set([...sortsSRDDeClasse(c, 1), ...SORTS_1[c].map(renommerSort)])].sort(parNomFr);
+for (const c of Object.keys(CONSEIL_SORTS)) CONSEIL_SORTS[c] = CONSEIL_SORTS[c].map(renommerSort);
+Object.values(SOUS_CLASSES_N1).forEach(sc => sc.options.forEach(o => ["sorts", "sorts1", "tours"].forEach(k => { if (o[k]) o[k] = o[k].map(renommerSort); })));
+Object.entries(RENOMMAGES_SORTS).forEach(([a, b]) => { if (DESC_SORTS[a] && !DESC_SORTS[b]) DESC_SORTS[b] = DESC_SORTS[a]; });
+// Description courte d'un sort du SRD absent de la liste écrite à la main : sa première phrase
+(typeof SORTS_SRD !== "undefined" ? SORTS_SRD : []).forEach(s => {
+  if (!DESC_SORTS[s.nom]) { const p = s.texte.split(/(?<=\.)\s/)[0]; DESC_SORTS[s.nom] = p.length > 90 ? p.slice(0, 87).replace(/\s\S*$/, "") + "…" : p; }
+});
+TOURS_TOUS = new Set(Object.values(TOURS).flat());
+
+// ================= Capacités de classe du SRD (web/capacites.js) =================
+const resumeCapacite = c => {
+  const phrases = c.texte.split(/(?<=[.!?])\s+/);
+  let r = ""; for (const p of phrases) { if ((r + " " + p).length > 260 && r) break; r = (r + " " + p).trim(); }
+  return `${c.nom} — ${r}`;
+};
+// Sous-classe du SRD correspondant à celle de la fiche (« Domaine de la Vie », « Lignée draconique (ancêtre rouge) »…)
+function sousClasseSRD(classeId, nomSousClasse) {
+  const sc = typeof CAPACITES_SRD !== "undefined" && CAPACITES_SRD[classeId]?.sousClasse;
+  if (!sc || !nomSousClasse) return null;
+  const a = sansAccentsRegles(sc.nom).replace(/[’']/g, " "), b = sansAccentsRegles(nomSousClasse).replace(/[’']/g, " ");
+  const motCle = a.split(" ").filter(m => m.length > 3 && !["voie", "college", "domaine", "cercle", "lignee", "ecole", "serment", "tradition"].includes(m)).pop();
+  return b.includes(a) || (motCle && b.includes(motCle)) ? sc : null;
+}
+// Capacités gagnées à un niveau de classe donné
+function capacitesAuNiveau(classeId, niveau, nomSousClasse) {
+  if (typeof CAPACITES_SRD === "undefined" || !CAPACITES_SRD[classeId]) return [];
+  const base = CAPACITES_SRD[classeId].capacites.filter(c => c.niveau === niveau);
+  const sc = sousClasseSRD(classeId, nomSousClasse);
+  return [...base, ...(sc ? sc.capacites.filter(c => c.niveau === niveau) : [])];
+}
+// Attaques par action Attaquer (Attaque supplémentaire ; ne s'additionnent pas en multiclasse)
+function attaquesParAction(f) {
+  let n = 1;
+  for (const c of classesDeFiche(f)) {
+    if (c.id === "guerrier") n = Math.max(n, c.niveau >= 20 ? 4 : c.niveau >= 11 ? 3 : c.niveau >= 5 ? 2 : 1);
+    if (["barbare", "paladin", "rodeur", "moine"].includes(c.id) && c.niveau >= 5) n = Math.max(n, 2);
+  }
+  return n;
+}
+const deInspirationBardique = n => n >= 15 ? "1d12" : n >= 10 ? "1d10" : n >= 5 ? "1d8" : "1d6";
+const desSournoise = n => `${Math.ceil(n / 2)}d6`;
+const deArtsMartiaux = n => n >= 17 ? "1d10" : n >= 11 ? "1d8" : n >= 5 ? "1d6" : "1d4";
+
+// Styles de combat (guerrier au niveau 1 ; paladin et rôdeur au niveau 2)
+const STYLES_COMBAT = [
+  { nom: "Archerie", desc: "+2 aux jets d'attaque avec une arme à distance." },
+  { nom: "Défense", desc: "+1 à la CA quand il porte une armure." },
+  { nom: "Duel", desc: "+2 aux dégâts avec une arme de corps à corps tenue d'une seule main, sans autre arme." },
+  { nom: "Arme à deux mains", desc: "Relance les 1 et les 2 aux dés de dégâts d'une arme tenue à deux mains." },
+  { nom: "Combat à deux armes", desc: "Ajoute son modificateur aux dégâts de l'attaque de sa seconde arme." },
+  { nom: "Protection", desc: "Avec un bouclier, impose le désavantage à un ennemi qui attaque un allié proche (réaction)." },
+];

@@ -1,0 +1,34 @@
+# Secrets : ne JAMAIS publier
+.env
+
+# Tout le dossier local/ reste sur ton PC (ancien bot avec les clés, modèle kokoro, audio généré, cache)
+local/
+
+# Python
+__pycache__/
+.python_history
+
+# Sauvegarde de partie (retire cette ligne pour reprendre ta campagne sur la TV : elle sera alors publique)
+donnees/memoire_campagne.txt
+
+# Script de rangement (à usage unique)
+organiser_projet.py
+
+# Application Android : clé de signature et fichiers de compilation
+*.p12
+*.jks
+*.keystore
+CLE_ANDROID*.txt
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+
+# Livres d'aventure (ta copie personnelle) : ne JAMAIS publier
+livres/
+
+# Fichiers Universal VTT téléchargés (.dd2vtt, .uvtt) : ils contiennent les images, gros fichiers
+cartes_vtt/
+
+# Captures d'écran de Claude (tests)
+Claude outputs/

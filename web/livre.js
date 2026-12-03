@@ -1,0 +1,190 @@
+// Livres d'aventure importés par le joueur (fichier Markdown de SA copie du livre).
+// Le texte reste dans la mémoire de l'appareil (IndexedDB) : il n'est jamais dans les fichiers de l'app ni sur GitHub.
+// Pendant la partie, l'application envoie au MJ les passages du livre qui correspondent au lieu où se trouve le groupe.
+
+const Livre = {
+  livres: [],          // [{ titre, sections: [{ titre, niveau, parents: [titres], texte, debut, fin }] }]
+  pret: false,
+
+  // ---------- Stockage ----------
+  _base() {
+    return new Promise((ok, ko) => {
+      const req = indexedDB.open("tabledd_livres", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("livres", { keyPath: "titre" });
+      req.onsuccess = () => ok(req.result);
+      req.onerror = () => ko(req.error);
+    });
+  },
+  async charger() {
+    try {
+      const db = await this._base();
+      const tous = await new Promise((ok, ko) => { const r = db.transaction("livres").objectStore("livres").getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+      this.livres = tous.map(l => ({ titre: l.titre, sections: this.analyser(l.md) }));
+    } catch { this.livres = []; }
+    this.pret = true;
+    return this.livres;
+  },
+  async importer(fichier) {
+    const md = await fichier.text();
+    if (!/^#{1,4} /m.test(md)) throw new Error("Ce fichier ne ressemble pas à un livre au format Markdown (aucun titre « # … »).");
+    const titre = fichier.name.replace(/\.(md|markdown|txt)$/i, "").replace(/^[0-9a-f]{8}-/i, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
+    const db = await this._base();
+    await new Promise((ok, ko) => { const t = db.transaction("livres", "readwrite"); t.objectStore("livres").put({ titre, md }); t.oncomplete = ok; t.onerror = () => ko(t.error); });
+    await this.charger();
+    return { titre, sections: this.livres.find(l => l.titre === titre)?.sections.length || 0 };
+  },
+  // ---------- Livres intégrés à l'application (chiffrés, assets/livres/) ----------
+  // Ils sont chiffrés avec la clé Gemini du PC (python/chiffrer_livres.py) : la TV les déchiffre avec la même clé,
+  // une seule fois, puis les garde dans sa mémoire comme un livre importé. Rien à importer à la main.
+  etatIntegres: "",
+  async chargerIntegres() {
+    const cleGemini = typeof Reglages !== "undefined" ? Reglages.lire().gemini : "";
+    let index;
+    try { const r = await fetch("assets/livres/index.json", { cache: "no-cache" }); if (!r.ok) return; index = await r.json(); } catch { return; }
+    if (!Array.isArray(index) || !index.length) return;
+    if (!cleGemini) { this.etatIntegres = "Livres intégrés : entre ta clé Gemini pour les déverrouiller."; return; }
+    if (!crypto?.subtle) { this.etatIntegres = "Livres intégrés : déchiffrement impossible sur cet appareil."; return; }
+    const db = await this._base();
+    const lire = cle => new Promise((ok, ko) => { const r = db.transaction("livres").objectStore("livres").get(cle); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+    const ecrire = obj => new Promise((ok, ko) => { const t = db.transaction("livres", "readwrite"); t.objectStore("livres").put(obj); t.oncomplete = ok; t.onerror = () => ko(t.error); });
+    let nouveaux = 0, echecs = 0;
+    for (const e of index) {
+      try {
+        const deja = await lire(e.titre);
+        if (deja?.version === e.version) continue;
+        const brut = new Uint8Array(await (await fetch(`assets/livres/${e.fichier}`, { cache: "no-cache" })).arrayBuffer());
+        if (String.fromCharCode(...brut.slice(0, 4)) !== "TDD1") throw new Error("format");
+        const sel = brut.slice(4, 20), iv = brut.slice(20, 32), donnees = brut.slice(32);
+        const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(cleGemini), "PBKDF2", false, ["deriveKey"]);
+        const cle = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: sel, iterations: e.iterations || 200000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+        const gz = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, cle, donnees);
+        const md = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
+        await ecrire({ titre: e.titre, md, version: e.version, integre: true });
+        nouveaux++;
+      } catch { echecs++; }
+    }
+    this.etatIntegres = echecs ? `⚠️ ${echecs} livre(s) intégré(s) illisible(s) : la clé Gemini de la TV n'est pas celle du PC (relance chiffrer_livres.bat après un changement de clé).` : "";
+    if (nouveaux) await this.charger();
+  },
+  async retirer(titre) {
+    const db = await this._base();
+    await new Promise((ok, ko) => { const t = db.transaction("livres", "readwrite"); t.objectStore("livres").delete(titre); t.oncomplete = ok; t.onerror = () => ko(t.error); });
+    await this.charger();
+  },
+
+  // ---------- Découpage en sections (titres # à ####) ----------
+  analyser(md) {
+    const lignes = md.split(/\r?\n/), sections = [], pile = [];
+    let courante = null;
+    const nettoyer = t => t.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/^>+\s?/gm, "").replace(/\{@\w+ ([^}|]*)[^}]*\}/g, "$1").replace(/\n{3,}/g, "\n\n").trim();
+    const fermer = () => { if (courante) courante.texte = nettoyer(courante.lignes.join("\n")); };
+    for (const l of lignes) {
+      const m = /^(#{1,4}) +(.*?)\s*#*\s*$/.exec(l);
+      if (m) {
+        fermer();
+        const niveau = m[1].length;
+        while (pile.length && pile[pile.length - 1].niveau >= niveau) pile.pop();
+        courante = { titre: m[2].trim(), niveau, parents: pile.map(s => s.titre), lignes: [], enfants: [] };
+        if (pile.length) pile[pile.length - 1].enfants.push(courante);
+        sections.push(courante); pile.push(courante);
+      } else if (courante) courante.lignes.push(l);
+    }
+    fermer();
+    for (const s of sections) delete s.lignes;
+    return sections;
+  },
+  // Texte complet d'une section, sous-sections comprises
+  texteComplet(s) { return [s.texte, ...s.enfants.map(e => `${"#".repeat(e.niveau)} ${e.titre}\n${this.texteComplet(e)}`)].filter(Boolean).join("\n\n"); },
+
+  // Référence « Wave Echo Cave > W9 » : le dernier morceau est le titre (ou son début avant « : »), les précédents des titres parents.
+  // « Rime of the Frostmaiden :: Chapter 2 > Revel's End » : cherche d'abord dans le livre dont le nom contient « Rime of the Frostmaiden », puis dans les autres.
+  trouver(ref) {
+    if (!ref) return null;
+    const norm = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
+    const cle = t => norm(t).replace(/[^a-z0-9]/g, "");
+    let nomLivre = "";
+    if (ref.includes("::")) [nomLivre, ref] = ref.split("::").map(x => x.trim());
+    const morceaux = ref.split(">").map(norm).filter(Boolean);
+    const fin = morceaux.pop();
+    const prefere = l => !nomLivre || cle(l.titre).includes(cle(nomLivre));
+    // Titre exact d'abord (« Woodland Manse » avant « Woodland Manse Quest »), puis titre qui commence pareil
+    for (const exact of [true, false])
+      for (const livre of [...this.livres.filter(prefere), ...this.livres.filter(l => !prefere(l))]) for (const s of livre.sections) {
+        const t = norm(s.titre);
+        if (exact ? t !== fin : !t.startsWith(fin + ":") && !t.startsWith(fin + " ")) continue;
+        let k = 0;
+        for (const p of s.parents.map(norm)) if (k < morceaux.length && (p === morceaux[k] || p.startsWith(morceaux[k]))) k++;
+        if (k === morceaux.length) return s;
+      }
+    return null;
+  },
+  titres() { return this.livres.flatMap(l => l.sections.filter(s => s.niveau <= 4).map(s => [...s.parents.slice(-1), s.titre].join(" > "))); },
+  couper(t, max) { return t.length <= max ? t : t.slice(0, max).replace(/\s+\S*$/, "") + " […]"; },
+
+  // ---------- Pour préparer une campagne tirée d'un livre ----------
+  // Niveau de départ annoncé par le livre (« for four 1st-level characters »), 1 si rien n'est trouvé
+  niveauDepart(livre) {
+    if (livre._niveau) return livre._niveau;
+    const tout = livre.sections.slice(0, 400).map(s => s.texte).join("\n");
+    const re = /(\d{1,2})(?:st|nd|rd|th)[- ]level characters|(\d{1,2})(?:st|nd|rd|th) to \d{1,2}(?:st|nd|rd|th)[- ]level characters|characters of (?:level )?(\d{1,2})(?:st|nd|rd|th)?(?: level)?\b|levels? (\d{1,2})\s*[–-]\s*\d{1,2}|(?:start|begin)\w*(?: the adventure| chapter 1)? at (\d{1,2})(?:st|nd|rd|th) level/gi;
+    const niveaux = [...tout.matchAll(re)].map(m => +(m[1] || m[2] || m[3] || m[4] || m[5])).filter(n => n >= 1 && n <= 20);
+    return (livre._niveau = niveaux.length ? Math.min(...niveaux) : 1);
+  },
+  // Présentation de l'aventure : introduction, résumé, contexte (environ 4500 caractères)
+  resume(livre) {
+    const utiles = livre.sections.slice(0, 120).filter(s => /introduction|overview|summary|synopsis|background|running the adventure|welcome|adventure hooks?|story|premise/i.test(s.titre) && !/creature|statistic|credit/i.test(s.titre));
+    let t = "";
+    for (const s of utiles) { if (t.length > 4500) break; t += `## ${s.titre}\n${this.couper(s.texte, 1500)}\n\n`; }
+    return this.couper(t || livre.sections.slice(0, 6).map(s => `## ${s.titre}\n${s.texte}`).join("\n\n"), 5000);
+  },
+  // Grandes parties du livre (chapitres), sans annexes ni fiches de créatures
+  chapitres(livre) {
+    const exclu = /appendix|annexe|credits|creature|statistics|handout|sidekick|proficienc|printable assets|^bandit$|^veteran$/i;
+    const chap = livre.sections.filter(s => s.niveau <= 2 && /^(chapter|part|episode|act|adventure|introduction)\b|^[^:]{3,40}: /i.test(s.titre) && !exclu.test(s.titre));
+    let t = chap.length >= 3 ? chap : livre.sections.filter(s => s.niveau === 1 && !exclu.test(s.titre) && s.titre.length > 3);
+    if (t.length < 3) t = livre.sections.filter(s => s.niveau <= 2 && !exclu.test(s.titre));
+    const noms = t.map(s => /^(adventure )?(background|hooks?|summary|overview)$/i.test(s.titre) ? s.parents.at(-1) || "" : s.titre);
+    return [...new Set(noms.filter(Boolean))].slice(0, 30);
+  },
+  // Cartes de l'application reliées à ce livre
+  cartesDuLivre(livre) {
+    if (typeof TERRAINS_CARTES === "undefined") return [];
+    return Object.entries(TERRAINS_CARTES).filter(([, d]) => { const s = this.trouver(d.livre); return s && livre.sections.includes(s); })
+      .map(([nom, d]) => `${nom} (${this.trouver(d.livre).titre})`);
+  },
+  // Texte de la section du livre indiquée pour l'étape en cours de la trame (« livre : Revel's End »)
+  contexteEtape(trame) {
+    if (!trame?.livre || !this.livres.length) return "";
+    const ligne = (trame.plan || "").split("\n").find(l => new RegExp(`^\\s*${trame.etape || 1}[.)]\\s`).test(l)) || "";
+    const ref = (ligne.match(/livre\s*:\s*([^—\n]+)/i) || [])[1];
+    const s = ref && this.trouver(`${trame.livre} :: ${ref.trim()}`);
+    return s ? `[LIVRE — section de l'étape en cours : ${s.titre}]\n${this.couper(this.texteComplet(s), 3000)}` : "";
+  },
+
+  // ---------- Pour le MJ ----------
+  // Lieu de la carte (présentation + caractéristiques générales), salles où est le groupe, et lieux mentionnés à l'instant
+  contexte(nomCarte, zones, texteRecent) {
+    if (!this.livres.length) return "";
+    const def = typeof TERRAINS_CARTES !== "undefined" ? TERRAINS_CARTES[nomCarte] : null;
+    const morceaux = [];
+    const lieu = this.trouver(def?.livre);
+    if (lieu) {
+      const general = lieu.enfants.find(e => /features|general/i.test(e.titre));
+      const complet = this.texteComplet(lieu);
+      // Petit lieu (Old Owl Well, Wyvern Tor…) : tout le texte ; grand lieu : présentation et caractéristiques générales
+      morceaux.push(complet.length <= 4500 ? `Lieu : ${lieu.titre}\n${complet}`
+        : `Lieu : ${lieu.titre}\n${this.couper(lieu.texte, 1500)}${general ? `\n${general.titre} :\n${this.couper(this.texteComplet(general), 1500)}` : ""}\n(Parties de ce lieu dans le livre : ${lieu.enfants.map(e => e.titre).join(", ")})`);
+      // Sous-lieux mentionnés dans les derniers échanges (« Stonehill Inn », « Shrine of Luck »…)
+      const norm = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+      const recent = norm(texteRecent);
+      const cites = lieu.enfants.flatMap(e => [e, ...e.enfants]).filter(e => e.titre.length > 5 && !/features|general|locations/i.test(e.titre) && recent.includes(norm(e.titre.replace(/^\w+\d+:\s*/, ""))));
+      for (const e of cites.slice(0, 2)) morceaux.push(`${e.titre}\n${this.couper(this.texteComplet(e), 2500)}`);
+    }
+    for (const z of zones || []) {
+      const s = this.trouver(z.livre);
+      if (s && !morceaux.some(m => m.startsWith(s.titre))) morceaux.push(`${z.nom} (où se trouve le groupe) — ${s.titre}\n${this.couper(this.texteComplet(s), 3000)}`);
+    }
+    if (!morceaux.length) return "";
+    return `[LIVRE D'AVENTURE — extraits de la copie du joueur, en anglais. Suis-les fidèlement (créatures, trésors, pièges, DD, PNJ), mais raconte en français avec tes propres mots, sans lire le texte mot à mot, et ne révèle pas aux joueurs ce qu'ils n'ont pas découvert]\n${morceaux.join("\n---\n")}`;
+  },
+};

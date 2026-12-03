@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Cartes de combat : grilles, lieux et objets</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #1b1714; color: #eee; display: grid; grid-template-columns: 210px 1fr 360px; height: 100vh; overflow: hidden; }
+  #liste { overflow-y: auto; border-right: 1px solid #3a322b; }
+  #liste button { display: block; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-bottom: 1px solid #2a241f; background: none; color: #ddd; cursor: pointer; font: inherit; }
+  #liste button:hover { background: #2a231d; }
+  #liste button.active { background: #5a4220; color: #fff; }
+  #liste .modif::after { content: " ✎"; color: #f0b84a; }
+  #liste .sans::after { content: " — sans grille"; color: #888; font-size: 12px; }
+  #vue { position: relative; overflow: hidden; background: #0e0c0a; cursor: grab; }
+  #vue.glisse { cursor: grabbing; }
+  #vue.calibre, #vue.peint { cursor: crosshair; }
+  canvas { display: block; }
+  #aideVue { position: absolute; left: 10px; bottom: 8px; right: 10px; background: rgba(0,0,0,.65); padding: 6px 10px; border-radius: 6px; font-size: 12px; color: #ccc; pointer-events: none; }
+  #panneau { overflow-y: auto; padding: 12px 14px; border-left: 1px solid #3a322b; }
+  h1 { font-size: 16px; margin: 0 0 4px; color: #f0c674; }
+  h2 { font-size: 13px; margin: 16px 0 6px; color: #c9a86a; text-transform: uppercase; letter-spacing: .05em; }
+  .ligne { display: flex; align-items: center; gap: 6px; margin: 5px 0; flex-wrap: wrap; }
+  .ligne label { width: 100px; color: #bbb; flex-shrink: 0; }
+  .ligne input[type=number], .ligne input[type=text], textarea.note { width: 78px; background: #2a241f; color: #fff; border: 1px solid #4a4038; border-radius: 4px; padding: 4px; font: inherit; }
+  .ligne input[type=text] { width: 200px; }
+  textarea.note { width: 100%; height: 60px; }
+  .ligne button, .bouton { background: #3a3027; color: #eee; border: 1px solid #5a4a3a; border-radius: 4px; padding: 4px 6px; cursor: pointer; font: inherit; }
+  .ligne button:hover, .bouton:hover { background: #4d3f31; }
+  .bouton.principal { background: #7a5a22; border-color: #a77c30; }
+  .info { color: #aaa; font-size: 12px; margin: 4px 0; }
+  .grand { font-size: 15px; color: #fff; }
+  textarea#sortie { width: 100%; height: 110px; background: #120f0d; color: #cfc; border: 1px solid #3a322b; font: 11px monospace; }
+  select { background: #2a241f; color: #fff; border: 1px solid #4a4038; padding: 3px; font: inherit; }
+  .onglets { display: flex; gap: 4px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .onglets button { flex: 1 0 30%; padding: 6px 4px; background: #2a231d; color: #ccc; border: 1px solid #4a4038; border-radius: 5px; cursor: pointer; font: inherit; font-size: 13px; }
+  .onglets button.actif { background: #7a5a22; color: #fff; border-color: #a77c30; }
+  .section { display: none; } .section.ouverte { display: block; }
+  .palette { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+  .palette button { text-align: left; padding: 5px 6px; background: #2a231d; color: #ddd; border: 2px solid #3a322b; border-radius: 5px; cursor: pointer; font: inherit; font-size: 13px; }
+  .palette button.actif { border-color: #f0c674; background: #3d3020; }
+  .palette .pastille { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; border: 1px solid #000; }
+  #listeObjets { max-height: 200px; overflow-y: auto; border: 1px solid #3a322b; border-radius: 4px; }
+  #listeObjets div { padding: 4px 8px; cursor: pointer; border-bottom: 1px solid #2a241f; font-size: 13px; }
+  #listeObjets div:hover { background: #2a231d; } #listeObjets div.actif { background: #5a4220; }
+</style>
+</head>
+<body>
+<div id="liste"></div>
+<div id="vue"><canvas id="c"></canvas><div id="aideVue"></div></div>
+<div id="panneau">
+  <h1 id="titre">—</h1>
+  <div class="info" id="dims"></div>
+  <div class="grand" id="taille"></div>
+
+  <div class="onglets">
+    <button data-onglet="grille" class="actif">📏 Grille</button>
+    <button data-onglet="zone">🧱 Murs</button>
+    <button data-onglet="terrain">🌊 Terrain</button>
+    <button data-onglet="hauteur">⛰️ Hauteur</button>
+    <button data-onglet="secteurs">🧭 Secteurs</button>
+    <button data-onglet="objets">🚪 Objets</button>
+    <button data-onglet="vue">👁️ Vue</button>
+  </div>
+
+  <div class="section ouverte" id="s-grille">
+    <h2>Importer un fichier VTT</h2>
+    <div class="info">Un fichier Universal VTT (.dd2vtt, .uvtt, .df2vtt) contient la grille, les murs, les portes et les lumières d'une carte. Choisis d'abord la bonne carte à gauche, puis importe son fichier.</div>
+    <div class="ligne"><button class="bouton principal" id="importerVTT">📥 Importer un fichier VTT</button></div>
+    <input type="file" id="fichierVTT" accept=".dd2vtt,.uvtt,.df2vtt,.json" hidden>
+    <div class="info" id="etatVTT"></div>
+    <div class="ligne" id="ligneImageVTT" style="display:none"><button class="bouton" id="telechargerImageVTT">⬇️ Télécharger l'image de la carte</button></div>
+    <h2>Taille d'une case de 1,50 m</h2>
+    <div class="ligne"><label>Largeur (px)</label><input type="number" id="cx" step="0.01"><button data-pas="cx:-1">−1</button><button data-pas="cx:-0.1">−0,1</button><button data-pas="cx:0.1">+0,1</button><button data-pas="cx:1">+1</button></div>
+    <div class="ligne"><label>Hauteur (px)</label><input type="number" id="cy" step="0.01"><button data-pas="cy:-1">−1</button><button data-pas="cy:-0.1">−0,1</button><button data-pas="cy:0.1">+0,1</button><button data-pas="cy:1">+1</button></div>
+    <div class="ligne"><label></label><label style="width:auto"><input type="checkbox" id="lie" checked> cases carrées (mêmes valeurs)</label></div>
+    <h2>Position de la grille</h2>
+    <div class="ligne"><label>Décalage X (px)</label><input type="number" id="ox" step="0.1"><button data-pas="ox:-1">←</button><button data-pas="ox:1">→</button></div>
+    <div class="ligne"><label>Décalage Y (px)</label><input type="number" id="oy" step="0.1"><button data-pas="oy:-1">↑</button><button data-pas="oy:1">↓</button></div>
+    <h2>Mesurer sur la carte</h2>
+    <div class="info">Clique sur un coin d'une case dessinée, puis sur un autre coin plus loin. Indique combien de cases de 1,50 m les séparent (une case de 10 pieds = 2 cases de 1,50 m).</div>
+    <div class="ligne"><label>Cases en X</label><input type="number" id="nx" value="10" min="0" step="1"></div>
+    <div class="ligne"><label>Cases en Y</label><input type="number" id="ny" value="10" min="0" step="1"></div>
+    <div class="ligne"><button class="bouton" id="calibrer">📐 Mesurer (2 clics)</button><span class="info" id="etatCalibre"></span></div>
+    <h2>Cette carte</h2>
+    <div class="ligne"><label></label><label style="width:auto"><input type="checkbox" id="imprimee"> la carte a sa propre grille dessinée</label></div>
+    <div class="ligne"><button class="bouton" id="sansGrille">Pas de grille (carte de région)</button></div>
+    <div class="info">⚠️ Changer la grille après avoir peint les murs, le terrain ou les hauteurs les décale : il faudra les repeindre.</div>
+  </div>
+
+  <div class="section" id="s-peinture">
+    <div id="paletteZone" class="palette" style="display:none">
+      <button data-val="1" class="actif"><span class="pastille" style="background:#3cdc5a"></span>Jouable</button>
+      <button data-val="0"><span class="pastille" style="background:#000"></span>Mur / hors carte</button>
+    </div>
+    <div id="paletteTerrain" class="palette" style="display:none"></div>
+    <div id="paletteSecteurs" style="display:none">
+      <div class="info">Quand une image contient plusieurs lieux qui ne se touchent pas (encarts de grottes, étages, sous-sol, toit), peins chaque encart avec un numéro différent. On ne voit pas et on ne marche pas d'un secteur à l'autre : on y va seulement par un passage (onglet Objets → 🪜 Passage, relié à son passage d'arrivée).</div>
+      <div class="palette" id="boutonsSecteurs"></div>
+    </div>
+    <div id="paletteHauteur" style="display:none">
+      <div class="info">Hauteur du sol par rapport au niveau de base, en mètres (estrade +1,5, balcon +4,5, fosse −3…). Un dénivelé de plus de 1,50 m entre deux cases voisines se franchit en grimpant ou en sautant ; tomber de 3 m ou plus fait 1d6 dégâts par tranche de 3 m. Les escaliers (onglet Terrain) se franchissent normalement.</div>
+      <div class="ligne"><label>Hauteur</label><input type="number" id="valHauteur" value="3" step="0.5"><select id="uniteHauteur"><option value="m">mètres</option><option value="pi">pieds (ft.)</option></select></div>
+      <div class="ligne"><label></label><button data-h="0">0</button><button data-h="1.5">1,5</button><button data-h="3">3</button><button data-h="6">6</button><button data-h="-3">−3</button></div>
+      <div class="info">En pieds, la valeur est convertie comme dans les règles françaises : 5 pieds = 1,50 m (ex. « +60 ft. » = 18 m).</div>
+    </div>
+    <h2>Outil</h2>
+    <div class="ligne"><label>Outil</label><select id="outil"><option value="rect">▭ Rectangle (glisser)</option><option value="seau">🪣 Remplir jusqu'aux murs</option><option value="pinceau">🖌️ Pinceau</option><option value="baguette">🪄 Baguette magique</option></select></div>
+    <div class="ligne" id="ligneTaille"><label>Pinceau</label><select id="pinceau"><option value="0">1 case</option><option value="1">3 × 3</option><option value="2">5 × 5</option></select></div>
+    <div class="ligne" id="ligneTol"><label>Tolérance</label><input type="range" id="tol" min="5" max="80" value="28"><span id="tolVal" class="info">28</span></div>
+    <div class="info">Alt + clic : gomme (sol normal, hauteur 0, ou mur dans l'onglet Murs). Clic droit + glisser : déplacer la vue.</div>
+    <div class="ligne" id="ligneZoneTout"><button class="bouton" id="zonePleine">Tout jouable</button><button class="bouton" id="zoneEffacer">✖ Supprimer les murs</button></div>
+    <div class="ligne" id="ligneEffacerCalque"><button class="bouton" id="effacerCalque">✖ Tout effacer sur ce calque</button></div>
+    <div class="info" id="etatZone"></div>
+  </div>
+
+  <div class="section" id="s-objets">
+    <div class="info">🏷️ Les étiquettes de zone (C1, C2 — A, salle 7…) disent au MJ où se trouvent les personnages et lui donnent les coordonnées pour placer les pions. 🪜 Un passage relié à un autre fait passer d'un endroit (ou d'un encart) à l'autre : par exemple « Vers C2E » ↔ « Escalier C2E ».</div>
+    <div class="info">Clique sur une case pour y poser un objet du type choisi, ou sur un objet pour le modifier. Une porte fermée cache ce qu'il y a derrière ; une porte verrouillée bloque aussi le passage. Coche « caché » pour une porte secrète, un piège ou un trésor à découvrir : le MJ ne le révèle que sur un test réussi.</div>
+    <div class="ligne"><label>Poser</label><select id="typeNouveau"><option value="porte">🚪 Porte</option><option value="coffre">🧰 Coffre</option><option value="piege">⚠️ Piège</option><option value="levier">🕹️ Levier / mécanisme</option><option value="tresor">💰 Trésor</option><option value="indice">🔎 Indice</option><option value="passage">🪜 Passage (escalier, échelle, tunnel)</option><option value="zone">🏷️ Étiquette de zone (C1, salle 7…)</option><option value="autre">📍 Autre</option></select></div>
+    <div id="editeurObjet" style="display:none">
+      <h2>Objet choisi</h2>
+      <div class="ligne"><label>Type</label><select id="oType"><option value="porte">🚪 Porte</option><option value="coffre">🧰 Coffre</option><option value="piege">⚠️ Piège</option><option value="levier">🕹️ Levier / mécanisme</option><option value="tresor">💰 Trésor</option><option value="indice">🔎 Indice</option><option value="passage">🪜 Passage</option><option value="zone">🏷️ Étiquette de zone</option><option value="autre">📍 Autre</option></select></div>
+      <div class="ligne"><label>Nom</label><input type="text" id="oNom"></div>
+      <div class="ligne" id="ligneEtat"><label>État</label><select id="oEtat"><option value="fermee">fermée</option><option value="verrouillee">verrouillée</option><option value="ouverte">ouverte</option></select></div>
+      <div class="ligne" id="ligneLien"><label>Mène à</label><select id="oLien"></select></div>
+      <div class="ligne" id="ligneLivre"><label>Livre</label><input type="text" id="oLivre" list="sectionsLivre" placeholder="ex. Wave Echo Cave > W9"></div>
+      <div class="info" id="apercuLivreObjet"></div>
+      <div class="ligne"><label></label><label style="width:auto"><input type="checkbox" id="oCache"> caché (secret, à découvrir)</label></div>
+      <div class="info">Note pour le MJ (contenu, DD pour le trouver ou le désamorcer, dégâts…)</div>
+      <textarea class="note" id="oNote"></textarea>
+      <div class="ligne"><button class="bouton" id="oSupprimer">🗑️ Supprimer</button><span class="info">Déplacer : Maj + clic sur la nouvelle case</span></div>
+    </div>
+    <h2>Objets de la carte</h2>
+    <div id="listeObjets"></div>
+  </div>
+
+  <div class="section" id="s-vue">
+    <h2>Livre d'aventure</h2>
+    <div class="info">Charge ton livre (.md) pour relier cette carte et ses zones aux bonnes sections. Le livre reste dans ce navigateur : il n'est jamais mis dans grille.js ni sur GitHub. Sur la TV, importe-le aussi dans Réglages → 📖 Importer un livre d'aventure.</div>
+    <div class="ligne"><button class="bouton" id="chargerLivre">📖 Charger mon livre</button><span class="info" id="etatLivre"></span></div>
+    <input type="file" id="fichierLivre" accept=".md,.markdown,.txt" hidden>
+    <div class="ligne"><label>Section du lieu</label><input type="text" id="livreCarte" list="sectionsLivre" style="width:220px" placeholder="ex. Wave Echo Cave"></div>
+    <div class="info" id="apercuLivreCarte"></div>
+    <datalist id="sectionsLivre"></datalist>
+    <h2>Lumière et vue</h2>
+    <div class="ligne"><label>Secteur</label><select id="secteurLumiere"><option value="0">0 — principal</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></div>
+    <div class="ligne"><label>Lumière</label><select id="lumiere"><option value="jour">☀️ Éclairé (jour, salle éclairée)</option><option value="sombre">🌑 Sombre (torche 12 m, vision dans le noir)</option></select></div>
+    <div class="info">Clique sur une case pour voir ce qu'un personnage y verrait (12 m de rayon si la carte est sombre). Les murs et les portes fermées cachent ce qui est derrière.</div>
+    <div class="ligne"><button class="bouton" id="effacerTest">Effacer le test</button></div>
+  </div>
+
+  <h2>Affichage</h2>
+  <div class="ligne"><label>Grille</label><select id="couleur"><option value="255,40,40">rouge</option><option value="255,255,255">blanc</option><option value="0,230,255">cyan</option><option value="255,230,0">jaune</option></select>
+    <select id="epais"><option value="0">trait fin</option><option value="2">épais /2</option><option value="4">épais /4</option><option value="8">épais /8</option></select></div>
+  <div class="ligne"><label></label><label style="width:auto"><input type="checkbox" id="voirCalques" checked> montrer murs, terrain, hauteurs et objets</label></div>
+
+  <h2>Cette carte</h2>
+  <div class="ligne"><button class="bouton" id="reinit">↺ Revenir aux valeurs d'origine</button></div>
+
+  <h2>Enregistrer</h2>
+  <div class="info">Tes réglages restent dans ce navigateur. Quand tu as fini, télécharge le nouveau <b>grille.js</b>, remplace <b>web/grille.js</b> dans ton dossier D&amp;D, puis envoie-le sur GitHub.</div>
+  <div class="ligne"><button class="bouton principal" id="telecharger">⬇️ Télécharger grille.js</button></div>
+  <div class="ligne"><button class="bouton" id="copier">📋 Copier seulement les tableaux</button></div>
+  <textarea id="sortie" readonly></textarea>
+</div>
+
+<script src="../web/constantes.js"></script>
+<script src="../web/grille.js"></script>
+<script src="../web/livre.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+// Le module de grille du jeu s'attend à une partie en cours : une partie vide suffit ici
+var Partie = { d: { fiches: [], lieux: {} } };
+const charger = cle => { try { return JSON.parse(localStorage.getItem(cle) || "{}"); } catch { return {}; } };
+const sauver = (cle, v) => { try { localStorage.setItem(cle, JSON.stringify(v)); } catch {} };
+
+// ---------- Données : origine = grille.js ; perso = réglages faits ici ----------
+const ORIGINE = JSON.parse(JSON.stringify(ECHELLES_CARTES));
+const ZONES_ORIGINE = JSON.parse(JSON.stringify(typeof ZONES_CARTES !== "undefined" ? ZONES_CARTES : {}));
+const TERRAINS_ORIGINE = JSON.parse(JSON.stringify(typeof TERRAINS_CARTES !== "undefined" ? TERRAINS_CARTES : {}));
+let perso = charger("dnd_grilles_perso"), zonesPerso = charger("dnd_zones_perso"), terrainsPerso = charger("dnd_terrains_perso");
+// Cartes dont l'image a été remplacée (cartes VTT de Lost Mine of Phandelver) : les réglages personnels de l'ancienne image ne s'appliquent plus
+const CARTES_REMPLACEES = { "vtt-lmop-1": ["road_ambush.jpg", "sleeping_giant.jpg", "tresendar_manor.jpg", "old_owl_well.jpg", "wyvern_tor.jpg"] };
+for (const [lot, noms] of Object.entries(CARTES_REMPLACEES)) {
+  if (localStorage.getItem("dnd_remplacees_" + lot)) continue;
+  for (const n of noms) { delete perso[n]; delete zonesPerso[n]; delete terrainsPerso[n]; }
+  sauver("dnd_grilles_perso", perso); sauver("dnd_zones_perso", zonesPerso); sauver("dnd_terrains_perso", terrainsPerso);
+  try { localStorage.setItem("dnd_remplacees_" + lot, "1"); } catch {}
+}
+// Cartes retirées de l'application : leurs anciens réglages personnels sont oubliés
+for (const n of Object.keys({ ...perso, ...zonesPerso, ...terrainsPerso })) if (!(n in ECHELLES_CARTES)) { delete perso[n]; delete zonesPerso[n]; delete terrainsPerso[n]; }
+sauver("dnd_grilles_perso", perso); sauver("dnd_zones_perso", zonesPerso); sauver("dnd_terrains_perso", terrainsPerso);
+const cartes = [...new Set([...(typeof MJ !== "undefined" ? MJ.CARTES_DISPONIBLES : []), ...Object.keys(ECHELLES_CARTES)])].sort();
+const valeurs = nom => perso[nom] || ECHELLES_CARTES[nom] || [0, 0, 0, 0, 0, 0, 0];
+const zoneTexte = nom => nom in zonesPerso ? zonesPerso[nom] : (ZONES_ORIGINE[nom] || "");
+const terrainDef = nom => nom in terrainsPerso ? terrainsPerso[nom] : (TERRAINS_ORIGINE[nom] || null);
+
+const canvas = $("c"), ctx = canvas.getContext("2d"), vue = $("vue");
+let carte = null, img = null, zoom = 1, tx = 0, ty = 0, calibre = null, onglet = "grille";
+let travail = null;          // calques de la carte en cours
+let trace = null, couleursCases = null, objetChoisi = null, testVue = null;
+let valZone = 1, valTerrain = "d";
+
+const dims = () => { const v = valeurs(carte); return img && v[2] ? dimensionsZone([img.naturalWidth, img.naturalHeight, ...v.slice(2)]) : null; };
+function chargerTravail() {
+  const d = dims();
+  if (!d) { travail = null; return; }
+  const n = d.cols * d.rows;
+  const z = decoderZone(zoneTexte(carte)), def = terrainDef(carte) || {};
+  const cases = decoderRLE(def.cases), h = decoderRLE(def.hauteurs, true);
+  const ok = x => x && x.cols === d.cols && x.rows === d.rows;
+  travail = { cols: d.cols, rows: d.rows,
+    zone: ok(z) ? z.bits : null,
+    types: ok(cases) ? cases.v : new Array(n).fill("."),
+    h: ok(h) ? h.v : new Float32Array(n),
+    objets: JSON.parse(JSON.stringify(def.objets || [])),
+    lumiere: def.lumiere || "jour", lumieres: { ...(def.lumieres || {}) }, livre: def.livre || "",
+    murs: JSON.parse(JSON.stringify(def.murs || [])), lampes: JSON.parse(JSON.stringify(def.lampes || [])),
+    sect: (x => ok(x) ? x.v.map(c => String(Math.max(0, "abcdefghij".indexOf(c)))) : new Array(n).fill("0"))(decoderRLE(def.secteurs)),
+    decale: (!!zoneTexte(carte) && !ok(z)) || (!!def.cases && !ok(cases)) || (!!def.hauteurs && !ok(h)) };
+}
+function enregistrerTravail() {
+  const t = travail;
+  zonesPerso[carte] = t.zone ? encoderZone({ cols: t.cols, rows: t.rows, bits: t.zone }) : "";
+  const def = { lumiere: t.lumiere };
+  if (t.types.some(x => x !== ".")) def.cases = encoderRLE(t.cols, t.rows, t.types);
+  if (t.h.some(x => x)) def.hauteurs = encoderRLE(t.cols, t.rows, Array.from(t.h), true);
+  if (t.sect.some(x => x !== "0")) def.secteurs = encoderRLE(t.cols, t.rows, t.sect.map(x => "abcdefghij"[+x] || "a"));
+  if (Object.keys(t.lumieres).length) def.lumieres = t.lumieres;
+  if (t.livre) def.livre = t.livre;
+  if (t.murs.length) def.murs = t.murs;
+  if (t.lampes.length) def.lampes = t.lampes;
+  if (t.objets.length) def.objets = t.objets;
+  terrainsPerso[carte] = def;
+  sauver("dnd_zones_perso", zonesPerso); sauver("dnd_terrains_perso", terrainsPerso);
+  majListe(); majSortie(); majPanneau(); dessiner();
+}
+function enregistrer() { sauver("dnd_grilles_perso", perso); majListe(); majSortie(); }
+function modifier(f) {
+  const v = [...valeurs(carte)];
+  if (img) { v[0] = img.naturalWidth; v[1] = img.naturalHeight; }
+  f(v);
+  if (v[2] > 0) v[4] = ((v[4] % v[2]) + v[2]) % v[2];
+  if (v[3] > 0) v[5] = ((v[5] % v[3]) + v[3]) % v[3];
+  v.forEach((x, i) => { if (i >= 2 && i <= 5) v[i] = Math.round(x * 1000) / 1000; });
+  perso[carte] = v; enregistrer(); chargerTravail(); majPanneau(); dessiner();
+}
+
+// ---------- Liste et panneau ----------
+function majListe() {
+  $("liste").innerHTML = "";
+  for (const nom of cartes) {
+    const b = document.createElement("button");
+    b.textContent = nom.replace(/\.jpg$/, "");
+    if (nom === carte) b.className = "active";
+    const modif = (perso[nom] && JSON.stringify(perso[nom]) !== JSON.stringify(ORIGINE[nom])) || (nom in zonesPerso && zonesPerso[nom] !== (ZONES_ORIGINE[nom] || "")) ||
+      (nom in terrainsPerso && JSON.stringify(terrainsPerso[nom]) !== JSON.stringify(TERRAINS_ORIGINE[nom] || null));
+    if (modif) b.classList.add("modif");
+    if (!valeurs(nom)[2]) b.classList.add("sans");
+    b.onclick = () => choisir(nom);
+    $("liste").appendChild(b);
+  }
+}
+const fmt = n => `${(Math.round(n * 10) / 10).toString().replace(".", ",")} m`;
+const AIDES = {
+  grille: "Molette : zoom · Glisser : déplacer la vue · Maj + glisser : déplacer la grille · Flèches : décaler la grille (Maj = 0,1 px) · + / − : taille des cases · Page ↑/↓ : carte précédente / suivante",
+  zone: "Peins les cases jouables (pièces, couloirs, chemins) et les murs. La grille du jeu ne s'affiche que sur les cases jouables ; on ne traverse pas les murs.",
+  terrain: "Peins l'eau, le terrain difficile, le vide, les obstacles bas (abri) et les escaliers. Alt + clic remet du sol normal.",
+  secteurs: "Peins chaque encart (grotte, étage, sous-sol) avec son numéro de secteur. Le secteur 0 est la carte principale. Alt + clic remet le secteur 0.",
+  hauteur: "Peins la hauteur du sol (les chiffres apparaissent sur les cases). Alt + clic remet la hauteur 0.",
+  objets: "Clic : poser ou choisir un objet · Maj + clic : déplacer l'objet choisi · Suppr : supprimer · Clic droit + glisser : déplacer la vue",
+  vue: "Clic : tester ce qu'un personnage verrait depuis cette case · Clic droit + glisser : déplacer la vue",
+};
+function majPanneau() {
+  const v = valeurs(carte);
+  $("titre").textContent = carte;
+  $("dims").textContent = img ? `Image : ${img.naturalWidth} × ${img.naturalHeight} pixels` : "Chargement…";
+  for (const [id, i] of [["cx", 2], ["cy", 3], ["ox", 4], ["oy", 5]]) if (document.activeElement !== $(id)) $(id).value = v[i];
+  $("imprimee").checked = !!v[6];
+  $("taille").textContent = v[2] ? `Taille réelle : ${fmt(v[0] / v[2] * 1.5)} × ${fmt(v[1] / v[3] * 1.5)} — ${Math.round(v[0] / v[2])} × ${Math.round(v[1] / v[3])} cases` : "Pas de grille (carte de région)";
+  if (travail) {
+    const sl = $("secteurLumiere").value;
+    $("lumiere").value = sl === "0" ? travail.lumiere : (travail.lumieres[sl] || travail.lumiere);
+    if (document.activeElement !== $("livreCarte")) $("livreCarte").value = travail.livre || "";
+    $("apercuLivreCarte").textContent = apercuLivre(travail.livre);
+    $("etatZone").textContent = travail.decale ? "⚠️ La grille a changé depuis que les calques ont été peints : ils ne correspondent plus. Repeins-les ou utilise « Tout effacer »."
+      : travail.zone ? `${travail.zone.reduce((a, b) => a + b, 0)} cases jouables` : "Pas de murs : toute la carte est jouable.";
+  }
+  majObjets();
+  $("aideVue").textContent = AIDES[onglet];
+}
+
+// ---------- Onglets ----------
+const TERRAIN_PALETTE = [[".", "Sol normal", "#999"], ["d", "Terrain difficile", "rgb(200,150,40)"], ["e", "Eau profonde", "rgb(40,120,255)"], ["v", "Vide / à-pic / gouffre", "rgb(150,0,200)"], ["o", "Obstacle bas (abri)", "rgb(255,120,0)"], ["s", "Escalier / échelle", "rgb(0,220,200)"]];
+$("paletteTerrain").innerHTML = TERRAIN_PALETTE.map(([v, n, c]) => `<button data-t="${v}" ${v === valTerrain ? 'class="actif"' : ""}><span class="pastille" style="background:${c}"></span>${n}</button>`).join("");
+document.querySelectorAll("#paletteTerrain button").forEach(b => b.onclick = () => { valTerrain = b.dataset.t; document.querySelectorAll("#paletteTerrain button").forEach(x => x.classList.toggle("actif", x === b)); });
+const COULEURS_S = ["255,255,255", "255,80,80", "80,160,255", "255,210,0", "180,80,255", "0,220,140"];
+let valSecteur = "1";
+$("boutonsSecteurs").innerHTML = COULEURS_S.map((c, k) => `<button data-s="${k}" ${String(k) === valSecteur ? 'class="actif"' : ""}><span class="pastille" style="background:rgb(${c})"></span>${k === 0 ? "0 — principal" : `Secteur ${k}`}</button>`).join("");
+document.querySelectorAll("#boutonsSecteurs button").forEach(b => b.onclick = () => { valSecteur = b.dataset.s; document.querySelectorAll("#boutonsSecteurs button").forEach(x => x.classList.toggle("actif", x === b)); });
+document.querySelectorAll("#paletteZone button").forEach(b => b.onclick = () => { valZone = +b.dataset.val; document.querySelectorAll("#paletteZone button").forEach(x => x.classList.toggle("actif", x === b)); });
+document.querySelectorAll("[data-h]").forEach(b => b.onclick = () => $("valHauteur").value = b.dataset.h);
+document.querySelectorAll("[data-onglet]").forEach(b => b.onclick = () => {
+  onglet = b.dataset.onglet; calibre = null; testVue = null;
+  document.querySelectorAll("[data-onglet]").forEach(x => x.classList.toggle("actif", x === b));
+  const peint = ["zone", "terrain", "hauteur", "secteurs"].includes(onglet);
+  $("s-grille").classList.toggle("ouverte", onglet === "grille");
+  $("s-peinture").classList.toggle("ouverte", peint);
+  $("s-objets").classList.toggle("ouverte", onglet === "objets");
+  $("s-vue").classList.toggle("ouverte", onglet === "vue");
+  $("paletteZone").style.display = onglet === "zone" ? "" : "none";
+  $("paletteTerrain").style.display = onglet === "terrain" ? "" : "none";
+  $("paletteHauteur").style.display = onglet === "hauteur" ? "" : "none";
+  $("paletteSecteurs").style.display = onglet === "secteurs" ? "" : "none";
+  $("ligneZoneTout").style.display = onglet === "zone" ? "" : "none";
+  $("ligneEffacerCalque").style.display = onglet !== "zone" ? "" : "none";
+  vue.classList.toggle("peint", onglet !== "grille");
+  majPanneau(); dessiner();
+});
+
+function choisir(nom) {
+  carte = nom; img = null; calibre = null; couleursCases = null; trace = null; objetChoisi = null; testVue = null; travail = null;
+  majListe(); majPanneau(); dessiner();
+  const i = new Image();
+  i.onload = () => { if (carte !== nom) return; img = i; ajuster(); chargerTravail(); majPanneau(); dessiner(); };
+  i.onerror = () => { $("dims").textContent = "Image introuvable dans assets/cartes"; };
+  i.src = `../assets/cartes/${nom}`;
+  sauver("dnd_grilles_derniere", nom);
+}
+function ajuster() {
+  canvas.width = vue.clientWidth; canvas.height = vue.clientHeight;
+  if (!img) return;
+  zoom = Math.min(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight);
+  tx = (canvas.width - img.naturalWidth * zoom) / 2; ty = (canvas.height - img.naturalHeight * zoom) / 2;
+}
+
+// ---------- Dessin ----------
+const COULEURS_T = { d: "200,150,40", e: "40,120,255", v: "150,0,200", o: "255,120,0", s: "0,220,200" };
+function terrainJeu() {
+  // Même format que dans le jeu, pour tester la vue avec le même calcul
+  const t = travail;
+  const TJ = { carte, cols: t.cols, rows: t.rows, types: t.types.map((x, i) => t.zone && !t.zone[i] ? "#" : x), h: t.h, sect: t.sect, objets: t.objets.map((o, id) => ({ id, ...o })), etat: {}, lumiere: t.lumiere, lumiereDefaut: t.lumiere, lumieres: t.lumieres, liens: {} };
+  Grille.preparerMurs(TJ, { murs: t.murs, lampes: t.lampes });
+  return TJ;
+}
+function dessiner() {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#0e0c0a"; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!img) return;
+  ctx.imageSmoothingEnabled = zoom < 2;
+  ctx.setTransform(zoom, 0, 0, zoom, tx, ty); ctx.drawImage(img, 0, 0); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  const [W, H, cx, cy, ox, oy] = valeurs(carte);
+  if (!(cx > 0 && cy > 0)) return;
+  const t = travail;
+  const cel = i => [tx + (ox + (i % t.cols - 1) * cx) * zoom, ty + (oy + (Math.floor(i / t.cols) - 1) * cy) * zoom];
+  const w = cx * zoom, h = cy * zoom;
+  const montrer = $("voirCalques").checked || onglet !== "grille";
+  const ap = trace?.outil === "rect" && trace.fin ? trace : null;
+  const dansAp = i => ap && (i % t.cols) >= Math.min(ap.c0, ap.fin.c) && (i % t.cols) <= Math.max(ap.c0, ap.fin.c) && Math.floor(i / t.cols) >= Math.min(ap.r0, ap.fin.r) && Math.floor(i / t.cols) <= Math.max(ap.r0, ap.fin.r);
+  if (t && montrer) {
+    for (let i = 0; i < t.cols * t.rows; i++) {
+      const [x, y] = cel(i);
+      if (x > canvas.width || y > canvas.height || x + w < 0 || y + h < 0) continue;
+      let mur = t.zone ? !t.zone[i] : false, type = t.types[i], haut = t.h[i];
+      let sect = t.sect[i];
+      if (dansAp(i)) { if (onglet === "zone") mur = !ap.val; if (onglet === "terrain") type = ap.val; if (onglet === "hauteur") haut = ap.val; if (onglet === "secteurs") sect = ap.val; }
+      if (onglet === "secteurs" && sect !== "0") { ctx.fillStyle = `rgba(${COULEURS_S[+sect] || "255,255,255"},.35)`; ctx.fillRect(x, y, w, h); if (w > 16) { ctx.font = `bold ${Math.min(13, w / 2.4)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#fff"; ctx.fillText(sect, x + w / 2, y + h / 2); } }
+      if (mur) { ctx.fillStyle = onglet === "zone" ? "rgba(0,0,0,.6)" : "rgba(0,0,0,.4)"; ctx.fillRect(x, y, w, h); continue; }
+      if (onglet === "zone") { ctx.fillStyle = "rgba(60,220,90,.15)"; ctx.fillRect(x, y, w, h); }
+      if (COULEURS_T[type]) { ctx.fillStyle = `rgba(${COULEURS_T[type]},${onglet === "terrain" ? .5 : .3})`; ctx.fillRect(x, y, w, h); }
+      if (haut && w > 10) {
+        ctx.fillStyle = haut > 0 ? `rgba(255,255,255,${Math.min(.45, .12 + haut / 20)})` : `rgba(0,0,60,${Math.min(.5, .15 - haut / 20)})`; ctx.fillRect(x, y, w, h);
+        if (w > 20) {
+          const s = (haut > 0 ? "+" : "") + String(haut).replace(".", ",");
+          ctx.font = `bold ${Math.min(14, w / 2.6)}px sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+          ctx.lineWidth = 3; ctx.strokeStyle = "#000"; ctx.strokeText(s, x + w / 2, y + h / 2); ctx.fillStyle = "#fff"; ctx.fillText(s, x + w / 2, y + h / 2);
+        }
+      }
+    }
+  }
+  // Grille (seulement sur les cases jouables s'il y a des murs)
+  const coul = $("couleur").value, epais = +$("epais").value;
+  if (cx * zoom >= 2) {
+    ctx.strokeStyle = `rgba(${coul},.8)`; ctx.lineWidth = 1; ctx.beginPath();
+    if (t?.zone) { for (let i = 0; i < t.zone.length; i++) if (t.zone[i]) { const [x, y] = cel(i); ctx.rect(Math.round(x) + .5, Math.round(y) + .5, w, h); } }
+    else {
+      const x0 = Math.max(0, -tx / zoom), x1 = Math.min(W, (canvas.width - tx) / zoom), y0 = Math.max(0, -ty / zoom), y1 = Math.min(H, (canvas.height - ty) / zoom);
+      for (let k = Math.floor((x0 - ox) / cx); ox + k * cx <= x1; k++) { const x = Math.round(tx + (ox + k * cx) * zoom) + .5; ctx.moveTo(x, ty + y0 * zoom); ctx.lineTo(x, ty + y1 * zoom); }
+      for (let k = Math.floor((y0 - oy) / cy); oy + k * cy <= y1; k++) { const y = Math.round(ty + (oy + k * cy) * zoom) + .5; ctx.moveTo(tx + x0 * zoom, y); ctx.lineTo(tx + x1 * zoom, y); }
+    }
+    ctx.stroke();
+    if (epais) {
+      ctx.strokeStyle = `rgba(${coul},1)`; ctx.lineWidth = 2.5; ctx.beginPath();
+      for (let k = 0; ox + k * cx <= W; k += epais) { const x = tx + (ox + k * cx) * zoom; ctx.moveTo(x, ty); ctx.lineTo(x, ty + H * zoom); }
+      for (let k = 0; oy + k * cy <= H; k += epais) { const y = ty + (oy + k * cy) * zoom; ctx.moveTo(tx, y); ctx.lineTo(tx + W * zoom, y); }
+      ctx.stroke();
+    }
+  }
+  // Objets
+  if (t && montrer) {
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    for (const o of t.objets) {
+      const [x, y] = cel(o.r * t.cols + o.c);
+      if (o === objetChoisi) { ctx.strokeStyle = "#ffd200"; ctx.lineWidth = 3; ctx.strokeRect(x - 2, y - 2, w + 4, h + 4); }
+      ctx.font = `${Math.max(12, Math.min(w, h) * 0.75)}px sans-serif`;
+      ctx.globalAlpha = o.cache ? 0.55 : 1;
+      const icone = o.type === "porte" ? ({ fermee: "🚪", verrouillee: "🔒", ouverte: "🔓" }[o.etat || "fermee"]) : o.type === "zone" ? "•" : ICONES_OBJETS[o.type] || "📍";
+      ctx.fillText(icone, x + w / 2, y + h / 2); ctx.globalAlpha = 1;
+      if (o.cache) { ctx.font = `bold ${Math.max(10, w / 3)}px sans-serif`; ctx.fillStyle = "#ff0"; ctx.fillText("?", x + w * 0.85, y + h * 0.2); }
+    }
+  }
+  // Murs, portes et lumières importés
+  if (t && montrer && (t.murs.length || t.lampes.length || t.objets.some(o => o.seg))) {
+    const P = (u, v) => [tx + (ox + u * cx) * zoom, ty + (oy + v * cy) * zoom];
+    ctx.save(); ctx.lineCap = "round";
+    ctx.strokeStyle = "rgba(255,140,0,.95)"; ctx.lineWidth = Math.max(2, w / 10); ctx.beginPath();
+    for (const l of t.murs) for (let k = 0; k + 1 < l.length; k += 2) { const [x, y] = P(l[k], l[k + 1]); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+    ctx.stroke();
+    for (const o of t.objets) if (o.seg) {
+      const [x1, y1] = P(o.seg[0], o.seg[1]), [x2, y2] = P(o.seg[2], o.seg[3]);
+      ctx.strokeStyle = { fermee: "#00e5ff", verrouillee: "#ff3030", ouverte: "#3cdc5a" }[o.etat || "fermee"]; ctx.lineWidth = Math.max(3, w / 6);
+      if (o === objetChoisi) ctx.lineWidth *= 2;
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.fillStyle = "rgba(255,220,80,.12)"; ctx.strokeStyle = "rgba(255,220,80,.6)"; ctx.lineWidth = 1;
+    for (const [x, y, r] of t.lampes) { const [px, py] = P(x, y); ctx.beginPath(); ctx.arc(px, py, r * w, 0, 7); ctx.fill(); ctx.stroke(); }
+    ctx.restore();
+  }
+  // Liens entre passages
+  if (t && montrer) {
+    ctx.save(); ctx.setLineDash([8, 6]); ctx.lineWidth = 2.5; ctx.strokeStyle = "#ffd200";
+    for (const o of t.objets) if (o.type === "passage" && o.lien) {
+      const b = t.objets.find(x => x !== o && x.type === "passage" && x.nom === o.lien);
+      if (!b || t.objets.indexOf(b) < t.objets.indexOf(o)) continue;
+      const [x1, y1] = cel(o.r * t.cols + o.c), [x2, y2] = cel(b.r * t.cols + b.c);
+      ctx.beginPath(); ctx.moveTo(x1 + w / 2, y1 + h / 2); ctx.lineTo(x2 + w / 2, y2 + h / 2); ctx.stroke();
+    }
+    ctx.restore();
+    // Étiquettes de zone
+    ctx.font = `bold ${Math.max(11, Math.min(16, w * 0.6))}px sans-serif`; ctx.textAlign = "left"; ctx.textBaseline = "middle";
+    for (const o of t.objets) if (o.type === "zone") { const [x, y] = cel(o.r * t.cols + o.c); ctx.lineWidth = 3; ctx.strokeStyle = "#000"; ctx.strokeText(o.nom, x + w, y + h / 2); ctx.fillStyle = "#7df"; ctx.fillText(o.nom, x + w, y + h / 2); }
+  }
+  // Test de vue
+  if (t && testVue) {
+    const TJ = terrainJeu();
+    const vu = Grille.vues(TJ, testVue.c, testVue.r, Grille.lumiereEn(TJ, testVue.c, testVue.r) === "sombre" ? 12 : Infinity);
+    for (let i = 0; i < t.cols * t.rows; i++) if (!vu.has(i)) { const [x, y] = cel(i); ctx.fillStyle = "rgba(0,0,0,.78)"; ctx.fillRect(x, y, w + 1, h + 1); }
+    const [x, y] = cel(testVue.r * t.cols + testVue.c); ctx.fillStyle = "#1e90ff"; ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, Math.max(5, w / 3), 0, 7); ctx.fill();
+  }
+  if (calibre?.a) {
+    const x = tx + calibre.a.x * zoom, y = ty + calibre.a.y * zoom;
+    ctx.strokeStyle = "#0f0"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 7, 0, Math.PI * 2); ctx.moveTo(x - 12, y); ctx.lineTo(x + 12, y); ctx.moveTo(x, y - 12); ctx.lineTo(x, y + 12); ctx.stroke();
+  }
+}
+
+// ---------- Souris ----------
+vue.addEventListener("wheel", e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
+  const f = e.deltaY < 0 ? 1.2 : 1 / 1.2, nz = Math.max(0.02, Math.min(30, zoom * f));
+  tx = mx - (mx - tx) * nz / zoom; ty = my - (my - ty) * nz / zoom; zoom = nz; dessiner();
+}, { passive: false });
+let glisse = null;
+const pointImage = e => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left - tx) / zoom, y: (e.clientY - r.top - ty) / zoom }; };
+function caseDe(p) { const v = valeurs(carte); return { c: Math.floor((p.x - v[4]) / v[2]) + 1, r: Math.floor((p.y - v[5]) / v[3]) + 1 }; }
+const dedans = ({ c, r }) => travail && c >= 0 && r >= 0 && c < travail.cols && r < travail.rows;
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("mousedown", e => {
+  const p = pointImage(e);
+  if (calibre) {
+    if (!calibre.a) { calibre.a = p; $("etatCalibre").textContent = "Clique sur le 2e coin"; dessiner(); return; }
+    const a = calibre.a, nx = +$("nx").value, ny = +$("ny").value;
+    calibre = null; vue.classList.remove("calibre"); $("etatCalibre").textContent = "";
+    modifier(v => {
+      if (nx > 0) v[2] = Math.abs(p.x - a.x) / nx;
+      if (ny > 0) v[3] = Math.abs(p.y - a.y) / ny;
+      if (nx > 0 && !(ny > 0)) v[3] = v[2];
+      if (ny > 0 && !(nx > 0)) v[2] = v[3];
+      v[4] = a.x; v[5] = a.y;
+    });
+    return;
+  }
+  if (e.button === 0 && travail && onglet !== "grille") {
+    const k = caseDe(p);
+    if (onglet === "vue") { if (dedans(k)) { testVue = k; dessiner(); } return; }
+    if (onglet === "objets") { clicObjet(k, e.shiftKey); return; }
+    debutTrace(k, e.altKey); return;
+  }
+  glisse = { x: e.clientX, y: e.clientY, tx, ty, grille: e.shiftKey && onglet === "grille", v: [...valeurs(carte)] };
+  vue.classList.add("glisse");
+});
+window.addEventListener("mousemove", e => {
+  if (trace) { suiteTrace(caseDe(pointImage(e))); return; }
+  if (!glisse) return;
+  const dx = e.clientX - glisse.x, dy = e.clientY - glisse.y;
+  if (glisse.grille) {
+    const v = [...glisse.v]; if (img) { v[0] = img.naturalWidth; v[1] = img.naturalHeight; }
+    v[4] = Math.round(((((glisse.v[4] + dx / zoom) % v[2]) + v[2]) % v[2]) * 100) / 100; v[5] = Math.round(((((glisse.v[5] + dy / zoom) % v[3]) + v[3]) % v[3]) * 100) / 100;
+    perso[carte] = v; majPanneau(); dessiner();
+  } else { tx = glisse.tx + dx; ty = glisse.ty + dy; dessiner(); }
+});
+window.addEventListener("mouseup", () => { if (trace) finTrace(); if (glisse?.grille) { enregistrer(); chargerTravail(); majPanneau(); dessiner(); } glisse = null; vue.classList.remove("glisse"); });
+
+// ---------- Peinture (murs, terrain, hauteur) ----------
+function valeurPeinture(gomme) {
+  if (onglet === "zone") return gomme ? 0 : valZone;
+  if (onglet === "terrain") return gomme ? "." : valTerrain;
+  if (onglet === "secteurs") return gomme ? "0" : valSecteur;
+  const v = parseFloat($("valHauteur").value) || 0;
+  return gomme ? 0 : Math.round(($("uniteHauteur").value === "pi" ? v * 0.3 : v) * 10) / 10;
+}
+function poser(c, r, val, rayon = 0) {
+  const t = travail;
+  for (let dr = -rayon; dr <= rayon; dr++) for (let dc = -rayon; dc <= rayon; dc++) {
+    const cc = c + dc, rr = r + dr;
+    if (cc < 0 || rr < 0 || cc >= t.cols || rr >= t.rows) continue;
+    const i = rr * t.cols + cc;
+    if (onglet === "zone") { if (!t.zone) t.zone = new Uint8Array(t.cols * t.rows).fill(1); t.zone[i] = val; }
+    else if (onglet === "terrain") { t.types[i] = val; if (t.zone && !t.zone[i] && val !== ".") t.zone[i] = 1; }
+    else if (onglet === "secteurs") t.sect[i] = val;
+    else t.h[i] = val;
+  }
+}
+function debutTrace(k, gomme) {
+  travail.decale = false;
+  const val = valeurPeinture(gomme), outil = $("outil").value;
+  if (onglet === "zone" && !travail.zone) travail.zone = new Uint8Array(travail.cols * travail.rows).fill(val ? 0 : 1);
+  if (outil === "baguette") { baguette(k.c, k.r, val); enregistrerTravail(); return; }
+  if (outil === "seau") { seau(k.c, k.r, val); enregistrerTravail(); return; }
+  trace = { outil, val, c0: k.c, r0: k.r, fin: k };
+  if (outil === "pinceau") poser(k.c, k.r, val, +$("pinceau").value);
+  dessiner();
+}
+function suiteTrace(k) {
+  if (trace.outil === "pinceau") poser(k.c, k.r, trace.val, +$("pinceau").value);
+  trace.fin = k; dessiner();
+}
+function finTrace() {
+  const t = trace; trace = null;
+  if (t.outil === "rect") for (let r = Math.min(t.r0, t.fin.r); r <= Math.max(t.r0, t.fin.r); r++) for (let c = Math.min(t.c0, t.fin.c); c <= Math.max(t.c0, t.fin.c); c++) poser(c, r, t.val);
+  enregistrerTravail();
+}
+function couleurs() {
+  const t = travail, cle = `${carte}|${t.cols}x${t.rows}|${valeurs(carte).join()}`;
+  if (couleursCases?.cle === cle) return couleursCases;
+  const v = valeurs(carte), S = 4, cv = document.createElement("canvas");
+  cv.width = t.cols * S; cv.height = t.rows * S;
+  const g = cv.getContext("2d");
+  g.drawImage(img, v[4] - v[2], v[5] - v[3], t.cols * v[2], t.rows * v[3], 0, 0, cv.width, cv.height);
+  let d;
+  try { d = g.getImageData(0, 0, cv.width, cv.height).data; }
+  catch { alert("La baguette magique a besoin que la page soit ouverte avec regler_grilles.bat (ou depuis GitHub Pages)."); return null; }
+  const moy = new Float32Array(t.cols * t.rows * 3);
+  for (let r = 0; r < t.rows; r++) for (let c = 0; c < t.cols; c++) {
+    let R = 0, G = 0, B = 0;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const k = ((r * S + y) * cv.width + c * S + x) * 4; R += d[k]; G += d[k + 1]; B += d[k + 2]; }
+    const i = (r * t.cols + c) * 3; moy[i] = R / 16; moy[i + 1] = G / 16; moy[i + 2] = B / 16;
+  }
+  return couleursCases = { cle, moy };
+}
+function baguette(c0, r0, val) {
+  const t = travail, col = couleurs();
+  if (!col || c0 < 0 || r0 < 0 || c0 >= t.cols || r0 >= t.rows) return;
+  const tol = +$("tol").value, m = col.moy, dist = (a, b) => Math.hypot(m[a * 3] - m[b * 3], m[a * 3 + 1] - m[b * 3 + 1], m[a * 3 + 2] - m[b * 3 + 2]);
+  const depart = r0 * t.cols + c0, vu = new Uint8Array(t.cols * t.rows), pile = [depart];
+  vu[depart] = 1;
+  while (pile.length) {
+    const i = pile.pop(), c = i % t.cols, r = Math.floor(i / t.cols);
+    poser(c, r, val);
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const cc = c + dc, rr = r + dr, j = rr * t.cols + cc;
+      if (cc < 0 || rr < 0 || cc >= t.cols || rr >= t.rows || vu[j]) continue;
+      if (dist(i, j) <= tol && dist(depart, j) <= tol * 2.5) { vu[j] = 1; pile.push(j); }
+    }
+  }
+}
+// Remplit les cases reliées sans traverser un mur importé (ni le bord de la carte)
+function seau(c0, r0, val) {
+  const t = travail, TJ = terrainJeu();
+  if (!TJ.segs) { alert("Cette carte n'a pas encore de murs importés : utilise la baguette magique ou le rectangle."); return; }
+  if (c0 < 0 || r0 < 0 || c0 >= t.cols || r0 >= t.rows) return;
+  const vu = new Uint8Array(t.cols * t.rows), pile = [[c0, r0]];
+  vu[r0 * t.cols + c0] = 1;
+  while (pile.length) {
+    const [c, r] = pile.pop(); poser(c, r, val);
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const cc = c + dc, rr = r + dr;
+      if (cc < 1 || rr < 1 || cc >= t.cols || rr >= t.rows || vu[rr * t.cols + cc]) continue;
+      if (Grille._segmentsPres(TJ, c - 0.5, r - 0.5, cc - 0.5, rr - 0.5).some(g => !g.porte && Grille._coupe(c - 0.5, r - 0.5, cc - 0.5, rr - 0.5, g))) continue;
+      vu[rr * t.cols + cc] = 1; pile.push([cc, rr]);
+    }
+  }
+}
+const majOutil = () => { $("ligneTaille").style.display = $("outil").value === "pinceau" ? "" : "none"; $("ligneTol").style.display = $("outil").value === "baguette" ? "" : "none"; };
+$("outil").onchange = majOutil; majOutil();
+$("tol").oninput = () => $("tolVal").textContent = $("tol").value;
+$("zonePleine").onclick = () => { travail.zone = new Uint8Array(travail.cols * travail.rows).fill(1); travail.decale = false; enregistrerTravail(); };
+$("zoneEffacer").onclick = () => { travail.zone = null; travail.decale = false; enregistrerTravail(); };
+$("effacerCalque").onclick = () => {
+  if (onglet === "terrain") travail.types = new Array(travail.cols * travail.rows).fill(".");
+  if (onglet === "hauteur") travail.h = new Float32Array(travail.cols * travail.rows);
+  if (onglet === "secteurs") travail.sect = new Array(travail.cols * travail.rows).fill("0");
+  travail.decale = false; enregistrerTravail();
+};
+
+// ---------- Objets ----------
+const NOMS_TYPE = { porte: "Porte", coffre: "Coffre", piege: "Piège", levier: "Levier", tresor: "Trésor", indice: "Indice", autre: "Objet", passage: "Passage", zone: "Zone" };
+function nomLibre(type) { let n = 1; while (travail.objets.some(o => o.nom === `${NOMS_TYPE[type]} ${n}`)) n++; return `${NOMS_TYPE[type]} ${n}`; }
+function clicObjet(k, deplacer) {
+  if (!dedans(k)) return;
+  if (deplacer && objetChoisi) { objetChoisi.c = k.c; objetChoisi.r = k.r; enregistrerTravail(); return; }
+  const o = travail.objets.find(o => o.c === k.c && o.r === k.r);
+  if (o) objetChoisi = o;
+  else {
+    const type = $("typeNouveau").value;
+    objetChoisi = { c: k.c, r: k.r, type, nom: nomLibre(type), ...(type === "porte" ? { etat: "fermee" } : {}), ...(type === "piege" ? { cache: true } : {}) };
+    travail.objets.push(objetChoisi);
+    if (travail.zone) travail.zone[k.r * travail.cols + k.c] = 1;   // une porte dans un mur : la case devient jouable
+    enregistrerTravail();
+  }
+  majObjets(); dessiner();
+}
+function majObjets() {
+  const liste = travail?.objets || [];
+  if (objetChoisi && !liste.includes(objetChoisi)) objetChoisi = null;
+  $("listeObjets").innerHTML = liste.length ? "" : '<div class="info">Aucun objet.</div>';
+  liste.forEach(o => {
+    const d = document.createElement("div");
+    d.textContent = `${o.type === "porte" ? "🚪" : ICONES_OBJETS[o.type] || "📍"} ${o.nom}${o.lien ? ` ↔ ${o.lien}` : ""}${o.cache ? " (caché)" : ""}${o.type === "porte" ? ` — ${({ fermee: "fermée", verrouillee: "verrouillée", ouverte: "ouverte" })[o.etat || "fermee"]}` : ""}`;
+    if (o === objetChoisi) d.className = "actif";
+    d.onclick = () => { objetChoisi = o; const v = valeurs(carte); tx = canvas.width / 2 - (v[4] + (o.c - 0.5) * v[2]) * zoom; ty = canvas.height / 2 - (v[5] + (o.r - 0.5) * v[3]) * zoom; majObjets(); dessiner(); };
+    $("listeObjets").appendChild(d);
+  });
+  $("editeurObjet").style.display = objetChoisi ? "" : "none";
+  if (objetChoisi) {
+    const o = objetChoisi;
+    $("oType").value = o.type; $("oNom").value = o.nom || ""; $("oEtat").value = o.etat || "fermee"; $("oCache").checked = !!o.cache; $("oNote").value = o.note || "";
+    $("ligneEtat").style.display = o.type === "porte" ? "" : "none";
+    $("ligneLien").style.display = o.type === "passage" ? "" : "none";
+    $("ligneLivre").style.display = o.type === "zone" ? "" : "none";
+    $("oLivre").value = o.livre || ""; $("apercuLivreObjet").textContent = o.type === "zone" ? apercuLivre(o.livre) : "";
+    if (o.type === "passage") $("oLien").innerHTML = `<option value="">— aucun —</option>` + liste.filter(x => x !== o && x.type === "passage").map(x => `<option ${x.nom === o.lien ? "selected" : ""}>${x.nom.replace(/</g, "&lt;")}</option>`).join("");
+  }
+}
+const majObjet = f => { if (!objetChoisi) return; f(objetChoisi); for (const k of Object.keys(objetChoisi)) if (objetChoisi[k] === "" || objetChoisi[k] === false) delete objetChoisi[k]; enregistrerTravail(); };
+$("oType").onchange = () => majObjet(o => { o.type = $("oType").value; if (o.type === "porte") o.etat ||= "fermee"; else delete o.etat; });
+$("oNom").onchange = () => majObjet(o => { const ancien = o.nom; o.nom = $("oNom").value.trim() || nomLibre(o.type); for (const x of travail.objets) if (x.lien === ancien) x.lien = o.nom; });
+$("oEtat").onchange = () => majObjet(o => o.etat = $("oEtat").value);
+// Relier deux passages : le lien est posé dans les deux sens
+$("oLien").onchange = () => majObjet(o => {
+  for (const x of travail.objets) if (x.type === "passage" && (x.lien === o.nom || x === o)) delete x.lien;
+  const b = travail.objets.find(x => x.type === "passage" && x.nom === $("oLien").value);
+  if (b) { for (const x of travail.objets) if (x.lien === b.nom) delete x.lien; o.lien = b.nom; b.lien = o.nom; }
+});
+$("oCache").onchange = () => majObjet(o => o.cache = $("oCache").checked);
+$("oLivre").onchange = () => majObjet(o => o.livre = $("oLivre").value.trim());
+$("livreCarte").onchange = () => { travail.livre = $("livreCarte").value.trim(); enregistrerTravail(); };
+// Livre d'aventure : chargé dans ce navigateur seulement, pour choisir les sections
+function apercuLivre(ref) {
+  if (!ref) return "";
+  if (!Livre.livres.length) return "(charge ton livre pour vérifier la section)";
+  const sec = Livre.trouver(ref);
+  return sec ? `✔ ${[...sec.parents.slice(-1), sec.titre].join(" > ")} — ${Livre.couper(Livre.texteComplet(sec).replace(/\s+/g, " "), 220)}` : "⚠️ Section introuvable dans le livre chargé.";
+}
+function majLivre() {
+  $("etatLivre").textContent = Livre.livres.length ? `${Livre.livres.map(l => l.titre).join(", ")}` : "aucun livre chargé";
+  $("sectionsLivre").innerHTML = Livre.titres().map(t => `<option value="${t.replace(/"/g, "&quot;")}">`).join("");
+  majPanneau();
+}
+$("chargerLivre").onclick = () => $("fichierLivre").click();
+$("fichierLivre").onchange = async e => { const f = e.target.files[0]; e.target.value = ""; if (!f) return; try { await Livre.importer(f); } catch (err) { alert(err.message); } majLivre(); };
+Livre.charger().then(majLivre);
+
+// ---------- Import Universal VTT ----------
+let imageVTT = null;
+$("importerVTT").onclick = () => { if (!img) { alert("Choisis d'abord la carte à gauche."); return; } $("fichierVTT").click(); };
+$("fichierVTT").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  $("etatVTT").textContent = "Lecture du fichier…";
+  let d;
+  try { d = JSON.parse(await f.text()); } catch { $("etatVTT").textContent = "⚠️ Ce fichier n'est pas un fichier Universal VTT lisible."; return; }
+  const res = d.resolution || {}, ppg = res.pixels_per_grid, o = res.map_origin || { x: 0, y: 0 }, taille = res.map_size;
+  if (!ppg || !taille) { $("etatVTT").textContent = "⚠️ Pas d'information de grille (resolution) dans ce fichier."; return; }
+  const remplacer = d.image && confirm(`Utiliser l'image contenue dans « ${f.name} » pour la carte ${carte} ?\n\nOK (conseillé) : les murs tomberont pile sur l'image. Tu devras télécharger cette image et remplacer assets/cartes/${carte}.\nAnnuler : garder ton image actuelle ; la grille est mise à l'échelle et tu devras peut-être l'ajuster.`);
+  const pts = l => l.flatMap(q => [Math.round((q.x - o.x) * 100) / 100, Math.round((q.y - o.y) * 100) / 100]);
+  if (remplacer) {
+    const nouvelle = new Image();
+    await new Promise((ok, ko) => { nouvelle.onload = ok; nouvelle.onerror = ko; nouvelle.src = `data:image/png;base64,${d.image}`; }).catch(() => null);
+    if (nouvelle.naturalWidth) { img = nouvelle; imageVTT = nouvelle; $("ligneImageVTT").style.display = ""; ajuster(); }
+  }
+  const W = img.naturalWidth, H = img.naturalHeight, echelle = remplacer && imageVTT === img ? 1 : W / (taille.x * ppg);
+  perso[carte] = [W, H, Math.round(ppg * echelle * 1000) / 1000, Math.round(ppg * echelle * 1000) / 1000, 0, 0, 1];
+  enregistrer(); chargerTravail();
+  const t = travail;
+  t.murs = [...(d.line_of_sight || []), ...(d.objects_line_of_sight || [])].filter(l => l.length > 1).map(pts);
+  t.lampes = (d.lights || []).map(l => [Math.round((l.position.x - o.x) * 100) / 100, Math.round((l.position.y - o.y) * 100) / 100, Math.round((l.range || 1) * 100) / 100]);
+  // Les portes du fichier remplacent les portes « case » du brouillon
+  t.objets = t.objets.filter(x => x.type !== "porte");
+  (d.portals || []).forEach((q, k) => {
+    const b = q.bounds || [q.position, q.position];
+    t.objets.push({ c: Math.floor(q.position.x - o.x) + 1, r: Math.floor(q.position.y - o.y) + 1, type: "porte", nom: `Porte ${k + 1}`, etat: q.closed === false ? "ouverte" : "fermee", seg: pts(b) });
+  });
+  t.zone = null; t.decale = false;
+  if (t.lampes.length && t.lumiere === "jour") t.lumiere = "sombre";
+  enregistrerTravail();
+  $("etatVTT").textContent = `✔ ${t.murs.length} murs, ${(d.portals || []).length} portes, ${t.lampes.length} lumières importés. Grille : ${taille.x} × ${taille.y} cases. ` +
+    `Peins maintenant les cases jouables : onglet 🧱 Murs → outil 🪣 « Remplir jusqu'aux murs », clic dans chaque pièce.` + (remplacer ? " N'oublie pas de télécharger l'image." : " Si les murs orange ne tombent pas sur ceux de l'image, ajuste la grille.");
+};
+$("telechargerImageVTT").onclick = () => {
+  if (!imageVTT) return;
+  const cv = document.createElement("canvas"); cv.width = imageVTT.naturalWidth; cv.height = imageVTT.naturalHeight;
+  cv.getContext("2d").drawImage(imageVTT, 0, 0);
+  cv.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = carte; a.click(); }, "image/jpeg", 0.9);
+};
+$("oNote").onchange = () => majObjet(o => o.note = $("oNote").value.trim());
+$("oSupprimer").onclick = () => { travail.objets = travail.objets.filter(o => o !== objetChoisi); objetChoisi = null; enregistrerTravail(); };
+
+// ---------- Vue ----------
+$("lumiere").onchange = () => { const sl = $("secteurLumiere").value; if (sl === "0") travail.lumiere = $("lumiere").value; else travail.lumieres[sl] = $("lumiere").value; enregistrerTravail(); };
+$("secteurLumiere").onchange = majPanneau;
+$("effacerTest").onclick = () => { testVue = null; dessiner(); };
+
+// ---------- Clavier ----------
+window.addEventListener("keydown", e => {
+  if (["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+  if (e.key === "PageDown") { e.preventDefault(); const i = cartes.indexOf(carte); choisir(cartes[(i + 1) % cartes.length]); return; }
+  if (e.key === "PageUp") { e.preventDefault(); const i = cartes.indexOf(carte); choisir(cartes[(i - 1 + cartes.length) % cartes.length]); return; }
+  if (e.key === "Delete" && onglet === "objets" && objetChoisi) { $("oSupprimer").click(); return; }
+  if (onglet !== "grille") return;
+  const pas = e.shiftKey ? 0.1 : 1;
+  const k = { ArrowLeft: ["ox", -pas], ArrowRight: ["ox", pas], ArrowUp: ["oy", -pas], ArrowDown: ["oy", pas] }[e.key];
+  if (k) { e.preventDefault(); bouger(k[0], k[1]); }
+  if (e.key === "+" || e.key === "=") bouger("cx", e.shiftKey ? 0.1 : 0.01 * Math.max(1, valeurs(carte)[2]));
+  if (e.key === "-" || e.key === "_") bouger("cx", -(e.shiftKey ? 0.1 : 0.01 * Math.max(1, valeurs(carte)[2])));
+});
+const INDEX = { cx: 2, cy: 3, ox: 4, oy: 5 };
+function bouger(champ, d) {
+  modifier(v => {
+    v[INDEX[champ]] = Math.max(champ.startsWith("c") ? 0.5 : -1e9, v[INDEX[champ]] + d);
+    if (champ === "cx" && $("lie").checked) v[3] = v[2];
+    if (champ === "cy" && $("lie").checked) v[2] = v[3];
+  });
+}
+document.querySelectorAll("[data-pas]").forEach(b => b.onclick = () => { const [c, d] = b.dataset.pas.split(":"); bouger(c, +d); });
+for (const id of ["cx", "cy", "ox", "oy"]) $(id).addEventListener("change", () => {
+  const x = parseFloat($(id).value); if (!isFinite(x)) return;
+  modifier(v => { v[INDEX[id]] = x; if ($("lie").checked && id === "cx") v[3] = x; if ($("lie").checked && id === "cy") v[2] = x; });
+});
+$("imprimee").onchange = () => modifier(v => { v[6] = $("imprimee").checked ? 1 : 0; });
+$("epais").onchange = dessiner; $("couleur").onchange = dessiner; $("voirCalques").onchange = dessiner;
+$("calibrer").onclick = () => { calibre = {}; vue.classList.add("calibre"); $("etatCalibre").textContent = "Clique sur le 1er coin"; };
+$("sansGrille").onclick = () => modifier(v => { v[2] = v[3] = v[4] = v[5] = 0; v[6] = 0; });
+$("reinit").onclick = () => {
+  if (!confirm(`Revenir aux valeurs d'origine pour ${carte} (grille, murs, terrain, hauteurs et objets) ?`)) return;
+  delete perso[carte]; delete zonesPerso[carte]; delete terrainsPerso[carte];
+  sauver("dnd_zones_perso", zonesPerso); sauver("dnd_terrains_perso", terrainsPerso); enregistrer(); chargerTravail(); majPanneau(); dessiner();
+};
+window.addEventListener("resize", () => { ajuster(); dessiner(); });
+
+// ---------- Sortie : les trois tableaux, et le fichier grille.js complet ----------
+function tableau() {
+  const noms = Object.keys({ ...ECHELLES_CARTES, ...perso }).sort(), lignes = [];
+  for (let i = 0; i < noms.length; i += 2) lignes.push("  " + noms.slice(i, i + 2).map(n => `"${n}": [${valeurs(n).join(", ")}],`).join(" "));
+  return `const ECHELLES_CARTES = {\n${lignes.join("\n")}\n};`;
+}
+function tableauZones() {
+  const noms = Object.keys({ ...ZONES_ORIGINE, ...zonesPerso }).filter(n => zoneTexte(n)).sort();
+  return `const ZONES_CARTES = {\n${noms.map(n => `  "${n}": "${zoneTexte(n)}",`).join("\n")}\n};`;
+}
+function tableauTerrains() {
+  const noms = Object.keys({ ...TERRAINS_ORIGINE, ...terrainsPerso }).filter(n => terrainDef(n)).sort();
+  return `const TERRAINS_CARTES = {\n${noms.map(n => `  "${n}": ${JSON.stringify(terrainDef(n))},`).join("\n")}\n};`;
+}
+function majSortie() { $("sortie").value = [tableau(), tableauZones(), tableauTerrains()].join("\n"); }
+$("copier").onclick = async () => { $("sortie").select(); try { await navigator.clipboard.writeText($("sortie").value); } catch { document.execCommand("copy"); } $("copier").textContent = "✔ Copié"; setTimeout(() => $("copier").textContent = "📋 Copier seulement les tableaux", 1500); };
+$("telecharger").onclick = async () => {
+  let source;
+  try { source = await (await fetch("../web/grille.js", { cache: "no-store" })).text(); }
+  catch { alert("Le navigateur ne peut pas relire web/grille.js quand la page est ouverte comme un simple fichier. Ouvre-la avec regler_grilles.bat, ou copie les tableaux et colle-les à la place de ceux de web/grille.js."); return; }
+  const remplacer = (texte, nom, bloc) => { const d = texte.indexOf(`const ${nom} = {`); if (d < 0) return texte.replace("const CASE = 1.5;", bloc + "\nconst CASE = 1.5;"); const f = texte.indexOf("\n};", d) + 3; return texte.slice(0, d) + bloc + texte.slice(f); };
+  let nouveau = remplacer(source, "ECHELLES_CARTES", tableau());
+  nouveau = remplacer(nouveau, "ZONES_CARTES", tableauZones());
+  nouveau = remplacer(nouveau, "TERRAINS_CARTES", tableauTerrains());
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([nouveau], { type: "text/javascript" })); a.download = "grille.js"; a.click();
+};
+
+let depart = cartes[0];
+try { depart = JSON.parse(localStorage.getItem("dnd_grilles_derniere")) || depart; } catch {}
+ajuster(); majSortie(); choisir(cartes.includes(depart) ? depart : cartes[0]);
+</script>
+</body>
+</html>

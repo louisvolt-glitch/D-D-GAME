@@ -1,6 +1,6 @@
 name: Construire l'APK Google TV
 
-# Se lanc quand l'application Android change, ou à la main (onglet Actions → Run workflow)
+# Se lance quand l'application Android change, ou à la main (onglet Actions → Run workflow)
 on:
   push:
     branches: [main]

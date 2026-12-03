@@ -110,7 +110,7 @@ const AIDE = [
       <li>Armes <b>à distance</b> (arc, arbalète) et armes « de finesse » (dague, rapière) : la <b>Dextérité</b>.</li>
       <li><b>Sorts</b> : la caractéristique magique de la classe (Intelligence pour le magicien, Sagesse pour le clerc, Charisme pour le barde…).</li>
     </ul>
-    <p><b>2. Le jet de dégâts</b>, seulement si l'attaque a touché : le dé de l'arme + le même modificateur. Le total est retiré aux <b>points de vie</b> de la cible.</p>
+    <p><b>2. Le jet de dégâts</b>, seulement si l'attaque a touché (le MJ le demande ensuite) : le dé de l'arme + le même modificateur. Sur un coup critique, la table double elle-même les dés. Le total est retiré aux <b>points de vie</b> de la cible.</p>
     <p><b>Exemple</b> : Varga attaque un gobelin (CA 15) avec sa hache à deux mains. Jet d'attaque : il fait 11, +5 = <b>16</b>, il touche ! Dégâts : 1d12 + 3, il fait 7 + 3 = <b>10 dégâts</b>. Le gobelin, qui n'avait que 7 points de vie, s'effondre.</p>` },
 
   { id: "sauvegarde", titre: "🛡️ Jets de sauvegarde", html: `
@@ -140,6 +140,7 @@ const AIDE = [
     <p><b>20 naturel sur un jet d'attaque = coup critique.</b> L'attaque touche automatiquement, même un ennemi très bien protégé, et on lance <b>deux fois les dés de dégâts</b>. Le modificateur, lui, ne s'ajoute qu'une fois. Exemple : une épée longue fait normalement 1d8+3 ; en coup critique, elle fait 2d8+3.</p>
     <p><b>1 naturel sur un jet d'attaque = raté automatique</b>, même avec un énorme bonus. Même les plus grands héros glissent parfois.</p>
     <p><b>Pour les tests et les jets de sauvegarde</b>, les règles officielles ne prévoient <b>pas</b> de réussite ou d'échec automatique : seul le total compte. Un 20 ne permet pas de sauter jusqu'à la lune ! Beaucoup de MJ racontent quand même un moment spectaculaire sur un 20, ou une petite maladresse sur un 1.</p>
+    <p>Ici, la table suit la règle officielle : « coup critique » et « raté automatique » seulement pour les attaques. Si ta table préfère que le 20 et le 1 comptent partout, active la <b>règle maison</b> dans ⚙️ Réglages.</p>
     <p><b>Exception</b> : les <b>jets contre la mort</b>, quand un personnage est à 0 point de vie (voir « Points de vie et repos »). Là, un 20 le relève et un 1 compte comme deux échecs.</p>` },
 
   { id: "combat", titre: "🗡️ Le combat", html: `
@@ -154,6 +155,19 @@ const AIDE = [
       <li><b>Parler</b> un peu : crier un avertissement, provoquer un ennemi.</li>
     </ul>
     <p><b>4. La réaction.</b> Une fois par round, même pendant le tour des autres, tu peux réagir. La plus courante est l'<b>attaque d'opportunité</b> : frapper un ennemi qui s'éloigne de toi.</p>
+    <p><b>5. Les états.</b> Certains effets changent les jets, et la table les applique toute seule :</p>
+    <ul>
+      <li><b>À terre</b> : on attaque avec désavantage ; au corps à corps, on te touche plus facilement (avantage), à distance moins (désavantage).</li>
+      <li><b>Aveuglé, empoisonné, entravé, effrayé</b> : tes attaques ont un désavantage. Contre une cible aveuglée ou entravée, on a l'avantage.</li>
+      <li><b>Paralysé, étourdi, inconscient</b> : tu rates automatiquement les sauvegardes de Force et de Dextérité, et un coup au corps à corps qui te touche est un <b>coup critique</b>.</li>
+      <li><b>Invisible</b> : avantage pour attaquer, désavantage pour celui qui t'attaque.</li>
+      <li><b>Épuisement</b> (niveaux 1 à 6) : 1 = désavantage aux tests, 3 = désavantage aux attaques et sauvegardes, 4 = PV maximum divisés par deux, 6 = mort. Un repos long retire un niveau.</li>
+    </ul>
+    <p><b>6. La grille.</b> Pendant un combat, une grille apparaît sur la carte, posée sur les cases dessinées de la carte : <b>une case = 1,50 mètre</b>, et une diagonale compte comme une case. La table mesure les distances elle-même : un personnage ne va pas plus loin que sa vitesse (le double s'il fonce), une épée ne touche qu'un ennemi au contact (3 m avec une arme à allonge comme la hallebarde), un arc a une portée normale et une portée longue (avec désavantage au-delà de la première), et tirer avec un ennemi au contact donne un désavantage. Si quelqu'un s'éloigne d'un ennemi sans se désengager, la table résout l'attaque d'opportunité, ou fait apparaître ton bouton 🎲 si c'est toi qui peux frapper.</p>
+    <p><b>Les lieux et le brouillard.</b> Sur les cartes préparées, la table connaît les murs, les portes, l'eau, les gouffres, les hauteurs et les objets. On contourne les murs, une porte fermée s'ouvre au passage mais une porte verrouillée bloque, l'eau profonde et les gravats comptent double, et tomber de haut fait mal. On ne voit pas à travers les murs : la carte reste dans le brouillard tant que vos personnages n'ont pas vu un endroit, et les ennemis hors de vue ne s'affichent pas. Les pièges et les passages secrets restent invisibles tant que vous ne les avez pas trouvés. Le brouillard peut être désactivé dans les réglages.</p>
+    <p><b>Le livre d'aventure.</b> Si tu possèdes l'aventure (par exemple <i>Phandelver and Below</i>) au format Markdown (.md), importe-la dans Réglages → 📖 Importer un livre d'aventure. Elle reste seulement dans la mémoire de la TV. Quand le groupe est dans un lieu relié au livre, le MJ reçoit le passage correspondant (la salle où vous êtes, les lieux de la ville dont vous parlez) et suit l'aventure telle qu'elle est écrite.</p>
+    <p><b>7. Les ressources.</b> Certaines capacités ont un nombre d'utilisations : Rage, Second souffle, points de ki, Imposition des mains… Ta fiche 📜 montre ce qu'il te reste, et la table refuse si tu n'en as plus.</p>
+    <p><b>8. Les capacités de classe.</b> La table ajoute à ta fiche les capacités officielles de ta classe à chaque niveau, et applique elle-même les plus courantes : <b>Attaque supplémentaire</b> (deux attaques par action au niveau 5), <b>Attaque sournoise</b> du roublard (ajoutée aux dégâts quand il a l'avantage ou un allié au contact de la cible, une fois par tour), <b>Châtiment divin</b> du paladin (un emplacement de sort dépensé pour des dés radiants en plus), <b>Second souffle</b>, <b>Imposition des mains</b>, <b>Inspiration bardique</b> (le dé s'ajoute tout seul au prochain jet raté de l'allié), <b>Fougue</b>, arts martiaux du moine, critique sur 19-20 du Champion et Critique brutal du barbare.</p>
     <p>Tu n'as pas à retenir tout ça : dis simplement ce que tu veux faire, et le MJ s'occupe des règles.</p>` },
 
   { id: "magie", titre: "🔮 La magie", html: `
@@ -162,6 +176,7 @@ const AIDE = [
     <p><b>Les sorts plus puissants</b> utilisent des <b>emplacements de sorts</b> : une sorte de réserve d'énergie magique. Chaque sort lancé consomme un emplacement ; on les récupère avec un <b>repos long</b> (l'occultiste, lui, les récupère après un repos court). Au niveau 1, un magicien a seulement deux emplacements : il faut choisir le bon moment !</p>
     <p><b>Le niveau d'un sort</b> va de 1 à 9 et n'est pas le même que le niveau du personnage. Un personnage de niveau 1 ne peut lancer que des sorts de niveau 1.</p>
     <p><b>La concentration</b> : certains sorts durent dans le temps (rendre invisible, maintenir un mur de feu). On ne peut en garder <b>qu'un seul à la fois</b>, et si on est blessé, on doit réussir une sauvegarde de Constitution pour ne pas le perdre.</p>
+    <p><b>Ce que fait la table</b> : elle connaît les 317 sorts du SRD. Quand tu lances un sort, elle vérifie que tu le connais (ou que tu l'as préparé), que la cible est à portée, retire l'emplacement, lance les dégâts une seule fois, fait faire les sauvegardes aux monstres, applique les soins et gère la concentration. Un sort lancé avec un emplacement plus élevé devient plus fort, et les tours de magie grandissent aux niveaux 5, 11 et 17.</p>
     <p><b>Toucher avec un sort</b> : soit on fait un <b>jet d'attaque de sort</b> (comme une attaque, avec la caractéristique magique), soit c'est la cible qui fait un <b>jet de sauvegarde</b> contre le <b>DD de tes sorts</b> (8 + bonus de maîtrise + modificateur de la caractéristique magique).</p>` },
 
   { id: "pv", titre: "❤️ Points de vie et repos", html: `
@@ -171,18 +186,39 @@ const AIDE = [
       <li><b>10 ou plus</b> = un succès ; <b>moins de 10</b> = un échec.</li>
       <li><b>3 succès</b> : il est stabilisé (toujours inconscient, mais hors de danger). <b>3 échecs</b> : il meurt.</li>
       <li><b>1 naturel</b> = deux échecs d'un coup ; <b>20 naturel</b> = il reprend 1 PV et se relève.</li>
+      <li>Recevoir des dégâts à 0 PV = un échec (deux sur un coup critique).</li>
+      <li>La table compte les succès et les échecs, affichés près de ses PV : ☠️ 2✔ 1✖.</li>
       <li>N'importe quel soin, même petit, le réveille. Un allié peut aussi le stabiliser avec un test de Médecine DD 10.</li>
+      <li>Rare : si un seul coup fait tomber à 0 PV et que les dégâts qui restent atteignent son maximum de PV, il meurt sur le coup.</li>
     </ul>
+    <p><b>Les PV temporaires</b> (sorts comme Simulacre de vie ou Héroïsme) sont un bouclier : les dégâts les retirent en premier. Ils ne s'additionnent pas : on garde le plus grand. Ils s'affichent en bleu près des PV (+8).</p>
     <p><b>Se reposer</b> :</p>
     <ul>
-      <li><b>Repos court</b> (environ 1 heure) : on peut dépenser des <b>dés de vie</b> pour regagner des PV (on lance le dé et on ajoute son modificateur de Constitution).</li>
-      <li><b>Repos long</b> (une nuit de 8 heures) : on récupère <b>tous ses PV</b>, une partie de ses dés de vie, et les lanceurs de sorts récupèrent leurs emplacements. On ne peut en faire qu'un par jour.</li>
+      <li><b>Les dés de vie</b> : un par niveau, du type de ta classe (d10 pour un guerrier). Ta fiche 📜 indique combien il t'en reste, par exemple « 2/3 d10 ».</li>
+      <li><b>Repos court</b> (environ 1 heure) : on peut dépenser des <b>dés de vie</b> pour regagner des PV (on lance le dé et on ajoute son modificateur de Constitution). Le MJ te demande combien tu en dépenses.</li>
+      <li><b>Repos long</b> (une nuit de 8 heures) : on récupère <b>tous ses PV</b>, la <b>moitié</b> de ses dés de vie, et les lanceurs de sorts récupèrent leurs emplacements. On ne peut en faire qu'un par jour, et se reposer ne fait <b>jamais</b> monter de niveau.</li>
     </ul>
     <p>Pour vous reposer, dis-le simplement au MJ : « On monte le camp pour la nuit. »</p>` },
 
+  { id: "monstres", titre: "🐉 Les monstres", html: `
+    <p>Les monstres viennent du <b>Document de Référence du Système 5.1</b> (SRD), la partie officielle et gratuite des règles : 317 créatures, des gobelins aux dragons, avec leurs vraies statistiques.</p>
+    <ul>
+      <li>Quand des ennemis apparaissent, la table leur donne leurs <b>points de vie</b> et leur <b>classe d'armure</b> officiels, et les numérote : Gobelin 1, Gobelin 2…</li>
+      <li>En haut à droite de la carte, <b>⚔️ Ennemis</b> montre leur état : en forme, blessé, mal en point, hors de combat. Comme à une vraie table, tu ne vois pas leurs PV exacts.</li>
+      <li>Quand tu attaques, le bouton 🎲 indique la cible (« → Gobelin 1 »). La table compare ton jet à sa CA et retire les dégâts, en tenant compte de ses résistances.</li>
+      <li>Quand un monstre attaque, la table lance ses dés contre ta CA et retire les dégâts de ta fiche. Les résultats s'affichent dans <b>🎲 Dés lancés par la table</b>, puis le MJ les raconte. Tu peux laisser Gemini lancer les dés des monstres dans ⚙️ Réglages.</li>
+      <li>La table respecte aussi leurs règles spéciales : le nombre d'attaques par tour, la recharge des souffles (« recharge 5–6 » : un d6 à chaque tour), les actions légendaires et la Résistance légendaire. Pour un souffle ou un regard, elle crée tes boutons de sauvegarde et applique les dégâts selon ton résultat.</li>
+      <li>Elle lance aussi leur <b>initiative</b> et donne l'ordre complet du combat.</li>
+      <li>Pour un chef ou un monstre absent du SRD, le MJ prend le profil le plus proche : « Klarg (Gobelours) ».</li>
+    </ul>
+    <p class="recap">Ce travail comprend la documentation tirée du Document de Référence du Système 5.1 (« SRD 5.1 ») par Wizards of the Coast LLC, disponible à l'adresse https://dnd.wizards.com/fr/resources/systems-reference-document. Le SRD 5.1 est distribué en vertu de la licence Creative Commons Attribution 4.0 International (https://creativecommons.org/licenses/by/4.0/legalcode.fr).</p>` },
+
   { id: "table", titre: "🎙️ Utiliser la table", html: `
     <ul>
-      <li><b>🎙️ Parler</b> (bouton OK) : dis ce que fait ton personnage, comme à une vraie table. « Je fouille le cadavre », « Je demande au marchand d'où vient cette épée ».</li>
+      <li><b>🎙️ Parler — Lorien</b> (bouton OK) : dis ce que fait <b>ce personnage</b>, comme à une vraie table. « Je fouille le cadavre », « Je demande au marchand d'où vient cette épée ». Le bouton affiche le personnage qui a la parole : il suit automatiquement celui à qui le MJ s'adresse.</li>
+      <li><b>Changer de personnage</b> : ◀ sur le bouton Parler passe au personnage suivant. Tu peux aussi commencer ta phrase par son nom : « Varga, je fouille le coffre ».</li>
+      <li><b>🔁 Tour de table</b> : quand le MJ s'adresse à tout le groupe hors combat, chaque personnage annonce son action à son tour (« Lorien, que fais-tu ? » puis « Varga… »). Quand tout le monde a parlé, tout part ensemble au MJ. ⏭️ Passer : ce personnage ne fait rien. 📤 Envoyer maintenant : sans attendre les autres. Se désactive dans ⚙️ Réglages.</li>
+      <li><b>En combat</b>, on joue chacun son tour dans l'ordre d'initiative : seul le personnage dont c'est le tour agit, puis le MJ fait jouer les monstres et s'arrête au personnage suivant.</li>
       <li><b>Boutons 🎲 rouges</b> : le MJ attend un jet de dé. Appuie sur OK pour le lancer avec le bon bonus, ou dis « lance le dé ». Quand tous les jets demandés sont faits, les résultats partent tout seuls au MJ. Le bouton <b>❓</b> à côté explique ce type de jet.</li>
       <li><b>Suggestions</b> : trois idées d'actions proposées par le MJ. OK sur l'une, ou dis « suggestion deux ». Tu restes toujours libre de faire autre chose.</li>
       <li><b>🎯 À toi…</b> : le personnage qui doit agir, et l'ordre de jeu pendant un combat.</li>
@@ -197,6 +233,7 @@ function sectionPourJet(nom) {
   if (/contre la mort/.test(t)) return "pv";
   if (/sauvegarde/.test(t)) return "sauvegarde";
   if (/sort|incantation|concentration/.test(t)) return "magie";
+  if (/de de vie|des de vie/.test(t)) return "pv";
   if (/attaque|degats/.test(t)) return "attaque";
   if (/initiative/.test(t)) return "combat";
   return "competences";
