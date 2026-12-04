@@ -366,7 +366,7 @@
       </div>
     </div>
     <input type="file" id="fichierImport" accept=".json,application/json" hidden>
-    <input type="file" id="fichierLivre" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden>
+    <input type="file" id="fichierLivre" accept=".md,.markdown,.txt,.csv,text/markdown,text/plain,text/csv" multiple hidden>
   </div>
 </div>
 
@@ -385,6 +385,7 @@
 
 <script src="web/constantes.js"></script>
 <script src="web/monstres.js"></script>
+<script src="web/bestiaire.js"></script>
 <script src="web/sorts.js"></script>
 <script src="web/capacites.js"></script>
 <script src="web/moteur.js"></script>
@@ -1584,6 +1585,7 @@ function majEtatLivres() {
   $("etatLivres").textContent = Livre.livres.length
     ? `📖 Livre${Livre.livres.length > 1 ? "s" : ""} chargé${Livre.livres.length > 1 ? "s" : ""} : ${Livre.livres.map(l => `${l.titre} (${l.sections.length} sections)`).join(", ")} — gardé${Livre.livres.length > 1 ? "s" : ""} seulement sur cet appareil.`
     : "Aucun livre d'aventure. Importe le fichier Markdown de ton livre (.md) : le MJ suivra le texte des lieux où se trouve le groupe.";
+  if (typeof Bestiaire !== "undefined" && Bestiaire.index.size) $("etatLivres").textContent += ` 🐉 ${Bestiaire.index.size} profils de monstres hors SRD (fiches des livres et bestiaire).`;
   if (Livre.etatIntegres) $("etatLivres").textContent += " " + Livre.etatIntegres;
 }
 $("importerLivre").addEventListener("click", () => $("fichierLivre").click());
@@ -1591,7 +1593,7 @@ $("fichierLivre").addEventListener("change", async e => {
   const fichiers = [...e.target.files]; e.target.value = "";
   const lignes = [];
   for (const f of fichiers) {
-    try { const r = await Livre.importer(f); lignes.push(`<span class="ok">Livre « ${echapper(r.titre)} » importé ✔ (${r.sections} sections)</span>`); }
+    try { const r = await Livre.importer(f); lignes.push(`<span class="ok">${r.monstres != null ? `« ${echapper(r.titre)} » importé ✔ (${r.monstres} profils de monstres)` : `Livre « ${echapper(r.titre)} » importé ✔ (${r.sections} sections)`}</span>`); }
     catch (err) { lignes.push(`<span class="ko">${echapper(f.name)} : ${echapper(err.message || String(err))}</span>`); }
   }
   if (lignes.length) $("resultatTest").innerHTML = lignes.join("<br>");

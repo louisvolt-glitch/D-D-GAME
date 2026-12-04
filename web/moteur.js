@@ -621,8 +621,8 @@ function extraireSuivi(texte, notifications) {
     if (inconnus.length) {
       // Pas de renvoi immédiat : la remarque part avec le prochain message au MJ
       d.listeMonstres = true;
-      d.noteMJ = `Créatures absentes du SRD, non ajoutées : ${inconnus.join(", ")}. Ajoute-les avec le profil le plus proche de la liste, sous la forme [ENNEMIS] Nom (Profil) [/ENNEMIS].`;
-      notifications.push(`⚠️ Hors du SRD : ${inconnus.join(", ")} (le MJ va choisir un profil proche)`);
+      d.noteMJ = `Créatures sans profil connu, non ajoutées : ${inconnus.join(", ")}. Utilise le nom exact d'un monstre du SRD (français) ou d'un profil officiel (nom anglais, voir [MONSTRES OFFICIELS]) ; sinon, le profil le plus proche, sous la forme [ENNEMIS] Nom (Profil) [/ENNEMIS].`;
+      notifications.push(`⚠️ Profil inconnu : ${inconnus.join(", ")} (le MJ va choisir un profil proche)`);
     }
     return "";
   });
@@ -1061,6 +1061,11 @@ function contexteJeu(texteRecent = "") {
   const detailCombat = consignesCombatDetail();
   delete Partie.d.listeMonstres;   // la liste des monstres n'est renvoyée qu'une fois après une créature inconnue
   const livre = typeof Livre !== "undefined" && typeof Grille !== "undefined" ? Livre.contexte(Grille.carte().nom, Grille.zonesDuGroupe(), `${texteRecent}\n${Partie.historiqueRecent(3)}`) : "";
+  // Monstres officiels hors SRD cités dans le passage du livre ou les derniers échanges : le MJ peut les mettre en jeu par leur nom anglais
+  const officiels = typeof Bestiaire !== "undefined" && Bestiaire.index.size
+    ? Bestiaire.citesDans(`${livre}\n${texteRecent}\n${Partie.historiqueRecent(3)}`).filter(m => !INDEX_MONSTRES.has(sansAccentsC(m.nom))) : [];
+  const blocOfficiels = typeof Bestiaire !== "undefined" && Bestiaire.index.size
+    ? `\n[MONSTRES OFFICIELS — ${Bestiaire.index.size} profils hors SRD (Monster Manual, Mordenkainen, livres d'aventure)]\nPour une créature absente du SRD, écris son nom ANGLAIS exact dans [ENNEMIS] (ex. [ENNEMIS] Nothic ; Kobold Warrior ×3 [/ENNEMIS]) : l'application utilise alors son vrai profil.${officiels.length ? `\nCités dans le passage en cours : ${officiels.map(m => `${m.nom} (FP ${m.fp})`).join(", ")}` : ""}\n` : "";
   // 1. Parties FIXES (identiques à chaque message) : Gemini les garde en mémoire, elles coûtent moins et vont plus vite
   // 2. Parties propres à la campagne (cartes, trame) ; 3. ce qui change à chaque tour
   return `${PROMPT_MJ}
@@ -1086,7 +1091,7 @@ ${Partie.d.chronique || "(la campagne commence)"}
 
 [CARNET DE QUÊTE]
 ${carnetTexte()}
-${detailCombat ? `\n${detailCombat}\n` : ""}
+${detailCombat ? `\n${detailCombat}\n` : ""}${blocOfficiels}
 ${Combat.contexte()}${typeof Grille !== "undefined" && Grille.contexte() ? `\n${Grille.contexte()}` : ""}${typeof Grille !== "undefined" && Grille.contexteLieux() ? `\n${Grille.contexteLieux()}` : ""}${livre ? `\n${livre}` : ""}${Partie.d.noteMJ ? `\n[REMARQUE DE L'APPLICATION] ${Partie.d.noteMJ}` : ""}
 
 [HISTORIQUE RÉCENT DE LA PARTIE]

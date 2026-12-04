@@ -19,13 +19,29 @@ const Livre = {
     try {
       const db = await this._base();
       const tous = await new Promise((ok, ko) => { const r = db.transaction("livres").objectStore("livres").getAll(); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
-      this.livres = tous.map(l => ({ titre: l.titre, sections: this.analyser(l.md) }));
+      this.livres = tous.filter(l => l.md).map(l => ({ titre: l.titre, sections: this.analyser(l.md) }));
+      // Profils de monstres : fiches des livres, puis bestiaires importés (CSV)
+      if (typeof Bestiaire !== "undefined") {
+        Bestiaire.vider();
+        for (const l of tous) {
+          try { if (l.csv) Bestiaire.depuisLignes(Bestiaire.parserCSV(l.csv), l.titre); else if (l.md) Bestiaire.depuisMarkdown(l.md, l.titre); } catch {}
+        }
+      }
     } catch { this.livres = []; }
     this.pret = true;
     return this.livres;
   },
   async importer(fichier) {
     const md = await fichier.text();
+    // Bestiaire (CSV exporté d'un outil comme 5etools : colonnes Name, AC, HP, Strength…, Actions)
+    if (/\.csv$/i.test(fichier.name) || /^\uFEFF?"?Name"?,/.test(md)) {
+      if (!/^\uFEFF?"?Name"?,.*"?HP"?/m.test(md.slice(0, 2000))) throw new Error("Ce fichier CSV ne ressemble pas à un bestiaire (colonnes Name, AC, HP… attendues).");
+      const titre = "Bestiaire " + fichier.name.replace(/\.csv$/i, "").replace(/^[0-9a-f]{8}-/i, "").replace(/_+/g, " ").trim();
+      const db = await this._base();
+      await new Promise((ok, ko) => { const t = db.transaction("livres", "readwrite"); t.objectStore("livres").put({ titre, csv: md }); t.oncomplete = ok; t.onerror = () => ko(t.error); });
+      await this.charger();
+      return { titre, sections: 0, monstres: Bestiaire.compte.importes };
+    }
     if (!/^#{1,4} /m.test(md)) throw new Error("Ce fichier ne ressemble pas à un livre au format Markdown (aucun titre « # … »).");
     const titre = fichier.name.replace(/\.(md|markdown|txt)$/i, "").replace(/^[0-9a-f]{8}-/i, "").replace(/[_]+/g, " ").replace(/\s+/g, " ").trim();
     const db = await this._base();
@@ -59,7 +75,7 @@ const Livre = {
         const cle = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: sel, iterations: e.iterations || 200000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
         const gz = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, cle, donnees);
         const md = await new Response(new Blob([gz]).stream().pipeThrough(new DecompressionStream("gzip"))).text();
-        await ecrire({ titre: e.titre, md, version: e.version, integre: true });
+        await ecrire(e.type === "bestiaire" ? { titre: e.titre, csv: md, version: e.version, integre: true } : { titre: e.titre, md, version: e.version, integre: true });
         nouveaux++;
       } catch { echecs++; }
     }

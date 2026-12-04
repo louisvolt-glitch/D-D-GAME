@@ -16,7 +16,8 @@ const Combat = {
     if (INDEX_MONSTRES.has(singulier)) return INDEX_MONSTRES.get(singulier);
     // « Gnome des profondeurs » pour « Gnome des profondeurs (svirfneblin) »
     for (const [cle, m] of INDEX_MONSTRES) if (cle.replace(/\s*\(.*\)$/, "") === n || cle.replace(/\s*\(.*\)$/, "") === singulier) return m;
-    return null;
+    // Monstres hors SRD : bestiaire privé (fiches des livres d'aventure et bestiaire importé, web/bestiaire.js)
+    return typeof Bestiaire !== "undefined" ? Bestiaire.trouver(nom) : null;
   },
   ennemis() { return (Partie.d.ennemis ||= []); },
   trouver(nom) {
@@ -197,7 +198,7 @@ const Combat = {
   },
   profil(m) {
     const ent = l => (l || []).map(x => `${x.nom ? x.nom + ". " : ""}${x.texte}`).join(" | ");
-    return `[PROFIL ${m.nom} — SRD 5.1] ${m.type}. CA ${m.ca}${m.caDetail ? ` (${m.caDetail})` : ""}, PV ${m.pv} (${m.pvDes || ""}), vitesse ${m.vitesse}. ` +
+    return `[PROFIL ${m.nom} — ${m.source ? `profil officiel, ${m.source.replace(/^[0-9a-f]{8}-/, "").replace(/\.md$/, "").replace(/_+/g, " ")} (texte en anglais : traduis-le en jouant)` : "SRD 5.1"}] ${m.type}. CA ${m.ca}${m.caDetail ? ` (${m.caDetail})` : ""}, PV ${m.pv} (${m.pvDes || ""}), vitesse ${m.vitesse}. ` +
       `${CARACS.map(c => `${c} ${m.caracs[c]}`).join(" ")}. ${m.sauvegardes ? `Sauvegardes ${m.sauvegardes}. ` : ""}${m.competences ? `Compétences ${m.competences}. ` : ""}` +
       `${m.vulnerabilites ? `Vulnérabilités ${m.vulnerabilites}. ` : ""}${m.resistances ? `Résistances ${m.resistances}. ` : ""}${m.immunites ? `Immunités ${m.immunites}. ` : ""}` +
       `${m.immunitesEtats ? `Immunités (états) ${m.immunitesEtats}. ` : ""}Sens ${m.sens || "—"}. FP ${m.fp} (${m.px} PX).` +

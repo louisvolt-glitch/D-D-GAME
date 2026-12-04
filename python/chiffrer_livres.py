@@ -1,6 +1,7 @@
 """
 Chiffre les livres d'aventure (dossier livres/, jamais publié) pour que l'application les charge toute seule,
 sans import sur la TV.
+Les bestiaires .csv du même dossier (profils de monstres hors SRD) sont chiffrés de la même façon.
 
 Chaque livre .md est compressé puis chiffré (AES-256-GCM) avec une clé tirée de TA clé Gemini (fichier .env).
 Seuls les fichiers chiffrés assets/livres/*.bin et la liste assets/livres/index.json vont sur GitHub :
@@ -38,7 +39,7 @@ def nettoyer(v):
 
 
 def titre_de(nom):
-    t = re.sub(r"\.(md|markdown|txt)$", "", nom, flags=re.I)
+    t = re.sub(r"\.(md|markdown|txt|csv)$", "", nom, flags=re.I)
     t = re.sub(r"^[0-9a-f]{8}-", "", t, flags=re.I)
     return re.sub(r"\s+", " ", t.replace("_", " ")).strip()
 
@@ -52,16 +53,17 @@ def main():
     os.makedirs(SORTIE, exist_ok=True)
     index, gardes = [], set()
     for nom in sorted(os.listdir(SOURCE)):
-        if not nom.lower().endswith((".md", ".markdown", ".txt")):
+        if not nom.lower().endswith((".md", ".markdown", ".txt", ".csv")):
             continue
         brut = open(os.path.join(SOURCE, nom), "rb").read()
-        titre = titre_de(nom)
+        bestiaire = nom.lower().endswith(".csv")
+        titre = ("Bestiaire " if bestiaire else "") + titre_de(nom)
         fichier = re.sub(r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", titre).encode("ascii", "ignore").decode().lower()).strip("_") + ".bin"
         sel, iv = os.urandom(16), os.urandom(12)
         kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=sel, iterations=ITERATIONS)
         chiffre = AESGCM(kdf.derive(cle.encode())).encrypt(iv, gzip.compress(brut, 9), None)
         open(os.path.join(SORTIE, fichier), "wb").write(b"TDD1" + sel + iv + chiffre)
-        index.append({"titre": titre, "fichier": fichier, "version": hashlib.sha256(brut + cle.encode()).hexdigest()[:16], "iterations": ITERATIONS})
+        index.append({"titre": titre, "fichier": fichier, "version": hashlib.sha256(brut + cle.encode()).hexdigest()[:16], "iterations": ITERATIONS, **({"type": "bestiaire"} if bestiaire else {})})
         gardes.add(fichier)
         print(f"  ✔ {titre} ({len(brut) // 1024} Ko → {len(chiffre) // 1024} Ko chiffrés)")
     for nom in os.listdir(SORTIE):
@@ -69,7 +71,7 @@ def main():
             os.remove(os.path.join(SORTIE, nom))
     with open(os.path.join(SORTIE, "index.json"), "w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False, indent=1)
-    print(f"{len(index)} livre(s) chiffré(s) dans assets/livres/. Envoie ce dossier sur GitHub.")
+    print(f"{len(index)} livre(s) et bestiaire(s) chiffré(s) dans assets/livres/. Envoie ce dossier sur GitHub.")
 
 
 if __name__ == "__main__":
