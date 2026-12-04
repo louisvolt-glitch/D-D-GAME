@@ -177,7 +177,11 @@ const Livre = {
       // Sous-lieux mentionnés dans les derniers échanges (« Stonehill Inn », « Shrine of Luck »…)
       const norm = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
       const recent = norm(texteRecent);
-      const cites = lieu.enfants.flatMap(e => [e, ...e.enfants]).filter(e => e.titre.length > 5 && !/features|general|locations/i.test(e.titre) && recent.includes(norm(e.titre.replace(/^\w+\d+:\s*/, ""))));
+      const tous = []; const descendre = e => { tous.push(e); e.enfants.forEach(descendre); }; lieu.enfants.forEach(descendre);
+      // « A14. Throne Room » est cité si on parle de « A14 » ou de « Throne Room »
+      const cle = t => norm(t.replace(/^[A-Z]{0,3}\d{1,3}[a-z]?(?:[–-][A-Z]?\d+)?[.:]\s*/, ""));
+      const code = t => (/^([A-Z]{1,3}\d{1,3}[a-z]?)[.:]/.exec(t) || [])[1];
+      const cites = tous.filter(e => !/features|general|locations/i.test(e.titre) && ((cle(e.titre).length > 5 && recent.includes(cle(e.titre))) || (code(e.titre) && new RegExp(`\\b${code(e.titre)}\\b`, "i").test(texteRecent || ""))));
       for (const e of cites.slice(0, 2)) morceaux.push(`${e.titre}\n${this.couper(this.texteComplet(e), 2500)}`);
     }
     for (const z of zones || []) {

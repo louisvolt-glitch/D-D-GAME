@@ -181,12 +181,19 @@ const ZONES_ORIGINE = JSON.parse(JSON.stringify(typeof ZONES_CARTES !== "undefin
 const TERRAINS_ORIGINE = JSON.parse(JSON.stringify(typeof TERRAINS_CARTES !== "undefined" ? TERRAINS_CARTES : {}));
 let perso = charger("dnd_grilles_perso"), zonesPerso = charger("dnd_zones_perso"), terrainsPerso = charger("dnd_terrains_perso");
 // Cartes dont l'image a été remplacée (cartes VTT de Lost Mine of Phandelver) : les réglages personnels de l'ancienne image ne s'appliquent plus
-const CARTES_REMPLACEES = { "vtt-lmop-1": ["road_ambush.jpg", "sleeping_giant.jpg", "tresendar_manor.jpg", "old_owl_well.jpg", "wyvern_tor.jpg"] };
+const CARTES_REMPLACEES = { "vtt-lmop-1": ["road_ambush.jpg", "sleeping_giant.jpg", "tresendar_manor.jpg", "old_owl_well.jpg", "wyvern_tor.jpg"], "vtt-lmop-2": ["cragmaw_castle.jpg", "cragmaw_hideout.jpg", "redbrand_hideout.jpg", "thundertree_ruins.jpg", "wave_echo_cave.jpg"] };
 for (const [lot, noms] of Object.entries(CARTES_REMPLACEES)) {
   if (localStorage.getItem("dnd_remplacees_" + lot)) continue;
   for (const n of noms) { delete perso[n]; delete zonesPerso[n]; delete terrainsPerso[n]; }
   sauver("dnd_grilles_perso", perso); sauver("dnd_zones_perso", zonesPerso); sauver("dnd_terrains_perso", terrainsPerso);
   try { localStorage.setItem("dnd_remplacees_" + lot, "1"); } catch {}
+}
+// Liens vers le livre corrigés (salles regroupées dans le livre : « 14–17 », « X24–X26 », « P48 »…) : appliqués aussi aux réglages personnels
+if (!localStorage.getItem("dnd_remplacees_refs-1")) {
+  let t = JSON.stringify(terrainsPerso);
+  for (const [a, b] of [[/Mountain's Toe Gold Mine > M15\. Miner's Retreat/g, "Mountain's Toe Gold Mine > M14–M15. Miners' Retreat"], [/Lizardfolk Lair > 1[4-7]\. Shaman's Quarters/g, "Lizardfolk Lair > 14–17. Shaman's Quarters"], [/Lizardfolk Lair > 43[cd]\. Empty Cell/g, "Lizardfolk Lair > 43b. Empty Water Cell"], [/Lizardfolk Lair > 4[56]\. Officers' Quarters/g, "Lizardfolk Lair > 45–46. Officers' Quarters"], [/Forge Level > X2[456]\. Forge/g, "Forge Level > X24–X26. Forge"], [/Palace of Heart's Desire > P14[a-d]\. Spiral Staircases/g, "Palace of Heart's Desire > P14. Spiral Staircases"], [/Palace of Heart's Desire > P48[a-g]\. Turrets/g, "Palace of Heart's Desire > P48. Turrets"], [/Palace of Heart's Desire > P40[a-e]\. Guest Wing/g, "Palace of Heart's Desire > P40. Guest Wing"]]) t = t.replace(a, b);
+  terrainsPerso = JSON.parse(t); sauver("dnd_terrains_perso", terrainsPerso);
+  try { localStorage.setItem("dnd_remplacees_refs-1", "1"); } catch {}
 }
 // Cartes retirées de l'application : leurs anciens réglages personnels sont oubliés
 for (const n of Object.keys({ ...perso, ...zonesPerso, ...terrainsPerso })) if (!(n in ECHELLES_CARTES)) { delete perso[n]; delete zonesPerso[n]; delete terrainsPerso[n]; }
@@ -325,7 +332,7 @@ function choisir(nom) {
   const i = new Image();
   i.onload = () => { if (carte !== nom) return; img = i; ajuster(); chargerTravail(); majPanneau(); dessiner(); };
   i.onerror = () => { $("dims").textContent = "Image introuvable dans assets/cartes"; };
-  i.src = `../assets/cartes/${nom}`;
+  i.src = `../assets/cartes/${nom}?v=${(ECHELLES_CARTES[nom] || []).slice(0, 2).join("x")}`;
   sauver("dnd_grilles_derniere", nom);
 }
 function ajuster() {

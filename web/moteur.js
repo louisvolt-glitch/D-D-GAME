@@ -380,7 +380,7 @@ const Carte = {
       this.images[nom] = new Promise((ok, ko) => {
         const img = new Image();
         img.onload = () => ok(img); img.onerror = () => ko(new Error(`Carte introuvable : ${nom}`));
-        img.src = `assets/cartes/${nom}`;
+        img.src = `assets/cartes/${nom}?v=${(typeof ECHELLES_CARTES !== "undefined" && ECHELLES_CARTES[nom] || []).slice(0, 2).join("x")}`; // la version change avec la taille de l'image : une ancienne image du même nom n'est pas reprise du cache
       });
     }
     return this.images[nom];
