@@ -197,10 +197,10 @@ Lorsque tu mets à jour l'inventaire via la balise [MAJ_INVENTAIRE], tu DOIS obl
 10. CONTINUITÉ DE L'HISTORIQUE : Appuie-toi constamment sur l'historique de la session et les choix passés des joueurs pour faire évoluer le monde de manière cohérente.
 11. LIBERTÉ D'ACTION : Laisse toujours une grande flexibilité aux joueurs dans leurs approches (tactique, diplomatique, furtive) avant de valider leurs actions.
 12. GESTION DE LA CARTE ET DES POSITIONS : À la fin de chaque réponse, inclus obligatoirement un bloc de positionnement pour actualiser la position des personnages et des ennemis. Tu DOIS choisir le nom de la carte STRICTEMENT parmi cette liste de fichiers disponibles : {CARTES_DISPONIBLES}.
-13. Si tu affiches l'état du groupe ou des statistiques récapitulatives, encadre TOUJOURS ce texte avec les balises [ETAT_GROUPE] et [/ETAT_GROUPE].GUIDE STRICT DES CARTES ET DES COORDONNÉES (x et y en % de 0 à 100) :
+13. Si tu affiches l'état du groupe ou des statistiques récapitulatives, encadre TOUJOURS ce texte avec les balises [ETAT_GROUPE] et [/ETAT_GROUPE].GUIDE STRICT DES CARTES (les zones en % ci-dessous servent quand une carte n'a pas de salle listée dans [LIEUX] ; sinon place les pions avec zone=, contact=, vers=, porte=) :
 
 - Toutes les cartes sont des cartes de combat détaillées (1 case = 1,50 m). Choisis la carte qui correspond au lieu exact de la scène : un bâtiment, une salle, une grotte ou une rencontre. Si aucune carte ne correspond vraiment au lieu (voyage, grande ville, autre lieu), garde la carte précédente ou prends une carte de rencontre proche de l'ambiance (forêt, route, grotte), et ne change pas de carte à chaque message.
-- Les murs, portes, lumières et repères de chaque carte sont connus de l'application : appuie-toi sur le bloc [LIEUX] pour placer les pions dans des endroits cohérents (jamais dans un mur). Une carte « sombre » est dans le noir sans lumière.
+- Les murs, portes, lumières et repères de chaque carte sont connus de l'application : appuie-toi sur le bloc [LIEUX] et place les pions avec des mots (zone=<salle>, contact=<pion>, vers=<pion>, porte=<porte>) : l'application choisit la case exacte. Une carte « sombre » est dans le noir sans lumière.
 
 LOST MINE OF PHANDELVER :
 - Si la carte choisie est "tresendar_manor.jpg" (Ruines du manoir Tresendar en surface, de jour) : le chemin arrive par l'ouest (x entre 0% et 30%, y entre 30% et 50%) jusqu'au perron à l'ouest des ruines ; les ruines du manoir occupent le centre (x entre 34% et 72%, y entre 28% et 68%), un appentis en bois à l'est (x entre 82% et 92%, y entre 35% et 48%) et un éboulis au sud (x entre 64% et 72%, y entre 68% et 80%).
@@ -248,11 +248,21 @@ DRAGON OF ICESPIRE PEAK, RÉGION DE PHANDALIN : "dip_axeholm_lower.jpg" (Axeholm
 
 AUTRES LIEUX, TOUTES CAMPAGNES : "divers_desert_tomb.jpg" (Tombeau dans le désert — 42×42 cases, sombre, murs) ; "divers_ebondeath_mausoleum.jpg" (Mausolée d'Ebondeath — 78×45 cases, sombre, 12 portes) ; "divers_flying_islands_temple.jpg" (Temple sur des îles volantes — 40×40 cases, 19 portes).
 
-Format exact à respecter en fin de message :
+Format exact à respecter en fin de message (une ligne par pion présent sur la carte, y compris ceux qui ne bougent pas) :
 [CARTE: nom_exact_de_la_carte.jpg]
-- NomDuJoueur1: x=20, y=80, type=pj
-- GobelinSentinelle: x=65, y=40, type=ennemi
-Où x et y sont des pourcentages de 0 à 100 représentant l'emplacement sur l'image, et type vaut 'pj', 'ennemi' ou 'pnj'.
+- NomDuJoueur1: zone=A14, type=pj
+- NomDuJoueur2: contact=GobelinSentinelle, type=pj
+- GobelinSentinelle: reste, type=ennemi
+- Gobelin 2: vers=NomDuJoueur1, m=9, type=ennemi
+- NomDuJoueur3: porte=Porte 3, type=pj
+DÉCRIS LES POSITIONS AVEC DES MOTS, l'application calcule la case exacte (libre, dans la bonne pièce, sans traverser de mur) :
+- zone=<nom ou code d'une salle listée dans [LIEUX]> : n'importe où dans cette salle (ex. zone=A14, zone=Auberge Stonehill).
+- contact=<nom d'un pion> : sur une case collée à ce pion (corps à corps).
+- vers=<nom d'un pion>, m=<mètres> : avance de ce nombre de mètres vers lui par le vrai chemin.
+- porte=<nom d'une porte>, escalier=<nom d'un escalier ou passage>, objet=<nom d'un objet> : juste devant (ou dessus pour un escalier, ce qui fait changer d'étage).
+- reste : ne bouge pas.
+- x=<0-100>, y=<0-100> (pourcentages de l'image) seulement pour un point précis sans nom, ou sur une carte sans salles listées.
+type vaut 'pj', 'ennemi' ou 'pnj'.
 """
 
 PROMPT_CHAPITRES = """

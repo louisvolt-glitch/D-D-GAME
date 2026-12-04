@@ -195,6 +195,60 @@ if (!localStorage.getItem("dnd_remplacees_refs-1")) {
   terrainsPerso = JSON.parse(t); sauver("dnd_terrains_perso", terrainsPerso);
   try { localStorage.setItem("dnd_remplacees_refs-1", "1"); } catch {}
 }
+// Roche et zones noires hors carte (cases « mur ») ajoutées après coup : reprises dans les réglages personnels qui n'en ont pas
+if (!localStorage.getItem("dnd_vide-1")) {
+  for (const n of Object.keys(terrainsPerso)) {
+    const o = TERRAINS_ORIGINE[n];
+    if (o?.cases && terrainsPerso[n] && !terrainsPerso[n].cases) terrainsPerso[n].cases = o.cases;
+  }
+  sauver("dnd_terrains_perso", terrainsPerso);
+  try { localStorage.setItem("dnd_vide-1", "1"); } catch {}
+}
+// Escaliers entre étages (passages reliés à une autre carte) ajoutés après coup : repris dans les réglages personnels
+if (!localStorage.getItem("dnd_escaliers-1")) {
+  for (const n of Object.keys(terrainsPerso)) {
+    const o = TERRAINS_ORIGINE[n], t = terrainsPerso[n];
+    if (!o?.objets || !t) continue;
+    t.objets ||= [];
+    for (const x of o.objets) if (x.type === "passage" && /\.jpg\s*>/.test(x.lien || "") && !t.objets.some(y => y.type === "passage" && y.nom === x.nom)) t.objets.push({ ...x });
+  }
+  sauver("dnd_terrains_perso", terrainsPerso);
+  try { localStorage.setItem("dnd_escaliers-1", "1"); } catch {}
+}
+// Liens d'escaliers posés après coup sur des passages déjà présents dans les réglages personnels (Firewatch : passage secret → cellier)
+if (!localStorage.getItem("dnd_escaliers-2")) {
+  for (const n of Object.keys(terrainsPerso)) {
+    const o = TERRAINS_ORIGINE[n], t = terrainsPerso[n];
+    if (!o?.objets || !t?.objets) continue;
+    for (const x of o.objets) if (x.type === "passage" && /\.jpg\s*>/.test(x.lien || "")) {
+      const y = t.objets.find(y => y.type === "passage" && y.nom === x.nom);
+      if (y && !y.lien) y.lien = x.lien;
+    }
+  }
+  sauver("dnd_terrains_perso", terrainsPerso);
+  try { localStorage.setItem("dnd_escaliers-2", "1"); } catch {}
+}
+// Salles et escaliers de Downfall, Loomlurch et Motherhorn ajoutés après coup : repris dans les réglages personnels
+for (const [cle, cartes] of [["dnd_wbw-1", ["wbw_downfall.jpg", "wbw_loomlurch.jpg", "wbw_motherhorn.jpg"]], ["dnd_abbey-1", ["gos_isle_of_abbey.jpg"]], ["dnd_pab-1", ["pab_phandalin_town_centre.jpg"]], ["dnd_coc-1", ["hob_caves_of_chaos.jpg"]]]) if (!localStorage.getItem(cle)) {
+  for (const n of cartes) {
+    const o = TERRAINS_ORIGINE[n], t = terrainsPerso[n];
+    if (!o?.objets || !t) continue;
+    t.objets ||= [];
+    for (const x of o.objets) if ((x.type === "zone" || x.type === "passage") && !t.objets.some(y => y.type === x.type && y.nom === x.nom)) t.objets.push({ ...x });
+  }
+  sauver("dnd_terrains_perso", terrainsPerso);
+  try { localStorage.setItem(cle, "1"); } catch {}
+}
+// Caves of Chaos : les anciennes étiquettes par grotte sont remplacées par une étiquette par salle (A-1 … K-64)
+if (!localStorage.getItem("dnd_coc-2")) {
+  const n = "hob_caves_of_chaos.jpg", o = TERRAINS_ORIGINE[n], t = terrainsPerso[n];
+  if (o?.objets && t?.objets) {
+    t.objets = t.objets.filter(y => !(y.type === "zone" && /^([A-K] — |G2 — |K3 — |K5 — )/.test(y.nom || "")));
+    for (const x of o.objets) if (x.type === "zone" && !t.objets.some(y => y.type === "zone" && y.nom === x.nom)) t.objets.push({ ...x });
+    sauver("dnd_terrains_perso", terrainsPerso);
+  }
+  try { localStorage.setItem("dnd_coc-2", "1"); } catch {}
+}
 // Cartes retirées de l'application : leurs anciens réglages personnels sont oubliés
 for (const n of Object.keys({ ...perso, ...zonesPerso, ...terrainsPerso })) if (!(n in ECHELLES_CARTES)) { delete perso[n]; delete zonesPerso[n]; delete terrainsPerso[n]; }
 sauver("dnd_grilles_perso", perso); sauver("dnd_zones_perso", zonesPerso); sauver("dnd_terrains_perso", terrainsPerso);
@@ -647,17 +701,62 @@ function majObjets() {
     $("ligneLien").style.display = o.type === "passage" ? "" : "none";
     $("ligneLivre").style.display = o.type === "zone" ? "" : "none";
     $("oLivre").value = o.livre || ""; $("apercuLivreObjet").textContent = o.type === "zone" ? apercuLivre(o.livre) : "";
-    if (o.type === "passage") $("oLien").innerHTML = `<option value="">— aucun —</option>` + liste.filter(x => x !== o && x.type === "passage").map(x => `<option ${x.nom === o.lien ? "selected" : ""}>${x.nom.replace(/</g, "&lt;")}</option>`).join("");
+    if (o.type === "passage") {
+      const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+      // Passages de cette carte, puis ceux des autres cartes (étages) : « carte.jpg > nom du passage »
+      const autres = Object.keys(ECHELLES_CARTES).filter(n => n !== carte).map(n => [n, (terrainDef(n)?.objets || []).filter(x => x.type === "passage")]).filter(([, l]) => l.length);
+      $("oLien").innerHTML = `<option value="">— aucun —</option>` + liste.filter(x => x !== o && x.type === "passage").map(x => `<option value="${esc(x.nom)}" ${x.nom === o.lien ? "selected" : ""}>${esc(x.nom)}</option>`).join("")
+        + autres.map(([n, l]) => `<optgroup label="${esc(n)}">` + l.map(x => { const v = `${n} > ${x.nom}`; return `<option value="${esc(v)}" ${v === o.lien ? "selected" : ""}>${esc(v)}</option>`; }).join("") + `</optgroup>`).join("")
+        + `<option value="?">➕ Autre carte (sans passage encore posé)…</option>`;
+    }
   }
 }
 const majObjet = f => { if (!objetChoisi) return; f(objetChoisi); for (const k of Object.keys(objetChoisi)) if (objetChoisi[k] === "" || objetChoisi[k] === false) delete objetChoisi[k]; enregistrerTravail(); };
 $("oType").onchange = () => majObjet(o => { o.type = $("oType").value; if (o.type === "porte") o.etat ||= "fermee"; else delete o.etat; });
-$("oNom").onchange = () => majObjet(o => { const ancien = o.nom; o.nom = $("oNom").value.trim() || nomLibre(o.type); for (const x of travail.objets) if (x.lien === ancien) x.lien = o.nom; });
+$("oNom").onchange = () => majObjet(o => {
+  const ancien = o.nom; o.nom = $("oNom").value.trim() || nomLibre(o.type);
+  for (const x of travail.objets) if (x.lien === ancien) x.lien = o.nom;
+  const ext = lienExterne(o.lien);
+  if (ext) modifierAutreCarte(ext.carte, objets => { for (const x of objets) if (x.lien === `${carte} > ${ancien}`) x.lien = `${carte} > ${o.nom}`; });
+});
 $("oEtat").onchange = () => majObjet(o => o.etat = $("oEtat").value);
-// Relier deux passages : le lien est posé dans les deux sens
+// Passage relié à une autre carte (autre étage) : « carte.jpg > nom du passage »
+const lienBrut = l => { const m = /^\s*([a-z0-9_]+\.jpg)\s*>\s*(.+?)\s*$/i.exec(l || ""); return m ? { carte: m[1], nom: m[2] } : null; };
+const lienExterne = l => { const x = lienBrut(l); return x && x.carte !== carte ? x : null; };
+function modifierAutreCarte(n, f) {
+  const def = JSON.parse(JSON.stringify(terrainDef(n) || { lumiere: "jour" }));
+  def.objets ||= [];
+  f(def.objets, def);
+  terrainsPerso[n] = def; sauver("dnd_terrains_perso", terrainsPerso);
+}
+// Relier deux passages : le lien est posé dans les deux sens (aussi d'une carte à l'autre)
 $("oLien").onchange = () => majObjet(o => {
+  let v = $("oLien").value;
+  if (v === "?") {
+    const n = (prompt("Nom du fichier de l'autre carte (ex. dip_axeholm_upper.jpg) :", "") || "").trim();
+    if (!(n in ECHELLES_CARTES) || n === carte) { alert("Carte inconnue."); return; }
+    const nom = (prompt("Nom du passage d'arrivée sur cette carte (il sera créé au centre si besoin, à déplacer ensuite) :", `Escalier vers ${carte.replace(/\.jpg$/, "")}`) || "").trim();
+    if (!nom) return;
+    v = `${n} > ${nom}`;
+    modifierAutreCarte(n, objets => {
+      if (!objets.some(x => x.type === "passage" && x.nom === nom)) { const e = ECHELLES_CARTES[n], d = dimensionsZone(e); objets.push({ c: d.cols >> 1, r: d.rows >> 1, type: "passage", nom }); }
+    });
+  }
+  // Ancien lien défait des deux côtés
+  const ancien = lienExterne(o.lien);
+  if (ancien) modifierAutreCarte(ancien.carte, objets => { for (const x of objets) if (x.lien === `${carte} > ${o.nom}`) delete x.lien; });
   for (const x of travail.objets) if (x.type === "passage" && (x.lien === o.nom || x === o)) delete x.lien;
-  const b = travail.objets.find(x => x.type === "passage" && x.nom === $("oLien").value);
+  const ext = lienExterne(v);
+  if (ext) {
+    o.lien = v;
+    modifierAutreCarte(ext.carte, objets => {
+      for (const x of objets) if (x.lien === `${carte} > ${o.nom}`) delete x.lien;
+      const b = objets.find(x => x.type === "passage" && x.nom === ext.nom);
+      if (b) { const vieux = lienBrut(b.lien); b.lien = `${carte} > ${o.nom}`; if (vieux && vieux.carte === carte) for (const x of travail.objets) if (x.nom === vieux.nom && x !== o) delete x.lien; }
+    });
+    return;
+  }
+  const b = travail.objets.find(x => x.type === "passage" && x.nom === v);
   if (b) { for (const x of travail.objets) if (x.lien === b.nom) delete x.lien; o.lien = b.nom; b.lien = o.nom; }
 });
 $("oCache").onchange = () => majObjet(o => o.cache = $("oCache").checked);

@@ -9,7 +9,7 @@ const Reglages = {
   ecrire(r) { try { localStorage.setItem("dnd_cles", JSON.stringify(r)); } catch {} },
   // Enlève espaces, guillemets et « CLE = » collés par erreur (ex. ligne copiée depuis .env)
   nettoyer(v) { return (v || "").replace(/^[\s\S]*?=\s*/, m => /^[A-Z_ ]+=\s*$/.test(m) ? "" : m).replace(/["'\s]/g, ""); },
-  complets() { const r = this.lire(); return !!(r.gemini && r.eleven); },
+  complets() { const r = this.lire(); return !!(r.gemini && (r.eleven || (r.narration || "elevenlabs") !== "elevenlabs")); },
 };
 
 // ---------- Sauvegarde : plusieurs campagnes ----------
@@ -250,15 +250,33 @@ const Son = {
     }
     return this.buffersCache[nom];
   },
-  volumeFond: 0.15, enSourdine: false,
+  volumeFond: 0.15, enSourdine: false, attenue: false, gVoix: null,
+  // Réglages audio (page Réglages > Audio) : volumes en %, narration, musique des menus, atténuation
+  audio() {
+    const r = Reglages.lire(), v = (x, d) => Math.max(0, Math.min(100, Number.isFinite(+x) ? +x : d)) / 100;
+    return { voix: v(r.volVoix, 100), fond: v(r.volFond, 100), effets: v(r.volEffets, 100),
+             narration: r.narration || "elevenlabs", menu: r.musiqueMenu !== false, attenuer: r.attenuerMusique !== false };
+  },
+  sortieVoix() {
+    const ctx = this.contexte();
+    if (!this.gVoix) { this.gVoix = ctx.createGain(); this.gVoix.connect(ctx.destination); }
+    this.gVoix.gain.value = this.audio().voix;
+    return this.gVoix;
+  },
+  niveauFond() { const a = this.audio(); return this.enSourdine ? 0 : this.volumeFond * a.fond * (this.attenue && a.attenuer ? 0.35 : 1); },
+  appliquerFond(delai = 0.6) { if (this.ambiance && this.ctx) this.ambiance.gain.gain.setTargetAtTime(this.niveauFond(), this.ctx.currentTime, delai); },
+  // Musique baissée pendant que le MJ parle
+  attenuer(actif) { if (this.attenue === actif) return; this.attenue = actif; this.appliquerFond(actif ? 0.3 : 1.2); },
+  appliquerVolumes() { if (this.gVoix) this.gVoix.gain.value = this.audio().voix; this.appliquerFond(0.3); },
+  arreterFond() {
+    if (this.ambiance && this.ctx) { const a = this.ambiance; try { a.gain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.5); a.src.stop(this.ctx.currentTime + 2.5); } catch {} }
+    this.ambiance = null; this.ambianceNom = null;
+  },
   // Boucle de fond (ambiance de la carte en jeu, musique des menus)
   async fond(nom, volume) {
     const ctx = this.contexte();
     this.volumeFond = volume;
-    if (nom === this.ambianceNom) {
-      if (this.ambiance) this.ambiance.gain.gain.setTargetAtTime(this.enSourdine ? 0 : volume, ctx.currentTime, 0.6);
-      return;
-    }
+    if (nom === this.ambianceNom) { this.appliquerFond(0.6); return; }
     if (this.ambiance) { const a = this.ambiance; try { a.gain.gain.setTargetAtTime(0, ctx.currentTime, 0.5); a.src.stop(ctx.currentTime + 2.5); } catch {} }
     this.ambianceNom = nom; this.ambiance = null;
     try {
@@ -266,17 +284,17 @@ const Son = {
       if (this.ambianceNom !== nom) return;      // une autre musique a été demandée entre-temps
       const src = ctx.createBufferSource(), gain = ctx.createGain();
       src.buffer = buf; src.loop = true; gain.gain.value = 0;
-      gain.gain.setTargetAtTime(this.enSourdine ? 0 : this.volumeFond, ctx.currentTime, 1);
+      gain.gain.setTargetAtTime(this.niveauFond(), ctx.currentTime, 1);
       src.connect(gain).connect(ctx.destination); src.start();
       this.ambiance = { src, gain };
     } catch (e) { console.warn(e); }
   },
   changerAmbiance(nomCarte) { return this.fond(MJ.AMBIANCES_CONFIG[nomCarte] || MJ.AMBIANCE_DEFAUT, 0.15); },
-  musiqueMenu() { return this.fond(MUSIQUE_MENU, 0.4); },
+  musiqueMenu() { if (!this.audio().menu) { this.arreterFond(); return; } return this.fond(MUSIQUE_MENU, 0.4); },
   // Coupe la musique pendant qu'on parle dans la manette
   sourdine(active) {
     this.enSourdine = active;
-    if (this.ambiance && this.ctx) this.ambiance.gain.gain.setTargetAtTime(active ? 0 : this.volumeFond, this.ctx.currentTime, active ? 0.08 : 0.8);
+    this.appliquerFond(active ? 0.08 : 0.8);
   },
   arreterVoix() {
     this.jeton++;                       // annule une scène encore en préparation
@@ -285,6 +303,7 @@ const Son = {
     this.sources.forEach(s => { try { s.stop(); } catch {} });
     this.sources = [];
     if ("speechSynthesis" in window) speechSynthesis.cancel();
+    this.attenuer(false);
   },
   // segments : [{role, texte}] ; surSegment(i) est appelé quand le segment i commence (-1 à la fin)
   // → { mode: "elevenlabs" | "mixte" | "navigateur" | "annule", erreur? }
@@ -294,6 +313,15 @@ const Son = {
     this.changerAmbiance(nomCarte);
     this.effet(nomSfx);
     const aLire = segments.map((s, i) => ({ ...s, i })).filter(s => !["etat_groupe", "conseil_mj"].includes(s.role) && nettoyerPourVoix(s.texte));
+    // Réglages > Audio : narration coupée, ou voix de l'appareil au lieu d'ElevenLabs
+    const narration = this.audio().narration;
+    if (narration === "aucune" || !aLire.length) { this.derniere = { segments: aLire, nomSfx, buffers: null, surSegment, muet: true }; surSegment(-1); return { mode: "aucune" }; }
+    if (narration === "appareil") {
+      this.derniere = { segments: aLire, nomSfx, buffers: null, surSegment };
+      this.voixNavigateur(aLire, true, surSegment);
+      return { mode: "navigateur" };
+    }
+    this.attenuer(true);
     const buffers = [];
     let t = ctx.currentTime + 0.1;
     for (let k = 0; k < aLire.length; k++) {
@@ -328,10 +356,10 @@ const Son = {
   // Programme un extrait à l'instant t et prévient l'affichage quand il commence ; renvoie l'instant suivant
   planifier(b, indice, t, surSegment, dernier) {
     const ctx = this.ctx;
-    const src = ctx.createBufferSource(); src.buffer = b; src.connect(ctx.destination); src.start(t);
+    const src = ctx.createBufferSource(); src.buffer = b; src.connect(this.sortieVoix()); src.start(t);
     this.sources.push(src);
     this.minuteries.push(setTimeout(() => surSegment(indice), Math.max(0, (t - ctx.currentTime) * 1000)));
-    if (dernier) this.minuteries.push(setTimeout(() => surSegment(-1), Math.max(0, (t + b.duration - ctx.currentTime) * 1000)));
+    if (dernier) this.minuteries.push(setTimeout(() => { this.attenuer(false); surSegment(-1); }, Math.max(0, (t + b.duration - ctx.currentTime) * 1000)));
     return t + b.duration + 0.25;
   },
   minuteries: [],
@@ -341,23 +369,27 @@ const Son = {
     buffers.forEach((x, k) => { t = this.planifier(x.b, x.i, t, surSegment, k === buffers.length - 1); });
   },
   async effet(nomSfx) {
-    const fichier = nomSfx && MJ.SFX_CONTEXTUELS[nomSfx];
-    if (!fichier) return;
+    const fichier = nomSfx && MJ.SFX_CONTEXTUELS[nomSfx], niveau = this.audio().effets;
+    if (!fichier || !niveau) return;
     try {
       const ctx = this.contexte(), buf = await this.fichier(`assets/sons/${fichier}`);
       const src = ctx.createBufferSource(), gain = ctx.createGain();
-      src.buffer = buf; gain.gain.value = 0.6; src.connect(gain).connect(ctx.destination); src.start();
+      src.buffer = buf; gain.gain.value = 0.6 * niveau; src.connect(gain).connect(ctx.destination); src.start();
       this.sources.push(src);
     } catch (e) { console.warn(e); }
   },
   voixNavigateur(segments, annulerAvant = true, surSegment = () => {}) {
     if (!("speechSynthesis" in window)) return;
     if (annulerAvant) speechSynthesis.cancel();
+    if (!segments.length) return;
+    this.attenuer(true);
+    const volume = this.audio().voix;
     segments.forEach((s, k) => {
       const u = new SpeechSynthesisUtterance(nettoyerPourVoix(s.texte));
+      u.volume = volume;
       u.lang = "fr-FR"; u.pitch = s.role === "narrateur" ? 0.9 : 1.1;
       u.onstart = () => surSegment(s.i ?? k);
-      if (k === segments.length - 1) u.onend = () => surSegment(-1);
+      if (k === segments.length - 1) u.onend = () => { this.attenuer(false); surSegment(-1); };
       speechSynthesis.speak(u);
     });
   },
@@ -365,7 +397,8 @@ const Son = {
     if (!this.derniere) return;
     this.arreterVoix();
     const cb = surSegment || this.derniere.surSegment || (() => {});
-    if (this.derniere.buffers) this.lireBuffers(this.derniere.buffers, cb); else this.voixNavigateur(this.derniere.segments, true, cb);
+    if (this.audio().narration === "aucune") { cb(-1); this.effet(this.derniere.nomSfx); return; }
+    if (this.derniere.buffers && this.audio().narration === "elevenlabs") { this.attenuer(true); this.lireBuffers(this.derniere.buffers, cb); } else this.voixNavigateur(this.derniere.segments, true, cb);
     this.effet(this.derniere.nomSfx);
   },
 };
@@ -729,16 +762,41 @@ function extraireSuivi(texte, notifications) {
   return texte;
 }
 
-// Bloc [CARTE: nom.jpg] suivi des positions « - Nom: x=20, y=80, type=pj »
+// Bloc [CARTE: nom.jpg] suivi des positions, une ligne par pion :
+// « - Nom: x=20, y=80, type=pj » ou, de préférence, par des mots que l'application convertit en case :
+// « - Nom: zone=A14 » · « contact=Gobelin 2 » · « vers=Gobelin 2, m=6 » · « porte=Porte 3 » · « escalier=… » · « objet=… » · « reste »
 function lirePositions(texte) {
   const bloc = texte.match(/\[?CARTE[:\s]+([a-zA-Z0-9_.-]+)\]?([\s\S]*)/i);
   const positions = [];
   if (!bloc) return { bloc: false, nomCarte: Partie.d?.dernier?.nomCarte || MJ.CARTES_DISPONIBLES[0], positions, index: texte.length };
   let nomCarte = bloc[1].trim();
   if (!MJ.CARTES_DISPONIBLES.includes(nomCarte)) nomCarte = MJ.CARTES_DISPONIBLES.includes(Partie.d?.dernier?.nomCarte) ? Partie.d.dernier.nomCarte : MJ.CARTES_DISPONIBLES[0];
-  const rePos = /-\s*([^:\n]+):\s*x\s*=\s*([0-9.]+),\s*y\s*=\s*([0-9.]+)(?:,\s*z\s*=\s*([0-9.]+))?,?\s*type\s*=\s*([a-zA-Z]+)/g;
-  let m;
-  while ((m = rePos.exec(bloc[2]))) positions.push({ nom: m[1].trim(), x: +m[2], y: +m[3], type: m[5].toLowerCase() });
+  const CLES = ["zone", "salle", "contact", "vers", "m", "porte", "escalier", "passage", "objet"];
+  for (const ligne of bloc[2].split("\n")) {
+    const l = /^\s*[-•*]\s*([^:\n=]+?)\s*:\s*(.+?)\s*$/.exec(ligne);
+    if (!l) continue;
+    const p = { nom: l[1].trim().replace(/\*+/g, "") }, ordre = {};
+    for (const morceau of l[2].split(/[,;]/)) {
+      const kv = /^\s*([a-zA-Zàâéèêïîôûç]+)\s*[=:]\s*(.+?)\s*$/.exec(morceau);
+      if (!kv) {
+        if (/^\s*(reste|ne bouge pas|immobile|sur place)\s*$/i.test(morceau)) ordre.reste = true;
+        else if (/^\s*\d+(?:[.,]\d+)?\s*m\s*$/i.test(morceau) && (ordre.vers || ordre.contact)) ordre.m = morceau;
+        continue;
+      }
+      const k = sansAccentsMJ(kv[1]), v = kv[2].replace(/\*+/g, "").trim();
+      if (k === "x" || k === "y") p[k] = parseFloat(v.replace(",", "."));
+      else if (k === "type") p.type = v.toLowerCase();
+      else if (k === "reste") ordre.reste = true;
+      else if (CLES.includes(k)) ordre[k] = v;
+    }
+    // « vers=Gobelin 2 (6 m) » : la distance entre parenthèses
+    if (ordre.vers && /\(([\d.,]+)\s*m\)/.test(ordre.vers)) { ordre.m = ordre.vers.match(/\(([\d.,]+)\s*m\)/)[1]; ordre.vers = ordre.vers.replace(/\(.*?\)/, "").trim(); }
+    const aXY = Number.isFinite(p.x) && Number.isFinite(p.y);
+    if (!aXY) { delete p.x; delete p.y; }
+    if (Object.keys(ordre).length) p.ordre = ordre;
+    else if (!aXY) continue;
+    positions.push(p);
+  }
   return { bloc: true, nomCarte, positions, index: bloc.index };
 }
 
@@ -753,7 +811,11 @@ function analyserReponse(brute) {
   if (premierPJ && tourDe && ficheParNom([{ nom: premierPJ }], tourDe) && !ficheParNom([{ nom: premierPJ }], Partie.d.dernier?.aides?.tour || "")) Grille.nouveauRound();
   const lu = lirePositions(brute), notesGrille = [];
   Grille.blocsLieux(brute, lu.bloc ? lu.nomCarte : Partie.d.dernier?.nomCarte, notifications);
-  const grille = lu.bloc ? Grille.deplacer(lu.nomCarte, lu.positions, brute.slice(0, lu.index), tourDe, notesGrille) : null;
+  const etages = [];
+  const grille = lu.bloc ? Grille.deplacer(lu.nomCarte, lu.positions, brute.slice(0, lu.index), tourDe, notesGrille, etages) : null;
+  for (const n of etages) notifications.push(`🪜 ${n}`);
+  // Groupe sur plusieurs étages : l'écran montre l'étage du personnage dont c'est le tour
+  const bascule = Grille.suivreTour(tourDe, notifications);
   if (grille) {
     resultatsCombat.push(...grille.attaques); jetsCombat.push(...grille.jets);
     for (const n of notesGrille) notifications.push(`📏 ${n}`);
@@ -786,8 +848,8 @@ function analyserReponse(brute) {
 
   const carteLue = lirePositions(texte);
   // Sans bloc [CARTE], la carte et les pions restent où ils étaient
-  const nomCarte = carteLue.bloc ? carteLue.nomCarte : Partie.d.dernier?.nomCarte || carteLue.nomCarte;
-  const positions = grille ? grille.positions : carteLue.bloc ? carteLue.positions : (Partie.d.dernier?.positions || []);
+  const nomCarte = bascule ? Grille.carte().nom : grille?.nomCarte || (carteLue.bloc ? carteLue.nomCarte : Partie.d.dernier?.nomCarte || carteLue.nomCarte);
+  const positions = bascule ? Grille.carte().positions : grille ? grille.positions : carteLue.bloc ? carteLue.positions : (Partie.d.dernier?.positions || []);
   if (carteLue.bloc) texte = texte.slice(0, carteLue.index).trim();
   return { segments: decouperSegments(texte), nomCarte, positions, sfx, notifications, aides, resultatsCombat: resultatsCombat.slice(), attendJets: aides.jets.length > 0 };
 }
@@ -1407,6 +1469,7 @@ async function testerCles() {
   const res = { gemini: null, eleven: null };
   try { await demanderIA("Réponds seulement : OK"); res.gemini = "ok"; }
   catch (e) { res.gemini = e.message; }
+  if (Son.audio().narration !== "elevenlabs") { res.eleven = "non utilisée"; return res; }
   try {
     const audio = await syntheseVocale("Les clés fonctionnent. Que l'aventure commence.", MJ.VOIX_DEFAUT);
     res.eleven = "ok";

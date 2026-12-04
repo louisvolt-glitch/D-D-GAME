@@ -175,6 +175,18 @@
   .champ { display:block; width:100%; text-align:left; margin:.3vw 0 0; font-size:1.4vw; padding:.6vw 1vw; }
   .champ .vide { color:var(--doux); font-family:Georgia,serif; font-style:italic; }
   .resultat { font-size:1.25vw; margin-top:1vw; min-height:1.6em; line-height:1.5; }
+  .boite-reglages { width:min(92vw,1650px); }
+  .reglages-corps { display:flex; gap:2vw; align-items:stretch; }
+  .reglages-menu { display:flex; flex-direction:column; gap:.6vw; width:21vw; flex:none; border-right:2px solid var(--bord); padding-right:1.6vw; }
+  .reglages-menu .onglet { text-align:left; font-size:1.4vw; padding:.8vw 1vw; }
+  .reglages-menu .onglet.actif { background:#3a2c10; border-color:var(--or); color:#fff3dc; }
+  .reglages-menu .menu-bas { margin-top:auto; padding-top:2vw; display:flex; flex-direction:column; gap:.6vw; }
+  .reglages-menu .menu-bas button { text-align:left; font-size:1.25vw; }
+  .reglages-panneaux { flex:1; min-width:0; min-height:62vh; }
+  .reglages .panneau { display:none; }
+  .reglages .panneau.actif { display:block; }
+  .reglages .panneau h2 { font-size:1.8vw; color:var(--or); margin:0 0 .4vw; }
+  .reglages .panneau .champ { margin-top:.55vw; white-space:normal; overflow-wrap:anywhere; box-sizing:border-box; }
   .ok { color:#8fd18f; } .ko { color:#ff9b8a; }
 
   /* Fenêtre de texte (clés, dictée, clavier) */
@@ -282,41 +294,77 @@
 
 <!-- Réglages -->
 <div class="reglages" id="reglages">
-  <div class="boite">
+  <div class="boite boite-reglages">
     <h1>⚙️ Réglages</h1>
-    <p>Les clés restent uniquement sur cet appareil, jamais sur GitHub. Appuie sur OK sur un champ pour le modifier. Le zéro est barré (<span class="mono">0</span>) pour ne pas le confondre avec la lettre O.</p>
-    <label>Clé Gemini</label>
-    <button type="button" class="champ mono" id="cleGemini" data-titre="Clé Gemini"></button>
-    <label>Clé ElevenLabs</label>
-    <button type="button" class="champ mono" id="cleEleven" data-titre="Clé ElevenLabs"></button>
-    <label>Modèle Gemini</label>
-    <button type="button" class="champ mono" id="modele" data-titre="Modèle Gemini"></button>
-    <label>Façon de jouer</label>
-    <button type="button" class="champ" id="optTourDeTable"></button>
-    <button type="button" class="champ" id="optCritiques"></button>
-    <button type="button" class="champ" id="optMonstres"></button>
-    <button type="button" class="champ" id="optMoral"></button>
-    <button type="button" class="champ" id="optBrume"></button>
-    <label>Règles optionnelles du Manuel des joueurs</label>
-    <button type="button" class="champ" id="optDons"></button>
-    <button type="button" class="champ" id="optHumain"></button>
-    <button type="button" class="champ" id="optMulti"></button>
-    <button type="button" class="champ" id="optXP"></button>
-    <div class="resultat" id="resultatTest"></div>
-    <div class="ligne">
-      <button type="button" id="tester">✅ Enregistrer et tester</button>
-      <button type="button" id="fermerReglages">↩️ Retour au jeu</button>
+    <div class="reglages-corps">
+      <nav class="reglages-menu">
+        <button type="button" class="onglet" data-panneau="pJeu">🎲 Options de jeu</button>
+        <button type="button" class="onglet" data-panneau="pRegles">📜 Règles optionnelles</button>
+        <button type="button" class="onglet" data-panneau="pAudio">🔊 Audio</button>
+        <button type="button" class="onglet" data-panneau="pCles">🔑 Clés API</button>
+        <button type="button" class="onglet" data-panneau="pSauvegardes">💾 Sauvegardes et livres</button>
+        <div class="menu-bas">
+          <button type="button" id="fermerReglages">↩️ Retour au jeu</button>
+          <button type="button" id="menuDepuisReglages">🏠 Menu principal</button>
+        </div>
+      </nav>
+      <div class="reglages-panneaux">
+        <section class="panneau" id="pJeu">
+          <h2>🎲 Options de jeu</h2>
+          <p>Comment se déroule la partie autour de la table. Appuie sur OK pour changer une option ; elle est enregistrée tout de suite.</p>
+          <button type="button" class="champ" id="optTourDeTable"></button>
+          <button type="button" class="champ" id="optCritiques"></button>
+          <button type="button" class="champ" id="optMonstres"></button>
+          <button type="button" class="champ" id="optMoral"></button>
+          <button type="button" class="champ" id="optBrume"></button>
+        </section>
+        <section class="panneau" id="pRegles">
+          <h2>📜 Règles optionnelles du Manuel des joueurs</h2>
+          <p>À choisir de préférence avant de créer les personnages.</p>
+          <button type="button" class="champ" id="optDons"></button>
+          <button type="button" class="champ" id="optHumain"></button>
+          <button type="button" class="champ" id="optMulti"></button>
+          <button type="button" class="champ" id="optXP"></button>
+        </section>
+        <section class="panneau" id="pAudio">
+          <h2>🔊 Audio</h2>
+          <p>Appuie sur OK pour changer une option. Les volumes vont de 0 à 100 % par paliers de 25 %.</p>
+          <button type="button" class="champ" id="optNarration"></button>
+          <button type="button" class="champ" id="optVolVoix"></button>
+          <button type="button" class="champ" id="optVolFond"></button>
+          <button type="button" class="champ" id="optVolEffets"></button>
+          <button type="button" class="champ" id="optAttenuer"></button>
+          <button type="button" class="champ" id="optMusiqueMenu"></button>
+          <div class="ligne"><button type="button" id="testerSon">🔈 Tester la narration et les effets</button></div>
+        </section>
+        <section class="panneau" id="pCles">
+          <h2>🔑 Clés API</h2>
+          <p>Les clés restent uniquement sur cet appareil, jamais sur GitHub. Appuie sur OK sur un champ pour le modifier. Le zéro est barré (<span class="mono">0</span>) pour ne pas le confondre avec la lettre O.</p>
+          <label>Clé Gemini</label>
+          <button type="button" class="champ mono" id="cleGemini" data-titre="Clé Gemini"></button>
+          <label>Clé ElevenLabs <span class="vide" id="noteEleven"></span></label>
+          <button type="button" class="champ mono" id="cleEleven" data-titre="Clé ElevenLabs"></button>
+          <label>Modèle Gemini</label>
+          <button type="button" class="champ mono" id="modele" data-titre="Modèle Gemini"></button>
+          <div class="ligne"><button type="button" id="tester">✅ Enregistrer et tester</button></div>
+        </section>
+        <section class="panneau" id="pSauvegardes">
+          <h2>💾 Sauvegardes et livres</h2>
+          <label>Partie en cours</label>
+          <div class="ligne">
+            <button type="button" id="exporter">📤 Exporter la partie</button>
+            <button type="button" id="importer">📥 Importer une partie</button>
+          </div>
+          <label>Livres d'aventure</label>
+          <div class="ligne">
+            <button type="button" id="importerLivre">📖 Importer des livres d'aventure</button>
+            <button type="button" id="retirerLivre">🗑️ Retirer les livres</button>
+          </div>
+          <p class="vide" id="etatLivres"></p>
+        </section>
+        <div class="resultat" id="resultatTest"></div>
+      </div>
     </div>
-    <div class="ligne">
-      <button type="button" id="exporter">📤 Exporter la partie</button>
-      <button type="button" id="importer">📥 Importer une partie</button>
-      <button type="button" id="menuDepuisReglages">🏠 Menu principal</button>
-    </div>
-    <div class="ligne">
-      <button type="button" id="importerLivre">📖 Importer des livres d'aventure</button>
-      <button type="button" id="retirerLivre">🗑️ Retirer les livres</button>
-    </div>
-    <div class="vide" id="etatLivres"></div>
     <input type="file" id="fichierImport" accept=".json,application/json" hidden>
     <input type="file" id="fichierLivre" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple hidden>
   </div>
@@ -1450,13 +1498,62 @@ function majOptionsRegles() { OPTIONS_REGLES.forEach(o => $(o.id).innerHTML = o.
 OPTIONS_REGLES.forEach(o => $(o.id).addEventListener("click", () => {
   Reglages.ecrire({ ...Reglages.lire(), [o.cle]: valeurOption(o) ? (o.faux ?? false) : (o.vrai ?? true) }); majOptionsRegles();
 }));
+// Options audio : narration, volumes (0 à 100 % par paliers de 25), musique des menus, atténuation
+const PALIERS = [0, 25, 50, 75, 100];
+const barreVolume = v => `${"▮".repeat(v / 25)}${"▯".repeat(4 - v / 25)} ${v} %`;
+const OPTIONS_AUDIO = [
+  { id: "optNarration", cle: "narration", valeurs: ["elevenlabs", "appareil", "aucune"], defaut: "elevenlabs",
+    texte: v => `🗣️ Narration : <b>${{ elevenlabs: "voix ElevenLabs", appareil: "voix de l'appareil", aucune: "désactivée" }[v]}</b><span class="vide"> — ${{ elevenlabs: "une voix par personnage (utilise tes crédits ElevenLabs)", appareil: "voix gratuite de la TV, sans clé ElevenLabs", aucune: "le récit s'affiche sans être lu" }[v]}</span>` },
+  { id: "optVolVoix", cle: "volVoix", valeurs: PALIERS, defaut: 100, texte: v => `🎙️ Volume de la narration : <b>${barreVolume(v)}</b>` },
+  { id: "optVolFond", cle: "volFond", valeurs: PALIERS, defaut: 100, texte: v => `🎵 Volume de la musique et des ambiances : <b>${barreVolume(v)}</b>` },
+  { id: "optVolEffets", cle: "volEffets", valeurs: PALIERS, defaut: 100, texte: v => `💥 Volume des effets sonores : <b>${barreVolume(v)}</b><span class="vide"> — épées, portes, sorts…</span>` },
+  { id: "optAttenuer", cle: "attenuerMusique", valeurs: [true, false], defaut: true, texte: v => `🔉 Baisser la musique quand le MJ parle : <b>${v ? "oui" : "non"}</b>` },
+  { id: "optMusiqueMenu", cle: "musiqueMenu", valeurs: [true, false], defaut: true, texte: v => `🎼 Musique dans les menus : <b>${v ? "oui" : "non"}</b>` },
+];
+const valeurAudio = o => { const v = Reglages.lire()[o.cle]; return o.valeurs.includes(v) ? v : o.defaut; };
+function majOptionsAudio() {
+  OPTIONS_AUDIO.forEach(o => $(o.id).innerHTML = o.texte(valeurAudio(o)));
+  $("noteEleven").textContent = valeurAudio(OPTIONS_AUDIO[0]) === "elevenlabs" ? "" : "(facultative : la narration n'utilise pas ElevenLabs)";
+}
+OPTIONS_AUDIO.forEach(o => $(o.id).addEventListener("click", () => {
+  const i = o.valeurs.indexOf(valeurAudio(o));
+  Reglages.ecrire({ ...Reglages.lire(), [o.cle]: o.valeurs[(i + 1) % o.valeurs.length] });
+  majOptionsAudio(); Son.contexte(); Son.appliquerVolumes();
+  if (o.cle === "volEffets") Son.effet(Object.keys(MJ.SFX_CONTEXTUELS || {})[0]);
+  if (o.cle === "musiqueMenu" && $("ecranAccueil")?.classList.contains("ouvert")) Son.musiqueMenu();
+}));
+$("testerSon").addEventListener("click", async () => {
+  Son.contexte();
+  const a = Son.audio();
+  Son.effet(Object.keys(MJ.SFX_CONTEXTUELS || {})[0]);
+  if (a.narration === "aucune") { $("resultatTest").innerHTML = `<span class="ok">Narration désactivée : seuls les effets sonores sont joués.</span>`; return; }
+  const phrase = "Voici le volume de la narration. Que l'aventure commence !";
+  if (a.narration === "appareil") { Son.voixNavigateur([{ role: "narrateur", texte: phrase }]); $("resultatTest").innerHTML = `<span class="ok">Voix de l'appareil.</span>`; return; }
+  try {
+    $("resultatTest").innerHTML = attenteHtml("Préparation de la voix…");
+    const audio = await syntheseVocale(phrase, MJ.VOIX_DEFAUT);
+    Son.lireBuffers([{ b: await Son.contexte().decodeAudioData(audio), i: 0 }]);
+    $("resultatTest").innerHTML = `<span class="ok">Voix ElevenLabs.</span>`;
+  } catch (e) { $("resultatTest").innerHTML = `<span class="ko">ElevenLabs : ${echapper(e.message)}</span>`; }
+});
+// Menu des réglages : une catégorie à gauche, ses options à droite
+function afficherPanneau(id) {
+  document.querySelectorAll("#reglages .panneau").forEach(p => p.classList.toggle("actif", p.id === id));
+  document.querySelectorAll("#reglages .onglet").forEach(b => b.classList.toggle("actif", b.dataset.panneau === id));
+}
+document.querySelectorAll("#reglages .onglet").forEach(b => {
+  b.addEventListener("focus", () => afficherPanneau(b.dataset.panneau));
+  b.addEventListener("click", () => { afficherPanneau(b.dataset.panneau); document.querySelector(`#${b.dataset.panneau} button`)?.focus(); });
+});
 function ouvrirReglages(message) {
-  majOptionTdt(); majOptionCritiques(); majOptionsRegles(); majEtatLivres();
+  majOptionTdt(); majOptionCritiques(); majOptionsRegles(); majOptionsAudio(); majEtatLivres();
   const r = Reglages.lire();
   definirChamp("cleGemini", r.gemini); definirChamp("cleEleven", r.eleven); definirChamp("modele", r.modele || MJ.GEMINI_MODEL_DEFAUT);
   $("resultatTest").innerHTML = message ? `<span class="ko">${echapper(message)}</span>` : "";
   $("reglages").classList.add("ouvert");
-  (r.gemini ? $("tester") : $("cleGemini")).focus();
+  // Il manque une clé : directement sur la page des clés ; sinon sur le menu
+  if (message || !Reglages.complets()) { afficherPanneau("pCles"); (r.gemini ? $("tester") : $("cleGemini")).focus(); }
+  else { afficherPanneau("pJeu"); document.querySelector('#reglages .onglet[data-panneau="pJeu"]').focus(); }
 }
 function fermerReglages() { $("reglages").classList.remove("ouvert"); (zoneOuverte() ? elementsNavigables()[0] : $("parler"))?.focus(); }
 
@@ -1469,11 +1566,11 @@ function enregistrerCles() {
 
 $("tester").addEventListener("click", async () => {
   const r = enregistrerCles();
-  if (!r.gemini || !r.eleven) { $("resultatTest").innerHTML = `<span class="ko">Il manque une clé.</span>`; return; }
+  if (!Reglages.complets()) { $("resultatTest").innerHTML = `<span class="ko">Il manque une clé.</span>`; return; }
   Son.contexte();
   $("resultatTest").innerHTML = attenteHtml("Test des clés en cours…");
   const res = await testerCles();
-  const ligne = (nom, v) => v === "ok" ? `<span class="ok">✔ ${nom} fonctionne</span>` : `<span class="ko">✘ ${nom} : ${echapper(v)}</span>`;
+  const ligne = (nom, v) => v === "ok" ? `<span class="ok">✔ ${nom} fonctionne</span>` : v === "non utilisée" ? `<span class="vide">${nom} : non utilisée (narration réglée dans Audio)</span>` : `<span class="ko">✘ ${nom} : ${echapper(v)}</span>`;
   $("resultatTest").innerHTML = ligne("Gemini", res.gemini) + "<br>" + ligne("ElevenLabs", res.eleven) +
     (res.gemini === "ok" ? `<br><span class="ok">Tout est prêt : choisis « Retour au jeu ».</span>` : "");
   (res.gemini === "ok" ? $("fermerReglages") : $("cleGemini")).focus();
@@ -1522,6 +1619,8 @@ function deplacer(direction) {
   const liste = elementsNavigables();
   const actif = document.activeElement;
   if (!liste.includes(actif)) { liste[0]?.focus(); return; }
+  // Réglages : ▶ depuis une catégorie va à sa première option
+  if (direction === "ArrowRight" && actif.classList.contains("onglet")) { document.querySelector(`#${actif.dataset.panneau} button`)?.focus(); return; }
   const horizontal = direction === "ArrowLeft" || direction === "ArrowRight";
   const a = actif.getBoundingClientRect(), ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   let meilleur = null, score = Infinity;
@@ -2002,7 +2101,7 @@ function ouvrirAccueil() {
     <button type="button" id="menuNouvelle">🛡️ Nouvelle campagne<small>Créer le groupe et choisir une aventure</small></button>
     ${autres || (enCours && Partie.index().length > 1) ? `<button type="button" id="menuCharger">📚 Charger une autre campagne<small>${autres} campagne${autres > 1 ? "s" : ""} sauvegardée${autres > 1 ? "s" : ""}</small></button>` : ""}
     <button type="button" id="menuAide">📖 Aide et règles<small>Les dés, les caractéristiques, le combat…</small></button>
-    <button type="button" id="menuReglages">⚙️ Réglages<small>Clés, export et import des sauvegardes</small></button>`;
+    <button type="button" id="menuReglages">⚙️ Réglages<small>Options de jeu, audio, clés et sauvegardes</small></button>`;
   $("continuer")?.addEventListener("click", reprendrePartie);
   $("exporterMaintenant")?.addEventListener("click", () => { Partie.exporter(); statut("💾 Sauvegarde exportée."); ouvrirAccueil(); });
   $("menuNouvelle").addEventListener("click", demarrerPreparation);
