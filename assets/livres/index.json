@@ -1,0 +1,105 @@
+[
+ {
+  "titre": "Bestiaire Bestiary",
+  "fichier": "bestiaire_bestiary.bin",
+  "version": "594349063e245a12",
+  "iterations": 200000,
+  "type": "bestiaire"
+ },
+ {
+  "titre": "Critical Role Call of the Netherdeep",
+  "fichier": "critical_role_call_of_the_netherdeep.bin",
+  "version": "1fd75c2ab1526213",
+  "iterations": 200000
+ },
+ {
+  "titre": "Dont Say Vecna",
+  "fichier": "dont_say_vecna.bin",
+  "version": "f3b3dbd6ee3095d1",
+  "iterations": 200000
+ },
+ {
+  "titre": "Dragon of Icespire Peak",
+  "fichier": "dragon_of_icespire_peak.bin",
+  "version": "d36ddbdac275a145",
+  "iterations": 200000
+ },
+ {
+  "titre": "Dragonlance Shadow of the Dragon Queen",
+  "fichier": "dragonlance_shadow_of_the_dragon_queen.bin",
+  "version": "2b45ece43a242bbb",
+  "iterations": 200000
+ },
+ {
+  "titre": "Dragons of Stormwreck Isle",
+  "fichier": "dragons_of_stormwreck_isle.bin",
+  "version": "326a51ca73059501",
+  "iterations": 200000
+ },
+ {
+  "titre": "Ghosts of Saltmarsh",
+  "fichier": "ghosts_of_saltmarsh.bin",
+  "version": "22bf52d8d41012aa",
+  "iterations": 200000
+ },
+ {
+  "titre": "Heroes of the Borderlands",
+  "fichier": "heroes_of_the_borderlands.bin",
+  "version": "a00644ba22ab0bf3",
+  "iterations": 200000
+ },
+ {
+  "titre": "Icewind Dale Rime of the Frostmaiden",
+  "fichier": "icewind_dale_rime_of_the_frostmaiden.bin",
+  "version": "ee5004240bc14fb8",
+  "iterations": 200000
+ },
+ {
+  "titre": "Keys from the Golden Vault",
+  "fichier": "keys_from_the_golden_vault.bin",
+  "version": "3b6b02b2ce5b6848",
+  "iterations": 200000
+ },
+ {
+  "titre": "Light of Xaryxis",
+  "fichier": "light_of_xaryxis.bin",
+  "version": "ec1a39f0544ddf2f",
+  "iterations": 200000
+ },
+ {
+  "titre": "Phandelver and Below The Shattered Obelisk",
+  "fichier": "phandelver_and_below_the_shattered_obelisk.bin",
+  "version": "270a817af5f11643",
+  "iterations": 200000
+ },
+ {
+  "titre": "Quests from the Infinite Staircase",
+  "fichier": "quests_from_the_infinite_staircase.bin",
+  "version": "ddd66823ba988be0",
+  "iterations": 200000
+ },
+ {
+  "titre": "Spelljammer Academy",
+  "fichier": "spelljammer_academy.bin",
+  "version": "5b5a688765b497dc",
+  "iterations": 200000
+ },
+ {
+  "titre": "The Wild Beyond the Witchlight",
+  "fichier": "the_wild_beyond_the_witchlight.bin",
+  "version": "b96904b3f6d99ec9",
+  "iterations": 200000
+ },
+ {
+  "titre": "Vecna Eve of Ruin",
+  "fichier": "vecna_eve_of_ruin.bin",
+  "version": "9ebf001647c0276e",
+  "iterations": 200000
+ },
+ {
+  "titre": "Vecna Nest of the Eldritch Eye",
+  "fichier": "vecna_nest_of_the_eldritch_eye.bin",
+  "version": "167f0ba69bd97c45",
+  "iterations": 200000
+ }
+]
