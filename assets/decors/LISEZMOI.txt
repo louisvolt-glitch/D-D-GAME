@@ -1,0 +1,2 @@
+Décors génériques des lieux sans carte : une image par clé (route.jpg, foret.jpg…).
+La liste et les textes à donner à Gemini sont dans outils/decors_a_generer.txt.

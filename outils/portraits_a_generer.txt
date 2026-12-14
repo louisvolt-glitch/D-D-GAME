@@ -1,0 +1,98 @@
+═══════════ 3. TOUS LES MONSTRES DE GHOSTS OF SALTMARSH  →  dossier assets/portraits/monstres/ ═══════════
+(Facultatif. Sans image précise, le jeu prend celle du premier mot du nom, puis celle du type de créature.
+ Les noms en français sont ceux du SRD utilisés par le MJ ; les noms en anglais sont les profils officiels du livre.
+ ★ = les plus fréquents de la campagne : à faire en premier.)
+
+  HUMAINS ET AUTRES HUMANOÏDES
+338. ★ Bandit  →  bandit.png
+     « Portrait : « Bandit », du bestiaire de Donjons & Dragons : un contrebandier de port en chemise débraillée et foulard, sabre court, lanterne à la main. »
+339. ★ Capitaine bandit  →  capitaine-bandit.png
+     « Portrait : « Capitaine bandit », du bestiaire de Donjons & Dragons : un chef de contrebandiers en long manteau de cuir et tricorne, deux sabres, regard rusé. »
+340. ★ Pirate (sert à tous les « Pirate … » sans image)  →  pirate.png
+     « Portrait : « Pirate », du bestiaire de Donjons & Dragons : un pirate tatoué en chemise rayée, bandana rouge, coutelas et pistolet à silex à la ceinture. »
+341. ★ Pirate Captain  →  pirate-captain.png
+     « Portrait : « Pirate Captain », du bestiaire de Donjons & Dragons : un capitaine pirate en manteau rouge et tricorne à plume, sabre et pistolet à silex. »
+342. Pirate First Mate  →  pirate-first-mate.png
+     « Portrait : « Pirate First Mate », du bestiaire de Donjons & Dragons : un second de pirates balafré, hache d'abordage et grappin. »
+343. Pirate Bosun  →  pirate-bosun.png
+     « Portrait : « Pirate Bosun », du bestiaire de Donjons & Dragons : un maître d'équipage pirate costaud au sifflet, chat-à-neuf-queues à la main. »
+344. Pirate Deck Wizard  →  pirate-deck-wizard.png
+     « Portrait : « Pirate Deck Wizard », du bestiaire de Donjons & Dragons : un magicien pirate en chemise salée, éclairs bleus au bout des doigts. »
+345. ★ Vétéran  →  veteran.png
+     « Portrait : « Vétéran », du bestiaire de Donjons & Dragons : un vieux soldat bourru en brigandine, épée longue et dague, vilaine cicatrice sur la joue. »
+346. Vétéran demi-dragon rouge  →  veteran-demi-dragon-rouge.png
+     « Portrait : « Vétéran demi-dragon rouge », du bestiaire de Donjons & Dragons : un guerrier aux écailles rouges sur le visage, yeux de dragon, épée longue, souffle de braises. »
+347. ★ Garde  →  garde.png
+     « Portrait : « Garde », du bestiaire de Donjons & Dragons : un garde de ville en cotte de mailles et tabard bleu, hallebarde et casque à bord rond. »
+348. ★ Éclaireur  →  eclaireur.png
+     « Portrait : « Éclaireur », du bestiaire de Donjons & Dragons : un éclaireur en cape grise de voyage, arc court et épée courte, accroupi, attentif. »
+349. ★ Malfrat  →  malfrat.png
+     « Portrait : « Malfrat », du bestiaire de Donjons & Dragons : un gros bras en gilet de cuir, gourdin clouté, poings bandés, sourire édenté. »
+350. ★ Mage  →  mage.png
+     « Portrait : « Mage », du bestiaire de Donjons & Dragons : un mage ennemi en robe pourpre à capuche, une boule de feu qui grossit entre ses mains. »
+351. ★ Ecclésiastique (prêtre)  →  pretre.png
+     « Portrait : « Ecclésiastique (prêtre) », du bestiaire de Donjons & Dragons : un prêtre en robe sombre et étole, encensoir fumant et masse d'armes, regard sévère. »
+352. Acolyte  →  acolyte.png
+     « Portrait : « Acolyte », du bestiaire de Donjons & Dragons : un jeune religieux en robe simple, symbole sacré en bois, bougie à la main. »
+353. Sectateur (membre de secte)  →  sectateur.png
+     « Portrait : « Sectateur (membre de secte) », du bestiaire de Donjons & Dragons : un sectateur en robe à capuche noire, poignard rituel courbe, symboles peints sur les mains. »
+354. Fanatique de secte  →  fanatique-de-secte.png
+     « Portrait : « Fanatique de secte », du bestiaire de Donjons & Dragons : un chef de secte en robe rouge sang, poignard, flammes noires dans la main. »
+355. Druide  →  druide.png
+     « Portrait : « Druide », du bestiaire de Donjons & Dragons : un druide hostile en manteau de mousse, bâton tordu, ronces qui jaillissent du sol. »
+356. Noble  →  noble.png
+     « Portrait : « Noble », du bestiaire de Donjons & Dragons : un aristocrate en habits de soie brodés, rapière fine, air hautain. »
+357. Roturier  →  roturier.png
+     « Portrait : « Roturier », du bestiaire de Donjons & Dragons : un pêcheur de village en vêtements de laine, gaffe de pêche à la main. »
+358. Assassin  →  assassin.png
+     « Portrait : « Assassin », du bestiaire de Donjons & Dragons : un tueur en cuir sombre et masque, deux lames empoisonnées qui luisent. »
+359. Espion  →  espion.png
+     « Portrait : « Espion », du bestiaire de Donjons & Dragons : un espion en manteau gris, dague cachée dans la manche, regard furtif. »
+360. Gladiateur  →  gladiateur.png
+     « Portrait : « Gladiateur », du bestiaire de Donjons & Dragons : un combattant d'arène au casque à crête, lance et grand bouclier. »
+361. Chevalier  →  chevalier.png
+     « Portrait : « Chevalier », du bestiaire de Donjons & Dragons : un chevalier en armure complète, épée longue et bouclier armorié. »
+362. Berserker  →  berserker.png
+     « Portrait : « Berserker », du bestiaire de Donjons & Dragons : un guerrier sauvage torse nu, hache à deux mains, yeux fous de rage. »
+363. Guerrier tribal  →  guerrier-tribal.png
+     « Portrait : « Guerrier tribal », du bestiaire de Donjons & Dragons : un guerrier en peaux de bêtes, lance et bouclier de bois, peintures tribales. »
+364. Bard  →  bard.png
+     « Portrait : « Bard », du bestiaire de Donjons & Dragons : un ménestrel ennemi au violon dont l'archet lance des notes magiques. »
+365. Aarakocra  →  aarakocra.png
+     « Portrait : « Aarakocra », du bestiaire de Donjons & Dragons : un homme-oiseau aux plumes rousses et au bec crochu, ailes déployées, javelines. »
+366. Gobelin  →  gobelin.png
+     « Portrait : « Gobelin », du bestiaire de Donjons & Dragons : un petit gobelin à la peau verte, grandes oreilles, cimeterre ébréché. »
+367. Goblin Boss  →  goblin-boss.png
+     « Portrait : « Goblin Boss », du bestiaire de Donjons & Dragons : un chef gobelin en armure dépareillée, deux cimeterres, sourire cruel. »
+368. Gobelours  →  gobelours.png
+     « Portrait : « Gobelours », du bestiaire de Donjons & Dragons : un grand humanoïde poilu à tête d'ours, morgenstern, démarche furtive. »
+369. ★ Hobgobelin  →  hobgobelin.png
+     « Portrait : « Hobgobelin », du bestiaire de Donjons & Dragons : un hobgobelin à la peau orange, armure disciplinée, épée longue et bouclier peint. »
+370. Kobold  →  kobold.png
+     « Portrait : « Kobold », du bestiaire de Donjons & Dragons : un petit humanoïde-lézard couleur rouille, lance courte et fronde. »
+371. Winged Kobold  →  winged-kobold.png
+     « Portrait : « Winged Kobold », du bestiaire de Donjons & Dragons : un petit kobold aux ailes de chauve-souris, une pierre à lâcher entre les griffes. »
+372. Gnoll  →  gnoll.png
+     « Portrait : « Gnoll », du bestiaire de Donjons & Dragons : un homme-hyène efflanqué, crinière hérissée, arc long et fléau. »
+373. Gnoll Pack Lord  →  gnoll-pack-lord.png
+     « Portrait : « Gnoll Pack Lord », du bestiaire de Donjons & Dragons : un chef gnoll massif couvert de trophées d'os, fouet et hache. »
+374. Orc  →  orc.png
+     « Portrait : « Orc », du bestiaire de Donjons & Dragons : un orc à la peau grise, défenses saillantes, grande hache. »
+375. Orc War Chief  →  orc-war-chief.png
+     « Portrait : « Orc War Chief », du bestiaire de Donjons & Dragons : un chef de guerre orc en armure de plaques sanglante, hache immense. »
+376. Orog  →  orog.png
+     « Portrait : « Orog », du bestiaire de Donjons & Dragons : un orc énorme en armure de plates noire, regard calculateur. »
+377. Rat-garou  →  rat-garou.png
+     « Portrait : « Rat-garou », du bestiaire de Donjons & Dragons : un homme-rat bossu au museau pointu, longue queue, épée courte. »
+378. Jackalwere  →  jackalwere.png
+     « Portrait : « Jackalwere », du bestiaire de Donjons & Dragons : un homme-chacal en guenilles, tête de chacal, cimeterre. »
+379. Drowned Blade  →  drowned-blade.png
+     « Portrait : « Drowned Blade », du bestiaire de Donjons & Dragons : un cadavre de noyé aux yeux blancs, chair verdâtre, eau ruisselante, lame rouillée. »
+380. Drowned Ascetic  →  drowned-ascetic.png
+     « Portrait : « Drowned Ascetic », du bestiaire de Donjons & Dragons : un moine noyé aux poings enveloppés d'algues, eau qui coule de sa bouche. »
+381. Drowned Assassin  →  drowned-assassin.png
+     « Portrait : « Drowned Assassin », du bestiaire de Donjons & Dragons : un assassin noyé au visage gonflé, deux dagues couvertes de bernacles. »
+382. Drowned Master  →  drowned-master.png
+     « Portrait : « Drowned Master », du bestiaire de Donjons & Dragons : un chef de culte noyé, couronne de coquillages, tentacules d'eau autour de lui. »
+
+ 

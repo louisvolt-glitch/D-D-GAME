@@ -1,0 +1,214 @@
+/* Habillage « Table 3D » (index.html) : carte plein écran, figurines, portraits, récit en sous-titre */
+@import url("https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&display=swap");
+
+/* Trois zones : le récit du MJ à gauche, la carte au milieu, le groupe ou le portrait à droite ; les options en bas */
+.habillage-3d .grille { grid-template-columns: 30vw minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto; }
+.habillage-3d .recit { grid-column: 1; grid-row: 1; }
+.habillage-3d .carte { grid-column: 2; grid-row: 1; padding: 4.6vw 23.5vw 1.2vw 1.4vw;
+  background: radial-gradient(ellipse at 40% 50%, #1a140e 0%, #050403 80%); }
+.habillage-3d.h-combat .carte { padding-top: 10vw; }
+.habillage-3d .carte canvas { width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain;
+  filter: drop-shadow(0 1vw 2.5vw rgba(0,0,0,.8)); }
+.habillage-3d .guide, .habillage-3d .barre { grid-column: 1 / -1; }
+.habillage-3d #groupePV, .habillage-3d #ennemisPV { display: none !important; }
+.habillage-3d .toast-de { left: 50%; }
+
+/* Récit du MJ : colonne de gauche, pleine hauteur */
+.habillage-3d .recit { padding: 1.8vw 1.8vw 1.4vw; background: linear-gradient(180deg, #1c1611 0%, #140f0b 100%);
+  border-left: none; border-right: 1px solid rgba(216,178,90,.3); box-shadow: .4vw 0 1.6vw rgba(0,0,0,.5); z-index: 2; }
+.habillage-3d .recit h1 { font: 600 1.15vw Cinzel, Georgia, serif; letter-spacing: .22em; color: var(--or); margin-bottom: 1em;
+  padding-bottom: .6em; border-bottom: 1px solid rgba(216,178,90,.25); }
+.habillage-3d .recit .seg { font-size: 1.32vw; line-height: 1.6; margin-left: 0; padding-left: .8vw; }
+.habillage-3d .recit .seg .role { font-size: .8vw; margin-bottom: .2em; }
+.habillage-3d .recit .notif, .habillage-3d .recit .entendu { font-size: .95vw; }
+.habillage-3d .recit .aide-liste li { font-size: 1.05vw; }
+
+/* Titre de la carte */
+.h-titre { position: absolute; left: 1.4vw; top: 1.2vw; right: 24vw; z-index: 3; pointer-events: none; }
+.h-titre .nom { font: 600 1.7vw Cinzel, Georgia, serif; color: var(--or); letter-spacing: .05em; text-shadow: 0 .2vw .8vw rgba(0,0,0,.9); }
+
+/* Ruban d'initiative */
+.h-init { position: absolute; left: 1.4vw; top: 4.2vw; z-index: 3; display: flex; align-items: flex-start; gap: .7vw;
+  padding: .6vw .9vw; border-radius: 1vw; background: rgba(11,9,7,.72); }
+.h-init[hidden] { display: none; }
+.h-init .titre { font-size: .75vw; letter-spacing: .25em; color: var(--doux); align-self: center; margin-right: .3vw; }
+.h-init .jeton { display: flex; flex-direction: column; align-items: center; gap: .25vw; width: 4.2vw; }
+.h-init .rond { width: 3vw; height: 3vw; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: 600 1.2vw Cinzel, Georgia, serif;
+  border: .2vw solid #5b8fd6; background: #121a24; color: #9fc0ef; transition: transform .3s; }
+.h-init .ennemi .rond { border-color: #e0573c; background: #1e0c08; color: #f0a08a; }
+.h-init .actif .rond { transform: scale(1.3); border-color: var(--or); background: #2a1d10; color: var(--or); box-shadow: 0 0 1.2vw rgba(216,178,90,.6); }
+.h-init .ko { opacity: .4; }
+.h-init .mini { width: 100%; height: .3vw; background: rgba(0,0,0,.6); border-radius: .2vw; overflow: hidden; margin-top: .3vw; }
+.h-init .mini span { display: block; height: 100%; }
+.h-init .n { font-size: .8vw; color: var(--texte); max-width: 4.2vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Cartes du groupe (hors combat) */
+.h-groupe { position: absolute; right: 1.2vw; top: 1.2vw; width: 21vw; z-index: 3; display: flex; flex-direction: column; gap: .8vw; }
+.h-groupe[hidden] { display: none; }
+.h-groupe .titre { font-size: .8vw; letter-spacing: .3em; color: var(--doux); text-shadow: 0 .1vw .4vw #000; }
+.carte-pj { position: relative; width: 100%; text-align: left; white-space: normal; font: inherit; color: inherit; cursor: pointer; padding: 0; display: flex; align-items: center; gap: .9vw; padding-right: 1vw; height: 6.2vw; border-radius: 1vw; overflow: hidden;
+  border: .15vw solid rgba(239,230,214,.18); background: radial-gradient(circle at 18% 60%, #2a2117 0%, #120d08 70%); transition: box-shadow .4s, border-color .4s; }
+.carte-pj:focus { outline: none; border-color: #fff3c4; box-shadow: 0 0 0 .3vw rgba(216,178,90,.6); }
+.carte-pj.actif { border-color: var(--or); background: radial-gradient(circle at 18% 60%, #5a3d18 0%, #120d08 70%); box-shadow: 0 0 1.6vw rgba(216,178,90,.35); }
+.carte-pj.ko { filter: grayscale(.8) brightness(.7); }
+.carte-pj .buste { width: 5.6vw; height: 6.2vw; display: flex; align-items: flex-end; flex-shrink: 0; }
+.carte-pj .buste svg { width: 5.6vw; height: 5.6vw; }
+.carte-pj .corps { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .2vw; }
+.carte-pj .nom { font: 600 1.25vw Cinzel, Georgia, serif; color: #f3e3bd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.carte-pj .sous, .carte-pj .pv { font-size: .8vw; color: #b8ab96; }
+.carte-pj .barre-pv { height: .45vw; border-radius: .3vw; background: rgba(0,0,0,.6); overflow: hidden; }
+.carte-pj .barre-pv span { display: block; height: 100%; transition: width .6s; }
+.carte-pj .badges { position: absolute; right: .6vw; top: .5vw; display: flex; gap: .3vw; }
+.carte-pj .badges span { padding: .1vw .5vw; border-radius: .8vw; background: var(--or); color: #1a1208; font-size: .65vw; font-weight: bold; letter-spacing: .05em; }
+
+/* Portrait : monstre qui surgit, personnage ou adversaire dont c'est le tour */
+.h-portrait { position: absolute; right: 0; top: 0; bottom: 0; width: 23vw; z-index: 5; overflow: hidden; background: var(--acc, #d8b25a);
+  clip-path: polygon(3.5vw 0, 100% 0, 100% 100%, 0 100%); }
+.h-portrait .fond { position: absolute; inset: 0; clip-path: polygon(calc(3.5vw + .3vw) 0, 100% 0, 100% 100%, .3vw 100%); }
+.h-portrait[hidden] { display: none; }
+.h-portrait .h-braise { background: radial-gradient(ellipse 60% 55% at 62% 42%, #8a2c16 0%, #3a120a 45%, #120806 85%); }
+.h-portrait .h-or { background: radial-gradient(ellipse 60% 55% at 62% 42%, #7a5320 0%, #33220f 45%, #120c06 85%); }
+.h-portrait::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse 55% 18% at 62% 72%, rgba(0,0,0,.55), rgba(0,0,0,0)); pointer-events: none; }
+.h-portrait .modele { position: absolute; left: 4vw; right: 1vw; top: 4%; height: 56%; display: flex; justify-content: center; z-index: 1; }
+.h-portrait .h-modele { height: 100%; width: auto; filter: drop-shadow(0 1vw 1.5vw rgba(0,0,0,.6)); }
+.h-portrait .h-image { height: 100%; width: 100%; object-fit: contain; object-position: center bottom; filter: drop-shadow(0 1vw 1.5vw rgba(0,0,0,.6));
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%); }
+.h-portrait .modele.apparait .h-image { animation: hImage .45s ease-out; }
+@keyframes hImage { from { opacity: 0; } to { opacity: 1; } }
+.h-portrait .infos { position: absolute; left: 2.6vw; right: 1.2vw; bottom: 2.2vw; display: flex; flex-direction: column; gap: .4vw; z-index: 2; }
+.h-portrait .sur { font-size: .85vw; letter-spacing: .3em; color: var(--acc); }
+.h-portrait .nom { font: 700 2.7vw Cinzel, Georgia, serif; line-height: 1; color: #f3e3bd; text-shadow: 0 .25vw .9vw rgba(0,0,0,.85); overflow-wrap: anywhere; }
+.h-portrait .sous { font-size: 1.05vw; color: #c9bba5; margin-bottom: .4vw; }
+.h-portrait .stats { display: flex; gap: .6vw; }
+.h-portrait .stat { flex: 1; padding: .6vw .4vw; border-radius: .7vw; background: rgba(11,9,7,.7); border: 1px solid rgba(239,230,214,.18); text-align: center; }
+.h-portrait .stat .n { font-size: .7vw; letter-spacing: .15em; color: #b8ab96; }
+.h-portrait .stat .v { font: 600 1.2vw Cinzel, Georgia, serif; color: #efe6d6; white-space: nowrap; }
+.h-portrait.entree { animation: hEntree .55s cubic-bezier(.2,.8,.2,1); }
+.h-portrait.entree .modele { animation: hModele .8s cubic-bezier(.2,.8,.2,1); }
+@keyframes hEntree { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes hModele { from { transform: translateY(6%) scale(.92); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Quand le portrait est là, le récit laisse la place */
+
+/* Options du bas, plus petites */
+.habillage-3d .guide { padding: .45vw 1.2vw; gap: .6vw; font-size: .95vw; background: linear-gradient(180deg, #120d08, #0b0907); border-top: 1px solid rgba(216,178,90,.25); }
+.habillage-3d .guide .qui { min-width: 11vw; }
+.habillage-3d .guide .tour { font-size: 1.2em; }
+.habillage-3d .guide button { font-size: .95vw; padding: .35vw .9vw; max-width: 26vw; }
+.habillage-3d .barre { padding: .5vw 1.2vw; gap: .6vw; background: #0b0907; border-top: 1px solid rgba(216,178,90,.25); }
+.habillage-3d .barre button { font-size: 1.05vw; padding: .45vw 1.1vw; }
+.habillage-3d .barre button.principal { font-size: 1.3vw; padding: .45vw 2vw; background: var(--or); color: #1a1208; font-weight: bold; }
+.habillage-3d .barre button.principal.ecoute { color: #fff; }
+.habillage-3d .barre button, .habillage-3d .guide button { border-radius: 3vw; border-width: .12vw; }
+.habillage-3d .statut { font-size: .9vw; }
+
+/* ================= Thème « cuir, parchemin et laiton » (textures dans assets/theme) ================= */
+.habillage-3d .grille { background: #1a120c url(../assets/theme/cuir.jpg) center / 34vw repeat; }
+.habillage-3d .grille::before { content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 30%, rgba(0,0,0,.55) 100%); }
+.habillage-3d .grille > * { position: relative; z-index: 1; }
+.habillage-3d .grille > .carte { position: relative; }
+
+/* Récit sur parchemin, dans un cadre orné */
+.habillage-3d .recit { margin: .9vw .4vw .6vw .9vw; padding: .5vw 1.1vw .8vw;
+  background: url(../assets/theme/parchemin.jpg) center / cover; background-clip: padding-box;
+  border: 2.1vw solid transparent; border-image: url(../assets/theme/cadre.png) 87 / 2.1vw / 0 stretch;
+  box-shadow: 0 1vw 2.2vw rgba(0,0,0,.65); color: #2b1d12; scrollbar-color: #8a6a3a rgba(0,0,0,0); }
+.habillage-3d .recit h1 { color: #5a3416; border-bottom-color: rgba(90,52,22,.35); }
+.habillage-3d .recit .seg { color: #2b1d12; text-shadow: none; }
+.habillage-3d .recit .seg .role { color: #8a2c14; }
+.habillage-3d .recit .seg.lecture { background: rgba(122,74,26,.14); border-left-color: #8a5a1a; }
+.habillage-3d .recit .entendu { color: #6b5540; }
+.habillage-3d .recit .notif { color: #2f5a24; }
+.habillage-3d .recit .aide-liste li { background: rgba(255,250,235,.35); border-color: rgba(110,74,36,.45); color: #2b1d12; }
+.habillage-3d .recit .aide-liste li b { color: #8a2c14; }
+.habillage-3d .recit .precedemment { background: rgba(110,74,36,.1); border-color: rgba(110,74,36,.45); }
+.habillage-3d .recit .precedemment .titre { color: #8a2c14; }
+.habillage-3d .recit .resultats-combat { background: rgba(122,40,20,.1); border-color: rgba(122,40,20,.45); color: #2b1d12; }
+.habillage-3d .recit .resultats-combat .titre { color: #8a2c14; }
+.habillage-3d .recit .bilan-combat { background: rgba(176,128,40,.14); border-color: rgba(138,90,26,.6); color: #2b1d12; }
+.habillage-3d .recit .bilan-combat .titre { color: #7a4a10; }
+.habillage-3d .recit .bilan-combat b { color: #5a3416; }
+.habillage-3d .recit .entendu .qui-parle { text-shadow: 0 0 .5vw rgba(0,0,0,.35); filter: brightness(.75); }
+.habillage-3d .recit .suite-mj { color: #7a4f1d; border-top-color: rgba(122,79,29,.4); }
+
+/* Carte dans un cadre doré */
+.habillage-3d .carte { background: transparent; }
+.habillage-3d .carte canvas { box-sizing: border-box; border: 1.7vw solid transparent; border-image: url(../assets/theme/cadre.png) 87 / 1.7vw / 0 stretch;
+  background: #050403; background-clip: padding-box; }
+.h-titre .nom { text-shadow: 0 .2vw .6vw #000, 0 0 1.2vw rgba(0,0,0,.8); }
+
+/* Cartes du groupe sur plaque de cuir cousu, avec l'icône de la classe */
+.carte-pj { border: none !important; background: url(../assets/theme/bouton.png) center / 100% 100% no-repeat !important; height: 6.6vw; padding: 0 1.6vw 0 1vw !important;
+  filter: drop-shadow(0 .4vw .6vw rgba(0,0,0,.6)); }
+.carte-pj.actif { box-shadow: none; filter: drop-shadow(0 0 .8vw rgba(255,200,90,.65)) brightness(1.12); }
+.carte-pj:focus { box-shadow: none; filter: drop-shadow(0 0 .6vw #fff3c4) brightness(1.18); }
+.carte-pj .buste { width: 4.4vw; height: 4.4vw; align-items: center; justify-content: center; }
+.carte-pj .icone-classe { width: 4vw; height: 4vw; object-fit: contain; filter: drop-shadow(0 .2vw .3vw rgba(0,0,0,.7)); }
+.carte-pj .barre-pv { background: rgba(0,0,0,.7); }
+.carte-pj .badges { right: 1.6vw; top: .7vw; }
+.h-groupe .titre { color: #d8c49a; font-family: Cinzel, Georgia, serif; }
+
+/* Barres du bas : cuir sombre et boutons en plaques cousues avec icônes en laiton */
+.habillage-3d .guide, .habillage-3d .barre { background: rgba(14,9,6,.82); border-top: 1px solid rgba(216,178,90,.35); }
+.habillage-3d .barre button, .habillage-3d .guide button { border: none; border-radius: 0; color: #f3e3bd; text-shadow: 0 .1vw .2vw #000;
+  background: url(../assets/theme/bouton.png) center / 100% 100% no-repeat; padding: .55vw 1.6vw; filter: drop-shadow(0 .25vw .35vw rgba(0,0,0,.6)); }
+.habillage-3d .barre button:focus, .habillage-3d .guide button:focus { box-shadow: none; background-color: transparent;
+  filter: drop-shadow(0 0 .55vw #ffd27a) brightness(1.25); }
+.habillage-3d .barre button.principal { background: url(../assets/theme/bouton.png) center / 100% 100% no-repeat; color: #ffe3a0; font: 700 1.3vw Cinzel, Georgia, serif; padding: .6vw 2.2vw; }
+.habillage-3d .barre button.principal.ecoute { filter: drop-shadow(0 0 .7vw #ff6a3d) brightness(1.2); color: #fff; }
+.habillage-3d .guide .jet { color: #ffd0a8; }
+.habillage-3d .guide .jet.fait { color: #b9e0a0; }
+.habillage-3d #parler::before, .habillage-3d #rejouer::before, .habillage-3d #hPause::before, .habillage-3d #hPasser::before,
+.habillage-3d #ouvrirFiches::before, .habillage-3d #ouvrirCarnet::before, .habillage-3d #ouvrirAide::before, .habillage-3d #ouvrirReglages::before {
+  content: ""; display: inline-block; width: 1.7vw; height: 1.7vw; margin-right: .45vw; vertical-align: -.45vw;
+  background: center / contain no-repeat; filter: drop-shadow(0 .1vw .15vw #000); }
+.habillage-3d #parler::before { background-image: url(../assets/theme/ic_parler.png); width: 2vw; height: 2vw; }
+.habillage-3d #rejouer::before { background-image: url(../assets/theme/ic_repeter.png); }
+.habillage-3d #hPause::before { background-image: url(../assets/theme/ic_pause.png); }
+.habillage-3d #hPause.en-pause::before { background-image: url(../assets/theme/ic_passer.png); }
+.habillage-3d #hPasser::before { background-image: url(../assets/theme/ic_passer.png); }
+.habillage-3d #ouvrirFiches::before { background-image: url(../assets/theme/ic_fiches.png); }
+.habillage-3d #ouvrirCarnet::before { background-image: url(../assets/theme/ic_carnet.png); }
+.habillage-3d #ouvrirAide::before { background-image: url(../assets/theme/ic_aide.png); }
+.habillage-3d #ouvrirReglages::before { background-image: url(../assets/theme/ic_reglages.png); }
+
+/* Plaques cousues : les bouts décorés gardent leur taille (border-image), le texte et les icônes restent à l'intérieur */
+.habillage-3d .barre button, .habillage-3d .guide button, .habillage-3d .barre button.principal, .carte-pj {
+  background: rgba(34,22,15,.95) url(../assets/theme/cuir.jpg) center / 20vw !important; background-clip: padding-box !important;
+  border-style: solid !important; border-color: transparent !important; border-image: url(../assets/theme/bouton.png) 30 70 30 70 fill / .5vw 1.15vw / 0 stretch !important;
+  border-width: .5vw 1.15vw !important; border-radius: 0 !important; }
+.habillage-3d .barre { flex-wrap: nowrap; gap: .45vw; padding: .45vw .8vw; }
+.habillage-3d .barre button { font-size: .95vw; padding: .15vw .35vw; line-height: 1.3; flex-shrink: 1; min-width: 0; }
+.habillage-3d .barre button.principal { font-size: 1.1vw; padding: .2vw .6vw; flex-shrink: 0; }
+.habillage-3d #parler::before { width: 1.5vw; height: 1.5vw; vertical-align: -.35vw; }
+.habillage-3d #rejouer::before, .habillage-3d #hPause::before, .habillage-3d #hPasser::before, .habillage-3d #ouvrirFiches::before,
+.habillage-3d #ouvrirCarnet::before, .habillage-3d #ouvrirAide::before, .habillage-3d #ouvrirReglages::before { width: 1.3vw; height: 1.3vw; vertical-align: -.3vw; margin-right: .35vw; }
+.habillage-3d .statut { flex: 1 1 0; min-width: 0; font-size: .8vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.habillage-3d .guide { flex-wrap: wrap; row-gap: .4vw; }
+.habillage-3d .guide button { font-size: .88vw; padding: .1vw .35vw; max-width: 27vw; line-height: 1.3; }
+.carte-pj { height: 6.4vw; padding: 0 .3vw !important; gap: .6vw; border-width: .55vw 1.3vw !important; border-image-width: .55vw 1.3vw !important; }
+.carte-pj .buste { width: 3.8vw; height: 3.8vw; flex-shrink: 0; }
+.carte-pj .icone-classe { width: 3.6vw; height: 3.6vw; }
+.carte-pj .badges { right: .2vw; top: .1vw; }
+.carte-pj .badges span { font-size: .6vw; }
+.carte-pj .buste .portrait-buste { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; border-radius: inherit; }
+
+/* Indicateur « qui a la parole » (plusieurs joueurs) : pastille à la couleur du personnage */
+.habillage-3d .barre button.micro { display: inline-flex; align-items: center; gap: .45vw; flex-shrink: 0; }
+.habillage-3d .barre button.micro[hidden] { display: none; }
+.habillage-3d .barre button.micro .pastille { width: 1.7vw; height: 1.7vw; font-size: .95vw; box-shadow: 0 0 .6vw var(--c, #d8b25a); }
+.habillage-3d .barre button.micro .attention { color: #ffb38a; font-size: .85em; }
+.habillage-3d .barre button.micro.change { animation: microChange 1.6s ease-out; }
+.habillage-3d .barre button.confirmer { color: #ffb38a !important; }
+
+/* Visages dans les pastilles (initiative, « a la parole ») */
+.h-init .rond { overflow: hidden; }
+.h-init .rond img, .micro .pastille img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; border-radius: 50%; display: block; }
+.habillage-3d .barre button.micro .pastille { width: 2.4vw; height: 2.4vw; overflow: hidden; border: .15vw solid var(--c, #d8b25a); background: #1a120c; }
+.h-init .rond img[src*="assets/theme/"], .micro .pastille img[src*="assets/theme/"] { object-fit: contain; padding: 12%; border-radius: 0; box-sizing: border-box; }
+
+/* Barre du bas : les boutons ne rétrécissent jamais sous leur texte ; si tout ne tient pas, le texte de la barre rapetisse (ajusterBarre) */
+.habillage-3d .barre button { flex-shrink: 0 !important; font-size: calc(.95vw * var(--k-barre, 1)); padding: .15vw .55vw; }
+.habillage-3d .barre button.principal { font-size: calc(1.1vw * var(--k-barre, 1)); padding: .2vw .8vw; }
+.habillage-3d .barre button::before { width: calc(1.3vw * var(--k-barre, 1)) !important; height: calc(1.3vw * var(--k-barre, 1)) !important; }
+.habillage-3d .guide button { padding: .1vw .6vw; }

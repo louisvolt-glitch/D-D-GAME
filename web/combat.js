@@ -22,9 +22,14 @@ const Combat = {
   ennemis() { return (Partie.d.ennemis ||= []); },
   trouver(nom) {
     const n = sansAccentsC(nom), liste = this.ennemis();
-    return liste.find(e => sansAccentsC(e.nom) === n) || liste.find(e => sansAccentsC(e.nom).startsWith(n + " ") && liste.filter(x => sansAccentsC(x.nom).startsWith(n)).length === 1) || null;
+    return liste.find(e => sansAccentsC(e.nom) === n) || liste.find(e => e.alias && sansAccentsC(e.alias) === n)
+      || liste.find(e => sansAccentsC(e.nom).startsWith(n + " ") && liste.filter(x => sansAccentsC(x.nom).startsWith(n)).length === 1)
+      || liste.find(e => e.alias && sansAccentsC(e.alias).startsWith(n + " ") && liste.filter(x => x.alias && sansAccentsC(x.alias).startsWith(n)).length === 1) || null;
   },
   vivants() { return this.ennemis().filter(e => e.pv > 0); },
+  // Une réaction par round et par créature (registre partagé avec les attaques d'opportunité de la grille)
+  reactionUtilisee(nom) { const r = Partie.d.reactions || {}; return sansAccentsC(nom) in r && r[sansAccentsC(nom)] === (Partie.d.round || 0); },
+  utiliserReaction(nom) { (Partie.d.reactions ||= {})[sansAccentsC(nom)] = Partie.d.round || 0; },
 
   // [ENNEMIS] Gobelin ×3 ; Loup ; Klarg (Gobelours) [/ENNEMIS]
   ajouter(texte, notifications) {
@@ -40,19 +45,24 @@ const Combat = {
       if (!modele && mNom) { modele = this.modele(mNom[2]); nomPropre = mNom[1].trim(); }
       if (!modele) { inconnus.push(part); continue; }
       let groupe = null;
+      // Nom affiché en français (« Champion sahuagin 1 ») ; le nom anglais du profil reste reconnu (alias)
+      const nomFr = !nomPropre && typeof Bestiaire !== "undefined" ? Bestiaire.nomFrancais(modele.nom) : null;
+      const base = nomPropre || nomFr || modele.nom, numeroter = !nomPropre || nombre > 1;
+      const baseDe = e => e.base || (e.nomPropre ? e.nom : e.modele);
       for (let i = 0; i < Math.min(nombre, 20); i++) {
-        let nom = nomPropre || modele.nom;
-        if (!nomPropre) {
-          const memes = this.ennemis().filter(e => e.modele === modele.nom && !e.nomPropre);
+        let nom = base;
+        if (numeroter) {
+          const memes = this.ennemis().filter(e => baseDe(e) === base);
           if (nombre > 1 || memes.length) {
-            if (memes.length === 1 && memes[0].nom === modele.nom) memes[0].nom = `${modele.nom} 1`;
-            let k = memes.length + 1; while (this.trouver(`${modele.nom} ${k}`)) k++;
-            nom = `${modele.nom} ${k}`;
+            if (memes.length === 1 && memes[0].nom === base) { memes[0].nom = `${base} 1`; if (memes[0].alias) memes[0].alias = `${memes[0].modele} 1`; }
+            let k = memes.length + 1; while (this.trouver(`${base} ${k}`)) k++;
+            nom = `${base} ${k}`;
           }
         }
+        const alias = nomFr ? nom.replace(base, modele.nom) : null;
         // Initiative : un seul jet par groupe de monstres identiques arrivés ensemble (Guide du maître)
         groupe ||= this.lancerInitiative({ modele: modele.nom });
-        this.ennemis().push({ nom, modele: modele.nom, nomPropre: !!nomPropre, pv: modele.pv, pvMax: modele.pv, ca: modele.ca, etats: [], initiative: groupe.total });
+        this.ennemis().push({ nom, base, ...(alias ? { alias } : {}), modele: modele.nom, nomPropre: !!nomPropre, pv: modele.pv, pvMax: modele.pv, ca: modele.ca, etats: [], initiative: groupe.total });
         ajoutes.push(nom);
       }
     }
@@ -128,7 +138,10 @@ const Combat = {
     if (e.pv <= 0) return { texte: `${e.nom} est hors de combat : il ne peut pas attaquer.` };
     const m = this.modele(e.modele) || {};
     const actions = [...(m.actions || []), ...(m.reactions || []), ...(m.legendaires || [])].filter(a => a.attaque);
-    const a = actions.find(x => sansAccentsC(x.nom) === sansAccentsC(arme)) || actions.find(x => sansAccentsC(x.nom).includes(sansAccentsC(arme)) || sansAccentsC(arme).includes(sansAccentsC(x.nom)));
+    // Le nom de l'attaque peut être donné en anglais (profil) ou en français (affichage)
+    const fr = x => typeof Bestiaire !== "undefined" ? sansAccentsC(Bestiaire.attaqueFr(x.nom)) : "";
+    const ar = sansAccentsC(arme);
+    const a = actions.find(x => sansAccentsC(x.nom) === ar || fr(x) === ar) || actions.find(x => sansAccentsC(x.nom).includes(ar) || ar.includes(sansAccentsC(x.nom)) || (fr(x) && (fr(x).includes(ar) || ar.includes(fr(x)))));
     if (!a) return { texte: `${e.nom} n'a pas d'attaque « ${arme} » (attaques : ${actions.map(x => x.nom).join(", ") || "aucune"}).` };
     const f = ficheParNom(Partie.d.fiches || [], cible || "");
     const d20 = () => 1 + Math.floor(Math.random() * 20);
@@ -151,7 +164,8 @@ const Combat = {
     const total = naturel + a.attaque.bonus;
     const ca = f ? (caDepuisFiche(f) ?? f.ca) + (dist != null ? ldv.abri : 0) : null;   // CA à jour (+2 derrière un obstacle bas)
     const touche = naturel === 20 || (naturel !== 1 && (ca == null || total >= ca));
-    let ligne = `${e.nom} attaque ${f?.nom || cible || "?"} (${a.nom}) : ${tirages.length > 1 ? `${tirages.join(" et ")} (${av > 0 ? "avantage" : "désavantage"}) → ` : ""}${naturel} + ${a.attaque.bonus} = ${total}${ca != null ? ` contre CA ${ca}` : ""}`;
+    const nomAttaque = typeof Bestiaire !== "undefined" ? Bestiaire.attaqueFr(a.nom) : a.nom;
+    let ligne = `${e.nom} attaque ${f?.nom || cible || "?"} (${nomAttaque}) : ${tirages.length > 1 ? `${tirages.join(" et ")} (${av > 0 ? "avantage" : "désavantage"}) → ` : ""}${naturel} + ${a.attaque.bonus} = ${total}${ca != null ? ` contre CA ${ca}` : ""}`;
     // Cible paralysée ou inconsciente au corps à corps : tout coup qui touche est critique
     const critique = naturel === 20 || (touche && special === "critique-auto");
     if (critique) ligne += naturel === 20 ? " → COUP CRITIQUE" : " → TOUCHÉ, CRITIQUE AUTOMATIQUE (cible neutralisée)";
@@ -184,21 +198,32 @@ const Combat = {
   // Pour le MJ : liste des monstres disponibles et profils des ennemis présents
   contexte() {
     const lignes = [];
+    if (typeof this.nettoyer === "function") this.nettoyer();
     const ennemis = this.ennemis();
     if (ennemis.length) {
       const d = this.difficulte();
       lignes.push(`[ENNEMIS EN JEU — suivis par l'application, ne change jamais toi-même leurs PV]${d ? ` Difficulté actuelle (Guide du maître) : ${d.niveau}.` : ""}`);
-      ennemis.forEach(e => lignes.push(`- ${e.nom}${e.nomPropre ? ` (${e.modele})` : ""} : ${e.pv > 0 ? `${e.pv}/${e.pvMax} PV` : "hors de combat"}, CA ${e.ca}, initiative ${e.initiative ?? "?"}${e.etats?.length ? `, états : ${e.etats.join(", ")}` : ""}` +
+      ennemis.forEach(e => lignes.push(`- ${e.nom}${e.nomPropre || e.alias ? ` (profil ${e.modele})` : ""} : ${e.pv > 0 ? `${e.pv}/${e.pvMax} PV${e.pv <= e.pvMax / 2 ? ", EN SANG (« Bloodied »)" : ""}` : "hors de combat"}, CA ${e.ca}, initiative ${e.initiative ?? "?"}${e.etats?.length ? `, états : ${e.etats.join(", ")}` : ""}` +
         `${e.recharges && Object.values(e.recharges).includes(false) ? `, à recharger : ${Object.keys(e.recharges).filter(k => !e.recharges[k]).join(", ")}` : ""}${e.legendaires ? `, actions légendaires ${e.legendaires.reste}/${e.legendaires.max}` : ""}` +
-        `${e.resistanceLegendaire != null ? `, Résistance légendaire ${e.resistanceLegendaire} restante(s)` : ""}`));
+        `${e.resistanceLegendaire != null ? `, Résistance légendaire ${e.resistanceLegendaire} restante(s)` : ""}` +
+        `${e.usages && Object.keys(e.usages).length ? `, capacités par jour utilisées : ${Object.entries(e.usages).map(([k, v]) => `${k.replace(/\s*\(.*\)/, "")} ${v}×`).join(", ")}` : ""}` +
+        `${e.sortsJour && Object.keys(e.sortsJour).length ? `, sorts par jour lancés : ${Object.entries(e.sortsJour).map(([k, v]) => `${k} ${v}×`).join(", ")}` : ""}` +
+        `${e.emplacements ? `, emplacements restants : ${Object.entries(e.emplacements).map(([k, v]) => `niv ${k} ${v}`).join(", ")}` : ""}` +
+        `${e.concentration ? `, se concentre sur ${e.concentration.nom}` : ""}`));
+      const effets = (Partie.d.effets || []).map(ef => `- ${ef.cible} : ${ef.etat.toLowerCase()}${ef.sort ? ` (${ef.sort}${ef.lanceur ? ` de ${ef.lanceur}` : ""}${ef.conc ? ", tant qu'il se concentre" : ""})` : ""}` +
+        `${ef.sauv ? `, sauvegarde de ${NOMS_CARACS[ef.sauv.carac]} DD ${ef.sauv.dd} à la fin de chacun de ses tours (lancée par l'application)` : ""}${ef.fin ? `, jusqu'au ${ef.fin.quand === "fin" ? "la fin" : "début"} du tour de ${ef.fin.de}`.replace("jusqu'au la", "jusqu'à la") : ""}${ef.finRound ? `, jusqu'au round ${ef.finRound}` : ""}`);
+      if (effets.length) lignes.push(`[EFFETS EN COURS — l'application les termine elle-même]`, ...effets);
       const modeles = [...new Set(ennemis.filter(e => e.pv > 0).map(e => e.modele))].map(n => this.modele(n)).filter(Boolean);
       modeles.forEach(m => lignes.push(this.profil(m)));
     }
     return lignes.join("\n");
   },
   profil(m) {
-    const ent = l => (l || []).map(x => `${x.nom ? x.nom + ". " : ""}${x.texte}`).join(" | ");
-    return `[PROFIL ${m.nom} — ${m.source ? `profil officiel, ${m.source.replace(/^[0-9a-f]{8}-/, "").replace(/\.md$/, "").replace(/_+/g, " ")} (texte en anglais : traduis-le en jouant)` : "SRD 5.1"}] ${m.type}. CA ${m.ca}${m.caDetail ? ` (${m.caDetail})` : ""}, PV ${m.pv} (${m.pvDes || ""}), vitesse ${m.vitesse}. ` +
+    // Noms des profils anglais donnés en français (le moteur reconnaît les deux)
+    const nomFr = n => typeof Bestiaire !== "undefined" && m.source ? Bestiaire.attaqueFr(n) : n;
+    const texteFr = x => typeof Bestiaire !== "undefined" && m.source && !/spell|incant/i.test(x.nom || "") ? Bestiaire.traduireTexte(x.texte) : x.texte;
+    const ent = l => (l || []).map(x => `${x.nom ? nomFr(x.nom) + ". " : ""}${texteFr(x)}`).join(" | ");
+    return `[PROFIL ${m.nom} — ${m.source ? `profil officiel, ${m.source.replace(/^[0-9a-f]{8}-/, "").replace(/\.md$/, "").replace(/_+/g, " ")} (texte en partie en anglais : traduis-le en jouant)` : "SRD 5.1"}] ${m.type}. CA ${m.ca}${m.caDetail ? ` (${m.caDetail})` : ""}, PV ${m.pv} (${m.pvDes || ""}), vitesse ${m.vitesse}. ` +
       `${CARACS.map(c => `${c} ${m.caracs[c]}`).join(" ")}. ${m.sauvegardes ? `Sauvegardes ${m.sauvegardes}. ` : ""}${m.competences ? `Compétences ${m.competences}. ` : ""}` +
       `${m.vulnerabilites ? `Vulnérabilités ${m.vulnerabilites}. ` : ""}${m.resistances ? `Résistances ${m.resistances}. ` : ""}${m.immunites ? `Immunités ${m.immunites}. ` : ""}` +
       `${m.immunitesEtats ? `Immunités (états) ${m.immunitesEtats}. ` : ""}Sens ${m.sens || "—"}. FP ${m.fp} (${m.px} PX).` +
@@ -234,8 +259,14 @@ Object.assign(Combat, {
     if (aEtat(c, "paralyse") || aEtat(c, "inconscient") || aEtat(c, "etourdi") || aEtat(c, "petrifie")) plus.push("cible neutralisée");
     if (aEtat(c, "aterre")) (distance ? moins : plus).push(distance ? "cible à terre, à distance" : "cible à terre");
     if (aEtat(c, "invisible")) moins.push("cible invisible");
+    // Esquiver : désavantage contre la cible (si elle n'est pas neutralisée) ; Aider : avantage à la prochaine attaque
+    if (aEtat(c, "esquive") && !["paralyse", "etourdi", "inconscient", "petrifie", "neutralise", "entrave"].some(k => aEtat(c, k))) moins.push("cible qui esquive");
+    if (aEtat(a, "aide")) plus.push("aidé par un allié");
+    // Obscurité : on ne voit pas la cible (désavantage) ; la cible ne voit pas l'attaquant (avantage)
+    if (attaquant?.nom && cible?.nom && !aEtat(c, "invisible") && this.voit(attaquant, cible) === false) moins.push("cible dans le noir");
+    if (attaquant?.nom && cible?.nom && !aEtat(a, "invisible") && this.voit(cible, attaquant) === false) plus.push("attaquant caché dans le noir");
     const critAuto = !distance && (aEtat(c, "paralyse") || aEtat(c, "inconscient"));
-    return { av: plus.length && moins.length ? 0 : plus.length ? 1 : moins.length ? -1 : 0, raisons: [...plus, ...moins], critAuto };
+    return { av: plus.length && moins.length ? 0 : plus.length ? 1 : moins.length ? -1 : 0, raisons: [...plus, ...moins], critAuto, aide: aEtat(a, "aide") };
   },
   // Jets de sauvegarde : échec automatique de Force et Dextérité si neutralisé, désavantage si entravé (Dex) ou épuisé (3+)
   modificateursSauvegarde(creature, carac) {
@@ -245,7 +276,8 @@ Object.assign(Combat, {
     if (carac === "DEX" && aEtat(e, "entrave")) moins.push("entravé");
     if (niveauEpuisement(creature) >= 3) moins.push("épuisement");
     if (["FOR", "DEX"].includes(carac) && creature?.caracs && typeof penalitesArmure === "function" && penalitesArmure(creature).nonMaitrisee) moins.push("armure non maîtrisée");
-    return { av: moins.length ? -1 : 0, raisons: moins };
+    const plus = carac === "DEX" && aEtat(e, "esquive") ? ["esquive"] : [];
+    return { av: plus.length && moins.length ? 0 : plus.length ? 1 : moins.length ? -1 : 0, raisons: [...plus, ...moins] };
   },
 
   // ================= Points de vie des personnages =================
@@ -298,6 +330,10 @@ Object.assign(Combat, {
   },
   // Jets contre la mort : 3 succès = stable, 3 échecs = mort, 20 = 1 PV, 1 = deux échecs
   jetMort(f, res) {
+    // Mort ou stabilisé : plus de jet contre la mort ; conscient (PV > 0) : non plus
+    if ((f.etats || []).some(e => /^mort/i.test(e))) return { bon: false, texte: `${f.nom} est mort`, pourMJ: `AUCUN EFFET : ${f.nom} est MORT (pas de jet contre la mort ; seule une magie comme Revigorer ou Rappel à la vie peut le ramener)` };
+    if ((f.pv ?? 0) > 0) return { bon: true, texte: `${f.nom} est conscient`, pourMJ: `AUCUN EFFET : ${f.nom} a ${f.pv} PV, il n'a pas de jet contre la mort à faire` };
+    if ((f.etats || []).some(e => /stable/i.test(e))) return { bon: true, texte: `${f.nom} est stable`, pourMJ: `AUCUN EFFET : ${f.nom} est déjà stabilisé (inconscient, il ne fait plus de jet contre la mort)` };
     const m = f.jetsMort ||= { succes: 0, echecs: 0 };
     let texte;
     if (res.naturel === 20) { f.pv = 1; f.etats = (f.etats || []).filter(e => !/inconscient|stable/i.test(e)); delete f.jetsMort; return { bon: true, texte: "20 naturel : il reprend 1 PV et se relève !", pourMJ: "20 naturel : il reprend 1 PV et se relève" }; }
@@ -402,6 +438,19 @@ Object.assign(Combat, {
       if (!e.legendaires || e.legendaires.reste < cout) return `${e.nom} n'a plus d'action légendaire ce round : action IMPOSSIBLE`;
       e.legendaires.reste -= cout; return null;
     }
+    // Capacité « (3/Day) » ou « (1/jour) » : comptée pour toute la rencontre
+    const parJour = action.nom.match(/\((\d+)\s*\/\s*(?:day|jour)/i);
+    if (parJour) {
+      e.usages ||= {};
+      const n = +parJour[1], deja = e.usages[action.nom] || 0, nomA = (typeof Bestiaire !== "undefined" ? Bestiaire.attaqueFr(action.nom) : action.nom).replace(/\s*\(.*\)/, "");
+      if (deja >= n) return `${e.nom} a déjà utilisé ${nomA} ${n} fois aujourd'hui (${n}/jour) : action IMPOSSIBLE`;
+      e.usages[action.nom] = deja + 1;
+    }
+    // Réaction du monstre : une par round
+    if ((m.reactions || []).includes(action)) {
+      if (this.reactionUtilisee(e.nom)) return `${e.nom} a déjà utilisé sa réaction ce round : IMPOSSIBLE`;
+      this.utiliserReaction(e.nom);
+    }
     if (/recharge/i.test(action.nom)) {
       e.recharges ||= {};
       if (e.recharges[action.nom] === false) return `${action.nom.replace(/\s*\(.*\)/, "")} n'est pas rechargé : ${e.nom} ne peut pas l'utiliser ce tour-ci`;
@@ -428,7 +477,7 @@ Object.assign(Combat, {
       "etourdie": "Étourdi", "entrave": "Entravé", "entravee": "Entravé", "petrifie": "Pétrifié", "petrifiee": "Pétrifié", "assourdi": "Assourdi", "assourdie": "Assourdi" };
     const etat = Object.entries(etats).find(([k]) => etatTxt.startsWith(k))?.[1] || null;
     return { carac: NOMS_CARAC_LONGS[sansAccentsC(s[1])], dd: +s[2], degats: deg ? { des: deg[2].replace(/\s/g, "").replace(/[−–]/g, "-"), type: deg[3] } : null,
-      moitie: /moitie/.test(sansAccentsC(apres.slice(0, 400))), etat };
+      moitie: /moitie/.test(sansAccentsC(apres.slice(0, 400))), etat, repete: !!etat && /a la fin de chacun de ses tours/.test(sansAccentsC(apres.slice(0, 600))) };
   },
   // Jet de sauvegarde à faire lancer à un personnage (bouton 🎲 créé par l'application)
   jetSauvegardePJ(f, effet, source, degatsTotal) {
@@ -446,14 +495,165 @@ Object.assign(Combat, {
       const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${f.nom} ${reussi ? "garde" : "perd"} sa concentration`;
       return { bon: reussi, texte: t, pourMJ: t };
     }
+    // Sauvegarde répétée à la fin du tour : réussie, l'effet prend fin
+    if (e.finEffet) {
+      const ef = this.effets().find(x => x.id === e.finEffet);
+      const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${reussi ? (ef ? this.finEffet(ef, "sauvegarde réussie") : `${f.nom} est libéré`) : `${f.nom} reste ${(ef?.etat || "affecté").toLowerCase()}`}`;
+      return { bon: reussi, texte: t, pourMJ: t };
+    }
+    if (e.liberation) {
+      if (reussi) this.oterEtat(f, "Agrippé");
+      const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${f.nom} ${reussi ? "se libère de la prise" : "reste agrippé"}`;
+      return { bon: reussi, texte: t, pourMJ: t };
+    }
+    if (e.maintien) {
+      const m = this.trouver(e.maintien);
+      if (!reussi && m) this.oterEtat(m, "Agrippé");
+      const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${reussi ? `${f.nom} retient ${e.maintien}` : `${e.maintien} s'échappe de la prise de ${f.nom}`}`;
+      return { bon: reussi, texte: t, pourMJ: t };
+    }
     const pvAvant = f.pv;
     if (e.degatsTotal) {
       const n = reussi ? (e.moitie ? Math.floor(e.degatsTotal / 2) : 0) : e.degatsTotal;
       if (n) parts.push(this.degatsPJ(f, n, e.degats?.type || ""));
     }
-    if (!reussi && e.etat) { f.etats = [...new Set([...(f.etats || []), e.etat])]; parts.push(`${f.nom} est ${e.etat.toLowerCase()}`); }
+    // Piège qui fait tomber (plancher pourri, balcon) : le pion passe à l'étage du dessous
+    if (!reussi && e.chute && typeof Grille !== "undefined") { const t = Grille.tomber(f.nom, e.chute); if (t) parts.push(t); }
+    if (!reussi && e.etat) {
+      this.poserEtat(f, e.etat); parts.push(`${f.nom} est ${e.etat.replace(/\s*\(.*\)/, "").toLowerCase()}`);
+      // Sort ou poison qui dure : suivi (concentration du lanceur, sauvegarde à la fin de chaque tour)
+      if (e.sort || e.repete) {
+        this.ajouterEffet({ cible: f.nom, etat: e.etat, lanceur: e.lanceur, sort: e.sort, conc: !!e.conc, ...(e.repete ? { sauv: { carac: e.carac, dd: e.dd } } : {}) });
+        if (e.repete) parts.push(`il retentera sa sauvegarde à la fin de chacun de ses tours`);
+      }
+    }
+    if (!reussi && e.pousse) parts.push(`${f.nom} est repoussé de 1,5 m par ${e.pousse} (déplace son pion d'une case)`);
     const bilan = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd})${parts.length ? " : " + parts.join(" ; ") : reussi ? " : aucun effet" : ""}`;
     return { bon: reussi, texte: bilan, pourMJ: bilan, degatsSubis: Math.max(0, (pvAvant ?? 0) - (f.pv ?? 0)) };
+  },
+  // Sorts d'un monstre, lus dans son profil : à volonté, N/jour, ou emplacements par niveau (SRD)
+  sortsDe(m) {
+    if (m._sorts) return m._sorts;
+    const res = { sorts: [], emplacements: {} };
+    const textes = [...(m.traits || []), ...(m.actions || []), ...(m.bonus || [])].filter(x => /sort|spell|incant/i.test(sansAccentsC(x.nom || ""))).map(x => x.texte || "");
+    const re = /(sorts mineurs \([aà] volont[eé]\)|[aàÀ] volont[eé]|at will|(\d+)\s*(?:er|re|e|ème|eme)? niveau \((\d+) emplacements?\)|(\d+)\s*\/\s*(?:day|jour)(?: each| chacun)?)\s*:\s*/gi;
+    // DD des sauvegardes et bonus d'attaque des sorts : « DD 13 », « spell save DC 13 », « +5 au toucher », « +5 to hit »
+    const tout = textes.join(" ");
+    res.dd = +((tout.match(/\b(?:DD|DC)\b[^\d.]{0,40}?(\d+)/) || [])[1] || 0) || null;
+    res.attaque = +(((tout.match(/([+-]\s*\d+)\s*(?:au toucher|pour toucher|to hit)/i) || [])[1] || "").replace(/\s/g, "")) || null;
+    for (const brut of textes) {
+      const t = brut.normalize("NFC");
+      const marques = [...t.matchAll(re)];
+      marques.forEach((mk, i) => {
+        const fin = i + 1 < marques.length ? marques[i + 1].index : t.length;
+        const type = mk[3] ? "emplacement" : mk[4] ? "jour" : "volonte";
+        if (mk[3]) res.emplacements[+mk[2]] = +mk[3];
+        for (let n of t.slice(mk.index + mk[0].length, fin).split(/,|;| and | et /)) {
+          n = n.replace(/\([^)]*\)|\*/g, "").replace(/\.\s*$/, "").trim();
+          if (n && n.length < 45 && !/^(the|le|la|les)\s/i.test(n)) res.sorts.push({ nom: n, type, niveau: mk[2] ? +mk[2] : null, n: mk[4] ? +mk[4] : null });
+        }
+      });
+    }
+    m._sorts = res;
+    return res;
+  },
+  // [CAPACITE] Prêtresse sahuagin | Hold Person | Varga [/CAPACITE] : sort du monstre, compté (N/jour, emplacements)
+  sortMonstre(e, m, nomSort, ciblesTxt) {
+    const r = this.sortMonstreCompte(e, m, nomSort);
+    if (!r || !r.lance) return r;
+    return this.effetSortMonstre(e, m, r, ciblesTxt);
+  },
+  sortMonstreCompte(e, m, nomSort) {
+    const S = this.sortsDe(m);
+    if (!S.sorts.length) return null;
+    const fr = n => typeof Bestiaire !== "undefined" && Bestiaire.sortFr ? Bestiaire.sortFr(n) : n;
+    const cle = x => sansAccentsC(x).replace(/[^a-z ]/g, "").trim(), v = cle(nomSort);
+    if (!v) return null;
+    const s = S.sorts.find(x => cle(x.nom) === v || cle(fr(x.nom)) === v)
+      || S.sorts.find(x => cle(x.nom).includes(v) || v.includes(cle(x.nom)) || cle(fr(x.nom)).includes(v) || v.includes(cle(fr(x.nom))));
+    if (!s) return { texte: `${e.nom} ne connaît pas le sort « ${nomSort} » (ses sorts : ${S.sorts.map(x => fr(x.nom)).join(", ")}) : choisis-en un de sa liste.` };
+    const nomA = fr(s.nom).charAt(0).toUpperCase() + fr(s.nom).slice(1);
+    if (s.type === "jour") {
+      e.sortsJour ||= {};
+      const deja = e.sortsJour[s.nom] || 0;
+      if (deja >= s.n) return { texte: `${e.nom} a déjà lancé ${nomA} ${s.n} fois aujourd'hui (${s.n}/jour) : sort IMPOSSIBLE.` };
+      e.sortsJour[s.nom] = deja + 1;
+      return { lance: s, niv: s.niveau, nomA, texte: `${e.nom} lance ${nomA} (${s.n - deja - 1}/${s.n} restant aujourd'hui)` };
+    }
+    if (s.type === "emplacement" && s.niveau > 0) {
+      e.emplacements ||= { ...S.emplacements };
+      const dispo = Object.keys(e.emplacements).map(Number).filter(n => n >= s.niveau && e.emplacements[n] > 0).sort((a, b) => a - b);
+      if (!dispo.length) return { texte: `${e.nom} n'a plus d'emplacement de niveau ${s.niveau} ou plus : ${nomA} est IMPOSSIBLE.` };
+      e.emplacements[dispo[0]]--;
+      return { lance: s, niv: dispo[0], nomA, texte: `${e.nom} lance ${nomA} (emplacement de niveau ${dispo[0]}, il lui en reste ${e.emplacements[dispo[0]]} de ce niveau)` };
+    }
+    return { lance: s, niv: s.niveau, nomA, texte: `${e.nom} lance ${nomA} (à volonté)` };
+  },
+  // Effet du sort d'un monstre, d'après le SRD : sauvegardes des personnages (boutons 🎲), attaque de sort, concentration
+  effetSortMonstre(e, m, r, ciblesTxt) {
+    const S = this.sortsDe(m), srd = this.sort(r.nomA) || this.sort(r.lance.nom);
+    const lignes = [r.texte], jets = [];
+    const cibles = (ciblesTxt || "").split(/[,&;]| et /).map(x => ficheParNom(Partie.d.fiches || [], x.trim())).filter(Boolean);
+    if (!srd) return { texte: lignes.concat("sort hors du SRD : applique son effet toi-même selon le profil ([JS], [DEGATS], [ETAT])").join(" ; ") + ".", jets };
+    // Concentration : un seul sort à la fois ; ses effets s'arrêtent si elle est rompue
+    if (srd.concentration) {
+      if (e.concentration && e.concentration.sort !== srd.nom) lignes.push(`${e.concentration.nom} prend fin (un seul sort de concentration à la fois)`);
+      e.concentration = { sort: srd.nom, nom: srd.nom.toLowerCase() };
+      lignes.push(`${e.nom} se concentre sur ${srd.nom.toLowerCase()}`);
+    }
+    const des = srd.degats && !/supplementaire/.test(sansAccentsC(srd.degats.type || "")) ? this.desDuSort(srd, r.niv || srd.niveau, { niveau: Math.max(1, Math.round(parseFloat(m.fp) || 1)) }) : null;
+    if (srd.sauvegarde && S.dd) {
+      const carac = NOMS_CARAC_LONGS[sansAccentsC(srd.sauvegarde)], total = des ? lancerJetMJ({ nom: "dégâts", expr: des }).total : 0, etat = this.etatDuSort(srd), repete = !!etat && this.repeteDuSort(srd);
+      lignes.push(`sauvegarde de ${srd.sauvegarde} DD ${S.dd}${des ? ` ; ${total} dégâts ${srd.degats.type} (${des})${srd.moitie ? ", la moitié en cas de réussite" : ""}` : ""}${etat ? ` ; en cas d'échec : ${etat.toLowerCase()}${repete ? " (nouvelle sauvegarde à la fin de chacun de ses tours)" : ""}` : ""}`);
+      cibles.forEach(f => jets.push(this.jetSauvegardePJ(f, { carac, dd: S.dd, degats: des ? { type: srd.degats.type } : null, moitie: !!srd.moitie, etat, sort: srd.nom, lanceur: e.nom, conc: !!srd.concentration, repete }, srd.nom, total)));
+      if (cibles.length) lignes.push(`${cibles.map(f => f.nom).join(", ")} ${cibles.length > 1 ? "doivent lancer leur" : "doit lancer sa"} sauvegarde (bouton 🎲 créé par l'application)`);
+      else lignes.push(`indique les cibles en 3e champ de [CAPACITE] pour que l'application crée leurs sauvegardes`);
+      if (!etat && !des) lignes.push(`autre effet à appliquer selon le sort : ${srd.texte.slice(0, 220)}…`);
+    } else if (srd.attaque && S.attaque != null) {
+      for (const f of cibles) {
+        const t = 1 + Math.floor(Math.random() * 20), total = t + S.attaque, ca = caDepuisFiche(f) ?? f.ca, touche = t === 20 || (t !== 1 && total >= ca);
+        let l = `attaque de sort contre ${f.nom} : ${t} ${signe(S.attaque)} = ${total} contre CA ${ca} → ${t === 20 ? "COUP CRITIQUE" : touche ? "TOUCHÉ" : "RATÉ"}`;
+        if (touche && des) { const n = lancerJetMJ({ nom: "dégâts", expr: des }, t === 20).total; l += ` : ${n} dégâts ${srd.degats.type} → ${this.degatsPJ(f, this.reductionPJ(f, n, srd.degats.type), "", t === 20)}`; const jc = this.jetConcentration(f, n); if (jc) jets.push(jc); }
+        lignes.push(l);
+      }
+      if (!cibles.length) lignes.push(`indique la cible en 3e champ de [CAPACITE] pour que l'application lance l'attaque`);
+    } else lignes.push(`effet selon le SRD : ${srd.texte.slice(0, 260)}${srd.texte.length > 260 ? "…" : ""}`);
+    return { texte: lignes.join(" ; ") + ".", jets };
+  },
+  // [BOUSCULER] Gobelin 1 | Varga | à terre [/BOUSCULER] ou [BOUSCULER] Varga | Gobelin 1 | repousser [/BOUSCULER]
+  // Athlétisme de l'attaquant contre Athlétisme ou Acrobaties de la cible (au choix de la cible) ; égalité : rien ne se passe
+  bousculer(texte) {
+    const [qui, cible, mode] = texte.split("|").map(x => (x || "").trim());
+    const pjB = ficheParNom(Partie.d.fiches || [], qui || "");
+    if (pjB && !this.utiliserAction(pjB.nom)) return { texte: `${pjB.nom} a déjà utilisé son action ce tour : bousculer est IMPOSSIBLE.` };
+    const aTerre = !/repouss/.test(sansAccentsC(mode)), effetTxt = aTerre ? "jeté à terre" : "repoussé de 1,5 m";
+    const d20 = () => 1 + Math.floor(Math.random() * 20);
+    const bonusM = (m, comps, carac) => {
+      const t = sansAccentsC(m.competences || "");
+      let best = modificateur(m.caracs?.[carac] ?? 10);
+      for (const c of comps) { const x = t.match(new RegExp(c + "\\s*([+-]\\s*\\d+)")); if (x) best = Math.max(best, +x[1].replace(/\s/g, "")); }
+      return best;
+    };
+    const bonusPJ = (f, comp, carac) => { const l = (f.competences || []).find(x => sansAccentsC(x).startsWith(comp)); return l ? +((l.match(/[+-]\s*\d+/) || ["+0"])[0].replace(/\s/g, "")) : modificateur(f.caracs?.[carac] ?? 10); };
+    const e = this.trouver(qui), fCible = ficheParNom(Partie.d.fiches || [], cible || "");
+    if (e && fCible) {
+      if (e.pv <= 0) return { texte: `${e.nom} est hors de combat.` };
+      const m = this.modele(e.modele) || {}, b = bonusM(m, ["athletisme", "athletics"], "FOR"), r = d20(), total = r + b;
+      const def = Math.max(bonusPJ(fCible, "athletisme", "FOR"), bonusPJ(fCible, "acrobaties", "DEX"));
+      return { texte: `${e.nom} tente de bousculer ${fCible.nom} (${effetTxt}) : Athlétisme ${r} ${signe(b)} = ${total}. ${fCible.nom} résiste avec Athlétisme ou Acrobaties (DD ${total}).`,
+        jets: [{ perso: fCible.nom, nom: `Athlétisme ou Acrobaties contre la bousculade de ${e.nom} (DD ${total})`, expr: signe(def),
+          effet: { dd: total, carac: "FOR", source: `bousculade de ${e.nom}`, ...(aTerre ? { etat: "À terre" } : { pousse: e.nom }) } }] };
+    }
+    const fQui = ficheParNom(Partie.d.fiches || [], qui || ""), eCible = this.trouver(cible);
+    if (fQui && eCible) {
+      if (eCible.pv <= 0) return { texte: `${eCible.nom} est déjà hors de combat.` };
+      const m = this.modele(eCible.modele) || {};
+      const b = Math.max(bonusM(m, ["athletisme", "athletics"], "FOR"), bonusM(m, ["acrobaties", "acrobatics"], "DEX")), r = d20(), total = r + b;
+      return { texte: `${fQui.nom} tente de bousculer ${eCible.nom} (${effetTxt}) : ${eCible.nom} résiste avec ${r} ${signe(b)} = ${total}. ${fQui.nom} doit faire plus (DD ${total + 1}).`,
+        jets: [{ perso: fQui.nom, nom: `Athlétisme pour bousculer ${eCible.nom} (DD ${total + 1})`, expr: signe(bonusPJ(fQui, "athletisme", "FOR")),
+          bousculade: { cible: eCible.nom, aTerre, dd: total + 1 } }] };
+    }
+    return { texte: `Bousculade ignorée : « ${qui} » et « ${cible} » doivent être un personnage et un ennemi en jeu.` };
   },
   // [CAPACITE] Dragon rouge adulte | Souffle de feu | Varga, Lorien [/CAPACITE]
   capacite(texte) {
@@ -463,21 +663,30 @@ Object.assign(Combat, {
     if (e.pv <= 0) return { texte: `${e.nom} est hors de combat.` };
     const m = this.modele(e.modele) || {};
     const toutes = [...(m.actions || []), ...(m.traits || []), ...(m.reactions || []), ...(m.legendaires || [])];
-    const a = toutes.find(x => sansAccentsC(x.nom) === sansAccentsC(nomCap)) || toutes.find(x => x.nom && (sansAccentsC(x.nom).includes(sansAccentsC(nomCap)) || sansAccentsC(nomCap).includes(sansAccentsC(x.nom).replace(/\s*\(.*\)/, ""))));
+    const fr = x => typeof Bestiaire !== "undefined" && x.nom ? sansAccentsC(Bestiaire.attaqueFr(x.nom)).replace(/\s*\(.*\)/, "") : "";
+    const nc = sansAccentsC(nomCap);
+    const a = toutes.find(x => sansAccentsC(x.nom) === nc || (fr(x) && fr(x) === nc)) || toutes.find(x => x.nom && (sansAccentsC(x.nom).includes(nc) || nc.includes(sansAccentsC(x.nom).replace(/\s*\(.*\)/, "")) || (fr(x) && (fr(x).includes(nc) || nc.includes(fr(x))))));
+    const nomAff = x => (typeof Bestiaire !== "undefined" ? Bestiaire.attaqueFr(x) : x).replace(/\s*\(.*\)/, "");
+    // Sort du monstre (« Hold Person », « Incantation : Boule de feu ») : compté à part
+    if (!a || /^(spellcasting|incantation|sorts?|sorts innes)$/.test(sansAccentsC(a.nom).replace(/\s*\(.*\)/, ""))) {
+      const sp = this.sortMonstre(e, m, nomCap.replace(/^(spellcasting|incantation|sorts?( innés)?)\s*[:\-–]\s*/i, ""), ciblesTxt);
+      if (sp) { const lignes = this.debutTour(e, false); return { texte: [...lignes, sp.texte].join(" ; "), jets: sp.jets || [] }; }
+    }
     if (!a) return { texte: `${e.nom} n'a pas de capacité « ${nomCap} » (capacités : ${toutes.map(x => x.nom).filter(Boolean).join(", ")}).` };
     const legendaire = /legendaire/.test(sansAccentsC(mode)) || (m.legendaires || []).includes(a);
-    const lignes = this.debutTour(e, legendaire);
+    const reaction = (m.reactions || []).includes(a);
+    const lignes = reaction ? [] : this.debutTour(e, legendaire);
     const refus = this.autoriser(e, a, legendaire);
     if (refus) return { texte: [...lignes, refus].join(" ; ") };
     const effet = this.effetSauvegarde(a.texte);
     const jets = [];
-    let detail = `${e.nom} utilise ${a.nom.replace(/\s*\(.*\)/, "")}`;
+    let detail = `${e.nom} utilise ${nomAff(a.nom)}`;
     if (effet) {
       const total = effet.degats ? lancerJetMJ({ nom: "dégâts", expr: effet.degats.des }).total : 0;
       if (effet.degats) detail += ` : ${total} dégâts ${effet.degats.type} (${effet.degats.des}) en cas d'échec${effet.moitie ? ", la moitié en cas de réussite" : ""}`;
       detail += ` — sauvegarde de ${NOMS_CARACS[effet.carac]} DD ${effet.dd}`;
       const cibles = (ciblesTxt || "").split(/[,&]| et /).map(x => ficheParNom(Partie.d.fiches || [], x.trim())).filter(Boolean);
-      cibles.forEach(f => jets.push(this.jetSauvegardePJ(f, effet, a.nom.replace(/\s*\(.*\)/, ""), total)));
+      cibles.forEach(f => jets.push(this.jetSauvegardePJ(f, effet, nomAff(a.nom), total)));
       if (cibles.length) detail += ` : ${cibles.map(f => f.nom).join(", ")} ${cibles.length > 1 ? "doivent lancer leur" : "doit lancer sa"} sauvegarde`;
     }
     return { texte: [...lignes, detail + "."].join(" ; "), jets };
@@ -510,15 +719,16 @@ Combat.attaque = function (texte) {
     const effet = this.effetSauvegarde(a.texte);
     if (effet && (effet.etat || effet.degats)) {
       const total = effet.degats ? lancerJetMJ({ nom: "dégâts", expr: effet.degats.des }).total : 0;
-      jets.push(this.jetSauvegardePJ(f, effet, a.nom, total));
+      jets.push(this.jetSauvegardePJ(f, effet, typeof Bestiaire !== "undefined" ? Bestiaire.attaqueFr(a.nom) : a.nom, total));
       r.texte += ` ${f.nom} doit réussir une sauvegarde de ${NOMS_CARACS[effet.carac]} DD ${effet.dd}${effet.etat ? ` (sinon : ${effet.etat.toLowerCase()})` : ""}${effet.degats ? ` (${total} dégâts ${effet.degats.type} en cas d'échec)` : ""}.`;
-    } else if (/agripp/.test(sansAccentsC(a.texte)) && !/sauvegarde/.test(sansAccentsC(a.texte))) {
-      const dd = (a.texte.match(/évasion DD (\d+)/) || [])[1];
-      f.etats = [...new Set([...(f.etats || []), `Agrippé${dd ? ` (évasion DD ${dd})` : ""}`])];
+    } else if (/agripp|grappl/.test(sansAccentsC(a.texte)) && !/sauvegarde|saving throw/.test(sansAccentsC(a.texte))) {
+      const dd = (a.texte.match(/(?:évasion|escape)\s*(?:DD|DC)\s*(\d+)/i) || [])[1];
+      this.poserEtat(f, `Agrippé (par ${e.nom}${dd ? `, évasion DD ${dd}` : ""})`);
       r.texte += ` ${f.nom} est agrippé${dd ? ` (évasion DD ${dd})` : ""}.`;
     }
   }
   if (mods.raisons.length) r.texte += ` (${mods.raisons.join(", ")})`;
+  if (mods.aide) this.consommerAide(e);
   if (r.touche && f && r.degats) { const jc = this.jetConcentration(f, r.degats); if (jc) jets.push(jc); }
   return { ...r, texte: [...lignes, r.texte].join(" ; "), jets };
 };
@@ -567,12 +777,12 @@ Object.assign(Combat, {
     const m = this.modele(e.modele) || {}, b = this.bonusSauvegarde(m, carac);
     const mods = this.modificateursSauvegarde(e, carac);
     if (mods.echecAuto) return { reussi: false, texte: `${e.nom} — sauvegarde de ${NOMS_CARACS[carac]} DD ${dd} : RATÉE automatiquement (${mods.raisons.join(", ")})` };
-    const t1 = 1 + Math.floor(Math.random() * 20), t2 = 1 + Math.floor(Math.random() * 20), d = mods.av < 0 ? Math.min(t1, t2) : t1, total = d + b;
+    const t1 = 1 + Math.floor(Math.random() * 20), t2 = 1 + Math.floor(Math.random() * 20), d = mods.av < 0 ? Math.min(t1, t2) : mods.av > 0 ? Math.max(t1, t2) : t1, total = d + b;
     let reussi = total >= dd, texteR = reussi ? "RÉUSSIE" : "RATÉE";
     const rl = (m.traits || []).find(x => /resistance legendaire/i.test(sansAccentsC(x.nom)));
     if (rl && e.resistanceLegendaire == null) e.resistanceLegendaire = +((sansAccentsC(rl.nom).match(/\((\d+)/) || [])[1] || 3);
     if (!reussi && rl && e.resistanceLegendaire > 0) { e.resistanceLegendaire--; reussi = true; texteR = `RATÉE, mais RÉUSSIE grâce à la Résistance légendaire (${e.resistanceLegendaire} restante${e.resistanceLegendaire > 1 ? "s" : ""})`; }
-    return { reussi, texte: `${e.nom} — sauvegarde de ${NOMS_CARACS[carac]} DD ${dd} : ${mods.av < 0 ? `${t1} et ${t2} (désavantage : ${mods.raisons.join(", ")}) → ` : ""}${d} ${b >= 0 ? "+" : "−"} ${Math.abs(b)} = ${total} → ${texteR}` };
+    return { reussi, texte: `${e.nom} — sauvegarde de ${NOMS_CARACS[carac]} DD ${dd} : ${mods.av ? `${t1} et ${t2} (${mods.av > 0 ? "avantage" : "désavantage"} : ${mods.raisons.join(", ")}) → ` : ""}${d} ${b >= 0 ? "+" : "−"} ${Math.abs(b)} = ${total} → ${texteR}` };
   },
   // Sauvegarde de concentration après des dégâts (bouton 🎲 pour le joueur)
   jetConcentration(f, degats) {
@@ -600,10 +810,19 @@ Object.assign(Combat, {
     if (niveauSort > 0 && f.sortsPrepares?.length && infoPreparation(f) && !toujours && !f.sortsPrepares.map(x => sansAccentsC(renommerSort(x))).includes(nomVoulu) && !/rituel/i.test(option || ""))
       return { texte: `${f.nom} n'a pas préparé ${s ? s.nom : nomSortDemande} aujourd'hui : lancement IMPOSSIBLE (sorts préparés : ${f.sortsPrepares.join(", ")}).` };
     if (penalitesArmure(f).nonMaitrisee) return { texte: `${f.nom} porte une armure qu'il ne maîtrise pas : il ne peut pas lancer de sort.` };
+    // Sort lancé par une réaction (bouclier, contresort…) : une seule réaction par round
+    const enReaction = /reaction/.test(sansAccentsC(s?.temps || ""));
+    if (enReaction && this.reactionUtilisee(f.nom)) return { texte: `${f.nom} a déjà utilisé sa réaction ce round : ${s.nom} est IMPOSSIBLE. Aucun emplacement dépensé.` };
     // Grille : chaque cible doit être à portée du sort
     if (s && typeof Grille !== "undefined") {
       const horsPortee = (ciblesTxt || "").split(/[,;]/).map(x => x.trim()).filter(Boolean).map(c => Grille.porteeSort(f.nom, c, s.portee)).filter(Boolean);
       if (horsPortee.length) return { texte: `${f.nom} ne peut pas lancer ${s.nom} : ${horsPortee.join(" ; ")}. Aucun emplacement dépensé.` };
+    }
+    if (enReaction) this.utiliserReaction(f.nom);
+    else {
+      const bonusSort = /bonus/.test(sansAccentsC(s?.temps || "")), longSort = /minute|heure/.test(sansAccentsC(s?.temps || ""));
+      if (!longSort && !this.utiliserAction(f.nom, bonusSort ? "bonus" : "action"))
+        return { texte: `${f.nom} a déjà utilisé son ${bonusSort ? "action bonus" : "action"} ce tour : ${s ? s.nom : nomSortDemande} est IMPOSSIBLE maintenant (aucun emplacement dépensé). Il peut encore se déplacer${bonusSort ? " ou agir" : " ou utiliser son action bonus"}.` };
     }
     // Emplacement de sort (rituel : aucun, mais 10 minutes de plus)
     let niv = niveauSort;
@@ -657,7 +876,13 @@ Object.assign(Combat, {
           lignes.push(r.texte);
           const n = r.reussi ? (s.moitie ? Math.floor(total / 2) : 0) : total;
           if (n) lignes.push(this.degats(e.nom, n, s.degats.type, true).texte);
-          if (!r.reussi && !des) lignes.push(`${e.nom} subit l'effet du sort : applique-le avec [ETAT]`);
+          const etat = !r.reussi && this.etatDuSort(s);
+          if (etat) {
+            const repete = this.repeteDuSort(s);
+            this.poserEtat(e, etat);
+            this.ajouterEffet({ cible: e.nom, etat, lanceur: f.nom, sort: s.nom, conc: !!s.concentration, ...(repete ? { sauv: { carac, dd: l.dd } } : {}) });
+            lignes.push(`${e.nom} est ${etat.toLowerCase()}${repete ? " (nouvelle sauvegarde à la fin de chacun de ses tours, suivie par l'application)" : ""}${s.concentration ? ` tant que ${f.nom} se concentre` : ""}`);
+          } else if (!r.reussi && !des) lignes.push(`${e.nom} subit l'effet du sort : applique-le avec [ETAT]`);
         } else if (pj) jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: s.degats ? { type: s.degats.type } : null, moitie: !!s.moitie, etat: null }, s.nom, total));
       }
     } else if (s.soins) {
@@ -671,6 +896,7 @@ Object.assign(Combat, {
     } else {
       lignes.push(`${s.nom} (${s.ecole.toLowerCase()} niveau ${s.niveau}, portée ${s.portee}, durée ${s.duree}) : effet à appliquer selon le SRD — ${s.texte.slice(0, 350)}${s.texte.length > 350 ? "…" : ""}`);
     }
+    lignes.push(...this.nettoyer());
     return { texte: lignes.join(" ; ") + ".", jets };
   },
 });
@@ -733,3 +959,301 @@ Combat.degats = function (nom, quantite, type, magique) {
   if (r) r.texte += this.moral(r.e);
   return r;
 };
+
+// ================= Effets qui durent : concentration, sauvegardes répétées, durées, prises, Esquiver, Aider, obscurité =================
+// Partie.d.effets = [{ id, cible, etat, lanceur, sort, conc, sauv: { carac, dd }, fin: { quand: "fin" | "debut", de }, finRound }]
+const ETATS_TEXTE = { "jete a terre": "À terre", "jetee a terre": "À terre", "a terre": "À terre", "empoisonne": "Empoisonné", "paralyse": "Paralysé", "effraye": "Effrayé",
+  "charme": "Charmé", "aveugle": "Aveuglé", "etourdi": "Étourdi", "entrave": "Entravé", "petrifie": "Pétrifié", "assourdi": "Assourdi", "inconscient": "Inconscient", "neutralise": "Neutralisé" };
+const etatDepuisMot = mot => { const t = sansAccentsC(mot || "").replace(/(e?e?s?)$/, m => m); return Object.entries(ETATS_TEXTE).find(([k]) => t.startsWith(k))?.[1] || null; };
+ETATS.esquive = /^esquive/; ETATS.aide = /^aide\b/;
+
+Object.assign(Combat, {
+  effets() { return (Partie.d.effets ||= []); },
+  creature(nom) { return ficheParNom(Partie.d.fiches || [], nom || "") || this.trouver(nom || ""); },
+  poserEtat(cr, etat) { const k = sansAccentsC(etat).split(" (")[0]; cr.etats = [...(cr.etats || []).filter(e => sansAccentsC(e).split(" (")[0] !== k), etat]; },
+  oterEtat(cr, etat) { const k = sansAccentsC(etat).split(" (")[0]; cr.etats = (cr.etats || []).filter(e => sansAccentsC(e).split(" (")[0] !== k); },
+  ajouterEffet(x) {
+    // Un même état sur une même cible : le nouvel effet remplace l'ancien
+    Partie.d.effets = this.effets().filter(e => !(sansAccentsC(e.cible) === sansAccentsC(x.cible) && sansAccentsC(e.etat) === sansAccentsC(x.etat)));
+    const ef = { id: (Partie.d.idEffet = (Partie.d.idEffet || 0) + 1), creeTour: Partie.d.tours || 0, ...x };
+    this.effets().push(ef);
+    return ef;
+  },
+  finEffet(ef, raison) {
+    Partie.d.effets = this.effets().filter(e => e.id !== ef.id);
+    const cr = this.creature(ef.cible);
+    if (cr && !this.effets().some(e => sansAccentsC(e.cible) === sansAccentsC(ef.cible) && sansAccentsC(e.etat) === sansAccentsC(ef.etat))) this.oterEtat(cr, ef.etat);
+    return `fin de « ${ef.etat.replace(/\s*\(.*\)/, "")} » pour ${cr?.nom || ef.cible} (${raison})`;
+  },
+  // État d'un sort du SRD : « sous peine d'être paralysée », « pour ne pas être charmée »
+  etatDuSort(s) {
+    const t = sansAccentsC(s?.texte || "");
+    for (const m of t.matchAll(/(?:sous peine d |pour ne pas |ou d |et d )etre\s+((?:a terre|jetee? a terre|[a-z]+))/g)) { const e = etatDepuisMot(m[1]); if (e) return e; }
+    const m = t.match(/en cas d echec,? (?:la (?:cible|creature) )?est ([a-z]+)/);
+    if (m && etatDepuisMot(m[1])) return etatDepuisMot(m[1]);
+    return /tentez de charmer/.test(t) ? "Charmé" : null;
+  },
+  repeteDuSort(s) { return /a la fin de chacun de ses tours[^.]{0,120}(reiterer|refaire|retenter|nouveau jet|rejouer)/.test(sansAccentsC(s?.texte || "")); },
+
+  // Concentration : les effets d'un lanceur qui ne se concentre plus prennent fin ; une prise s'arrête si celui qui agrippe est hors de combat
+  nettoyer() {
+    const textes = [];
+    for (const ef of [...this.effets()]) {
+      const cible = this.creature(ef.cible);
+      if (!cible || (cible.pv ?? 1) <= 0 && this.trouver(ef.cible)) { Partie.d.effets = this.effets().filter(e => e.id !== ef.id); continue; }
+      if (!ef.conc) continue;
+      const l = this.creature(ef.lanceur);
+      const garde = l && (this.trouver(ef.lanceur) ? l.pv > 0 && l.concentration?.sort === ef.sort
+        : (l.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${ef.sort}`)));
+      if (!garde) textes.push(this.finEffet(ef, `${ef.lanceur} ne se concentre plus sur ${ef.sort}`));
+    }
+    const hors = c => !c || (c.pv ?? 1) <= 0 || ["paralyse", "etourdi", "inconscient", "petrifie", "neutralise"].some(k => aEtat(c.etats, k));
+    for (const cr of [...(Partie.d.fiches || []), ...this.ennemis()]) {
+      const p = (cr.etats || []).find(e => /^agripp/i.test(e) && /\(par ([^,)]+)/i.test(e));
+      if (!p) continue;
+      const qui = p.match(/\(par ([^,)]+)/i)[1].trim();
+      if (hors(this.creature(qui))) { this.oterEtat(cr, "Agrippé"); textes.push(`${cr.nom} n'est plus agrippé (${qui} ne peut plus le tenir)`); }
+    }
+    return textes;
+  },
+
+  // Durée écrite par le MJ dans [ETAT] : « Effrayé (fin du prochain tour de Gobelin 1) », « Paralysé (sauvegarde Sagesse DD 13) », « Empoisonné (1 minute) »
+  dureeEtat(cr, brut) {
+    const m = brut.match(/^(.*?)\s*\((.*)\)\s*$/);
+    if (!m) return null;
+    const p = sansAccentsC(m[2]);
+    const sauv = p.match(/(?:sauvegarde|js)\s+(?:de\s+)?(force|dexterite|constitution|intelligence|sagesse|charisme)\s+dd\s*(\d+)/);
+    const fin = p.match(/(fin|debut) (?:du |de son )?(?:prochain )?tour(?: de (.+))?/);
+    const rounds = p.match(/(\d+)\s*(round|tour|minute)/);
+    if (!sauv && !fin && !rounds) return null;
+    const etat = m[1].charAt(0).toUpperCase() + m[1].slice(1);
+    const x = { cible: cr.nom, etat };
+    if (sauv) x.sauv = { carac: NOMS_CARAC_LONGS[sauv[1]], dd: +sauv[2] };
+    if (fin) x.fin = { quand: fin[1], de: (fin[2] || "").trim() ? (this.creature(fin[2].trim())?.nom || fin[2].trim()) : cr.nom };
+    if (rounds && !fin) x.finRound = (Partie.d.round || 0) + +rounds[1] * (rounds[2] === "minute" ? 10 : 1);
+    this.ajouterEffet(x);
+    return etat;
+  },
+
+  // Fins et débuts de tour entre le tour précédent et le nouveau, dans l'ordre d'initiative
+  finsDeTour(ordreNoms, ancien, nouveau) {
+    const textes = [], jets = [];
+    const idx = n => ordreNoms.findIndex(x => sansAccentsC(x) === sansAccentsC(n));
+    const i = idx(ancien), j = idx(nouveau);
+    if (i >= 0 && j >= 0 && i !== j) {
+      const finis = [];
+      for (let k = i; k !== j; k = (k + 1) % ordreNoms.length) finis.push(ordreNoms[k]);
+      const debuts = [...finis.slice(1), ordreNoms[j]];
+      const meme = (a, b) => sansAccentsC(a || "") === sansAccentsC(b || "");
+      for (const nom of finis) {
+        for (const ef of [...this.effets()]) {
+          // « Fin de son prochain tour » : un tour terminé dans la réponse même qui crée l'effet ne compte pas
+          if (ef.fin?.quand === "fin" && meme(ef.fin.de, nom) && ef.creeTour !== (Partie.d.tours || 0)) { textes.push(this.finEffet(ef, `fin du tour de ${nom}`)); continue; }
+          if (!ef.sauv || !meme(ef.cible, nom)) continue;
+          const e = this.trouver(nom), f = !e && ficheParNom(Partie.d.fiches || [], nom);
+          const source = ef.sort || ef.etat.toLowerCase();
+          if (e && e.pv > 0) {
+            const r = this.sauvegardeMonstre(e, ef.sauv.carac, ef.sauv.dd);
+            textes.push(`Fin du tour de ${e.nom}, nouvelle sauvegarde contre ${source} : ${r.texte}${r.reussi ? " ; " + this.finEffet(ef, "sauvegarde réussie") : ` ; ${e.nom} reste ${ef.etat.toLowerCase()}`}`);
+          } else if (f && (f.pv ?? 0) > 0) {
+            jets.push({ ...this.jetSauvegardePJ(f, { carac: ef.sauv.carac, dd: ef.sauv.dd, finEffet: ef.id }, source, 0),
+              nom: `Fin de ton tour : sauvegarde de ${NOMS_CARACS[ef.sauv.carac]} contre ${source} (DD ${ef.sauv.dd})` });
+            textes.push(`Fin du tour de ${f.nom} : il retente sa sauvegarde contre ${source} (bouton 🎲 créé par l'application)`);
+          }
+        }
+      }
+      for (const nom of debuts) for (const ef of [...this.effets()]) if (ef.fin?.quand === "debut" && meme(ef.fin.de, nom)) textes.push(this.finEffet(ef, `début du tour de ${nom}`));
+    }
+    for (const ef of [...this.effets()]) if (ef.finRound && (Partie.d.round || 0) >= ef.finRound) textes.push(this.finEffet(ef, "durée écoulée"));
+    textes.push(...this.nettoyer());
+    return { textes, jets };
+  },
+
+  // ---------- Obscurité : la grille connaît les zones sombres ; le groupe porte une lumière (12 m), comme pour le brouillard de la carte ----------
+  visionNoir(cr) {
+    if (!cr) return 0;
+    const f = ficheParNom(Partie.d.fiches || [], cr.nom || "");
+    if (f) return parseFloat(((f.sens || (typeof sensDePeuple === "function" ? sensDePeuple(f.peuple) : "")) || "").match(/noir (\d+)/)?.[1] || "0");
+    const m = this.modele(cr.modele) || {}, s = sansAccentsC(m.sens || "");
+    let best = 0;
+    for (const x of s.matchAll(/(?:vision dans le noir|vision aveugle|vision veritable|perception des vibrations)\s*(\d+(?:,\d+)?)\s*m/g)) best = Math.max(best, parseFloat(x[1].replace(",", ".")));
+    for (const x of s.matchAll(/(?:darkvision|blindsight|truesight|tremorsense)\s*(\d+)\s*(?:ft|pieds)/g)) best = Math.max(best, +x[1] * 0.3);
+    return best;
+  },
+  // A voit-il B ? (null : pas de carte tactique pour en juger)
+  voit(a, b) {
+    if (typeof Grille === "undefined" || !a?.nom || !b?.nom) return null;
+    try {
+      const { nom, positions } = Grille.carte();
+      if (!nom || !Grille.aDisposition(nom) || !positions?.length) return null;
+      const T = Grille.terrain(nom), pb = Grille.pion(b.nom, positions);
+      if (!T || !pb || !Grille.pion(a.nom, positions)) return null;
+      const B = Grille.celluleDe(pb, nom);
+      if (Grille.lumiereEn(T, B.c, B.r) !== "sombre") return true;
+      if ((Partie.d.fiches || []).some(f => { const d = Grille.entre(f.nom, b.nom); return d != null && d <= 12; })) return true;   // éclairé par la lumière du groupe
+      const d = Grille.entre(a.nom, b.nom);
+      return d != null && d <= this.visionNoir(a);
+    } catch (e) { return null; }
+  },
+  consommerAide(cr) { for (const ef of this.effets().filter(e => sansAccentsC(e.cible) === sansAccentsC(cr.nom) && /^aide/i.test(e.etat))) this.finEffet(ef, "aide utilisée"); this.oterEtat(cr, "Aidé"); },
+
+  // ---------- [ACTION] Varga | Esquiver ; Varga | Aider | Lorien ; Varga | Empoigner | Gobelin 1 ; Varga | Se libérer [/ACTION] ----------
+  actionSpeciale(texte) {
+    const [qui, quoi, cibleTxt] = texte.split("|").map(x => (x || "").trim());
+    const cr = this.creature(qui), q = sansAccentsC(quoi);
+    if (!cr) return { texte: `Action ignorée : « ${qui} » n'est ni un personnage ni un ennemi en jeu.` };
+    if ((cr.pv ?? 1) <= 0) return { texte: `${cr.nom} est hors de combat.` };
+    if (/esquiv|aid|empoign|agripp|saisi|liber|evad|echapp/.test(q) && !this.utiliserAction(cr.nom))
+      return { texte: `${cr.nom} a déjà utilisé son action ce tour : « ${quoi} » est IMPOSSIBLE. Il peut encore se déplacer ou utiliser son action bonus.` };
+    if (/esquiv/.test(q)) {
+      this.poserEtat(cr, "Esquive");
+      this.ajouterEffet({ cible: cr.nom, etat: "Esquive", fin: { quand: "debut", de: cr.nom } });
+      return { texte: `${cr.nom} esquive jusqu'au début de son prochain tour : les attaques contre lui ont un désavantage (s'il voit l'attaquant) et il a l'avantage aux sauvegardes de Dextérité.` };
+    }
+    if (/aid/.test(q)) {
+      const allie = this.creature(cibleTxt);
+      if (!allie) return { texte: `Aider : « ${cibleTxt} » introuvable.` };
+      this.poserEtat(allie, `Aidé (par ${cr.nom})`);
+      this.ajouterEffet({ cible: allie.nom, etat: `Aidé (par ${cr.nom})`, fin: { quand: "debut", de: cr.nom } });
+      return { texte: `${cr.nom} aide ${allie.nom} : avantage à sa prochaine attaque (ou à son prochain test), avant le début du prochain tour de ${cr.nom}.` };
+    }
+    if (/empoign|agripp|saisi/.test(q)) return this.opposer(cr, this.creature(cibleTxt), "prise");
+    if (/liber|evad|echapp/.test(q)) {
+      const p = (cr.etats || []).find(e => /^agripp/i.test(e));
+      if (!p) return { texte: `${cr.nom} n'est pas agrippé.` };
+      const dd = +((p.match(/(?:evasion|évasion|escape)\s*(?:DD|DC)?\s*(\d+)/i) || [])[1] || 0);
+      const qui2 = (p.match(/\(par ([^,)]+)/i) || [])[1]?.trim();
+      const f = ficheParNom(Partie.d.fiches || [], cr.nom);
+      if (f && dd) return { texte: `${f.nom} tente de se libérer (évasion DD ${dd}) : Athlétisme ou Acrobaties.`,
+        jets: [{ perso: f.nom, nom: `Athlétisme ou Acrobaties pour se libérer (DD ${dd})`, expr: signe(this.bonusComp(f, ["athletisme", "acrobaties"])), effet: { dd, carac: "FOR", liberation: true, source: "la prise" } }] };
+      return this.opposer(cr, qui2 ? this.creature(qui2) : null, "evasion");
+    }
+    return { texte: `Action « ${quoi} » inconnue (Esquiver, Aider, Empoigner, Se libérer).` };
+  },
+  // Meilleur bonus parmi des compétences (personnage : sa fiche ; monstre : son profil)
+  bonusComp(cr, comps) {
+    const f = ficheParNom(Partie.d.fiches || [], cr.nom || "");
+    const carac = c => /acrobat/.test(c) ? "DEX" : "FOR";
+    if (f) return Math.max(...comps.map(c => { const l = (f.competences || []).find(x => sansAccentsC(x).startsWith(c)); return l ? +((l.match(/[+-]\s*\d+/) || ["+0"])[0].replace(/\s/g, "")) : modificateur(f.caracs?.[carac(c)] ?? 10); }));
+    const m = this.modele(cr.modele) || {}, t = sansAccentsC(m.competences || "");
+    const en = { athletisme: "athletics", acrobaties: "acrobatics" };
+    return Math.max(...comps.map(c => { const x = t.match(new RegExp(`(?:${c}|${en[c]})\\s*([+-]\\s*\\d+)`)); return x ? +x[1].replace(/\s/g, "") : modificateur(m.caracs?.[carac(c)] ?? 10); }));
+  },
+  // Empoigner (Athlétisme contre Athlétisme ou Acrobaties) et s'en libérer (l'inverse) : l'application lance pour le monstre, le joueur lance son dé
+  opposer(a, b, type) {
+    if (!a || !b) return { texte: `${type === "prise" ? "Empoigner" : "Se libérer"} : il faut un personnage et un ennemi en jeu.` };
+    const fa = ficheParNom(Partie.d.fiches || [], a.nom), fb = ficheParNom(Partie.d.fiches || [], b.nom);
+    if (!!fa === !!fb) return { texte: `${type === "prise" ? "Empoigner" : "Se libérer"} : il faut un personnage et un ennemi.` };
+    const d20 = 1 + Math.floor(Math.random() * 20);
+    const compsA = type === "prise" ? ["athletisme"] : ["athletisme", "acrobaties"], compsB = type === "prise" ? ["athletisme", "acrobaties"] : ["athletisme"];
+    if (fa) {
+      // Le personnage agit : l'ennemi se défend (le personnage doit faire plus, l'égalité garde la situation)
+      const b2 = this.bonusComp(b, compsB), t = d20 + b2;
+      return { texte: `${fa.nom} tente ${type === "prise" ? "d'empoigner" : "d'échapper à la prise de"} ${b.nom} : ${b.nom} oppose ${d20} ${signe(b2)} = ${t}. ${fa.nom} doit faire ${t + 1} ou plus.`,
+        jets: [{ perso: fa.nom, nom: `${type === "prise" ? "Athlétisme pour empoigner" : "Athlétisme ou Acrobaties pour échapper à"} ${b.nom} (DD ${t + 1})`, expr: signe(this.bonusComp(fa, compsA)), opposition: { type, cible: b.nom, dd: t + 1 } }] };
+    }
+    // Le monstre agit : il lance son dé, le personnage résiste (l'égalité garde la situation : il lui faut au moins le total)
+    if (b.pv <= 0) return { texte: `${b.nom} est hors de combat.` };
+    const ba = this.bonusComp(a, compsA), t = d20 + ba;
+    const effet = type === "prise" ? { dd: t, carac: "FOR", source: `la prise de ${a.nom}`, etat: `Agrippé (par ${a.nom})` } : { dd: t, carac: "FOR", source: `l'évasion de ${a.nom}`, maintien: a.nom };
+    return { texte: `${a.nom} ${type === "prise" ? `tente d'empoigner ${fb.nom}` : `tente d'échapper à la prise de ${fb.nom}`} : ${d20} ${signe(ba)} = ${t}. ${fb.nom} résiste (DD ${t}).`,
+      jets: [{ perso: fb.nom, nom: `${type === "prise" ? "Athlétisme ou Acrobaties contre la prise de" : "Athlétisme pour retenir"} ${a.nom} (DD ${t})`, expr: signe(this.bonusComp(fb, compsB)), effet }] };
+  },
+  // Résultat d'un jet d'opposition lancé par un joueur (bousculade, prise, évasion)
+  resoudreOpposition(j, res) {
+    const b = j.bousculade || j.opposition, cibleE = this.trouver(b.cible), reussi = !res.echecAuto && res.total >= b.dd;
+    let t;
+    if (j.bousculade) {
+      if (reussi && cibleE && b.aTerre) this.poserEtat(cibleE, "À terre");
+      t = reussi ? `${cibleE?.nom || b.cible} est ${b.aTerre ? "jeté à terre" : "repoussé de 1,5 m (déplace son pion d'une case)"}` : `${cibleE?.nom || b.cible} tient bon`;
+      return { bon: reussi, texte: reussi ? "Réussi !" : "Raté…", pourMJ: `bousculade ${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${b.dd}) : ${t}` };
+    }
+    const f = ficheParNom(Partie.d.fiches || [], j.perso);
+    if (b.type === "prise") { if (reussi && cibleE) this.poserEtat(cibleE, `Agrippé (par ${f?.nom || j.perso})`); t = reussi ? `${b.cible} est agrippé (vitesse 0)` : `${b.cible} lui échappe`; }
+    else { if (reussi && f) this.oterEtat(f, "Agrippé"); t = reussi ? `${f?.nom || j.perso} se libère de ${b.cible}` : `${b.cible} le retient`; }
+    return { bon: reussi, texte: reussi ? "Réussi !" : "Raté…", pourMJ: `${b.type === "prise" ? "empoigner" : "se libérer"} ${reussi ? "RÉUSSI" : "RATÉ"} (DD ${b.dd}) : ${t}` };
+  },
+
+  // ---------- Mémoire des ennemis qui survivent (nommés ou en fuite) jusqu'au prochain repos long ----------
+  memoriserSurvivants() {
+    const s = (Partie.d.survivants ||= {});
+    for (const e of this.ennemis().filter(x => x.pv > 0 && (x.nomPropre || (x.etats || []).some(t => /en fuite|rendu/i.test(t))))) {
+      s[e.nomPropre ? sansAccentsC(e.nom) : "modele:" + sansAccentsC(e.modele)] = { pv: e.pv, usages: e.usages, sortsJour: e.sortsJour, emplacements: e.emplacements, resistanceLegendaire: e.resistanceLegendaire };
+    }
+    // Les effets portés par des ennemis ou lancés par eux s'arrêtent avec le combat
+    Partie.d.effets = this.effets().filter(ef => !this.trouver(ef.cible) && !(ef.conc && this.trouver(ef.lanceur)));
+    for (const f of Partie.d.fiches || []) f.etats = (f.etats || []).filter(t => !/^(agripp|esquive|aide)/i.test(sansAccentsC(t)));
+  },
+  restaurerSurvivant(e) {
+    const s = Partie.d.survivants || {}, k = e.nomPropre ? sansAccentsC(e.nom) : "modele:" + sansAccentsC(e.modele), m = s[k];
+    if (!m) return false;
+    Object.assign(e, Object.fromEntries(Object.entries(m).filter(([, v]) => v != null)));
+    delete s[k];
+    return true;
+  },
+});
+
+// Ajout d'ennemis : un ennemi qui revient garde ses blessures et ses capacités dépensées
+const ajouterSansMemoire = Combat.ajouter.bind(Combat);
+Combat.ajouter = function (texte, notifications) {
+  const avant = new Set(this.ennemis().map(e => e.nom));
+  const r = ajouterSansMemoire(texte, notifications);
+  for (const e of this.ennemis().filter(x => !avant.has(x.nom))) if (this.restaurerSurvivant(e)) notifications?.push(`🩸 ${e.nom} revient avec ${e.pv}/${e.pvMax} PV et ses capacités déjà dépensées`);
+  return r;
+};
+
+// Dégâts infligés à un ennemi : sauvegarde de concentration (DD 10 ou moitié des dégâts), fin des prises et des sorts à 0 PV
+const degatsSansConcentration = Combat.degats.bind(Combat);
+Combat.degats = function (nom, quantite, type, magique) {
+  const r = degatsSansConcentration(nom, quantite, type, magique);
+  if (!r) return r;
+  const e = r.e;
+  if (e.concentration && r.n > 0) {
+    if (e.pv <= 0) { r.texte += ` ; ${e.nom} perd sa concentration sur ${e.concentration.nom}`; delete e.concentration; }
+    else {
+      const dd = Math.max(10, Math.floor(r.n / 2)), s = this.sauvegardeMonstre(e, "CON", dd);
+      r.texte += ` ; concentration sur ${e.concentration.nom} : ${s.texte}${s.reussi ? "" : ` → ${e.nom} PERD sa concentration`}`;
+      if (!s.reussi) delete e.concentration;
+    }
+  }
+  const fins = this.nettoyer();
+  if (fins.length) r.texte += " ; " + fins.join(" ; ");
+  return r;
+};
+
+// ================= Tour d'un personnage : déplacement, action et action bonus, en plusieurs messages =================
+// Partie.d.tourPJ = { nom, attaques, autres (actions autres qu'Attaquer), bonus, actionsMax (2 avec Fougue), fini }
+Object.assign(Combat, {
+  tourEnCours(nom) { const t = Partie.d.tourPJ; return t && sansAccentsC(t.nom) === sansAccentsC(nom || "") ? t : null; },
+  parAction(nom) { const f = ficheParNom(Partie.d.fiches || [], nom || ""); return f && typeof attaquesParAction === "function" ? Math.max(1, attaquesParAction(f)) : 1; },
+  actionsUtilisees(t) { return (t.autres || 0) + (t.attaques ? Math.ceil(Math.min(t.attaques, this.parAction(t.nom) * (t.actionsMax || 1)) / this.parAction(t.nom)) : 0); },
+  // Une action (ou action bonus) autre qu'une attaque : refusée si elle est déjà utilisée ce tour
+  utiliserAction(nom, type = "action") {
+    const t = this.tourEnCours(nom);
+    if (!t) return true;
+    if (type === "bonus") { if (t.bonus) return false; t.bonus = true; return true; }
+    if (this.actionsUtilisees(t) >= (t.actionsMax || 1)) return false;
+    t.autres = (t.autres || 0) + 1;
+    return true;
+  },
+  // Attaques permises ce tour : celles de l'action Attaquer (×2 avec Fougue), +1 avec l'action bonus
+  attaquesPermises(nom) {
+    const t = this.tourEnCours(nom);
+    if (!t) return Infinity;
+    return this.parAction(nom) * Math.max(0, (t.actionsMax || 1) - (t.autres || 0)) + (t.bonus ? 0 : 1);
+  },
+  resumeTour(nom) {
+    const t = this.tourEnCours(nom);
+    if (!t) return null;
+    const reste = typeof Grille !== "undefined" && Grille.resteDeplacement ? Grille.resteDeplacement(t.nom) : null;
+    const par = this.parAction(t.nom), utilisees = this.actionsUtilisees(t);
+    const attaquesRestantes = t.attaques && t.attaques % par && utilisees <= (t.actionsMax || 1) ? par - (t.attaques % par) : 0;
+    return { nom: t.nom, action: utilisees < (t.actionsMax || 1), attaquesRestantes, bonus: !t.bonus, reste };
+  },
+  contexteTour() {
+    const r = Partie.d.tourPJ && this.resumeTour(Partie.d.tourPJ.nom);
+    if (!r) return "";
+    const m = r.reste != null ? `${String(r.reste).replace(".", ",")} m de déplacement` : "son déplacement";
+    return `[TOUR EN COURS — ${r.nom}] il lui reste : ${r.action ? "son ACTION" : r.attaquesRestantes ? `${r.attaquesRestantes} attaque(s) de son action Attaquer` : "plus d'action"}, ${r.bonus ? "son action bonus (si un pouvoir le permet)" : "plus d'action bonus"}, ${m}. Son tour ne finit que quand il a utilisé son action et n'annonce plus rien, ou quand il dit qu'il a fini.`;
+  },
+});

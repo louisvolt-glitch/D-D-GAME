@@ -68,12 +68,14 @@ const Partie = {
     const ecrire = () => localStorage.setItem("dnd_campagne_" + id, JSON.stringify(d));
     try { ecrire(); }
     catch {
-      // Stockage plein : on raccourcit l'historique et on réessaie.
+      // Stockage plein : on raccourcit l'historique et on réessaie (et on prévient la table)
+      this.stockagePlein = true;
       d.historique = d.historique.split("\n").slice(-400).join("\n");
       try { ecrire(); } catch {}
     }
     const liste = this.index().filter(c => c.id !== id);
-    liste.unshift({ id, titre: d.titre || "Campagne sans titre", majLe: d.majLe, groupe: nomsGroupe(d) });
+    liste.unshift({ id, titre: d.titre || "Campagne sans titre", majLe: d.majLe, groupe: nomsGroupe(d), terminee: !!d.trame?.terminee,
+                    etape: d.trame && !d.trame.terminee && etapesTrame(d.trame) ? `${Math.min(d.trame.etape, etapesTrame(d.trame))}/${etapesTrame(d.trame)}` : "" });
     this.ecrireIndex(liste);
   },
   sauver() {
@@ -85,6 +87,35 @@ const Partie = {
     this.enregistrer(this.id, this.d);
   },
   aDuContenu() { return !!(this.d && (this.d.historique.trim() || this.d.dernier)); },
+  // Place occupée dans la mémoire du navigateur (environ 5 Mo au total) : total et par campagne, en octets
+  LIMITE_STOCKAGE: 5 * 1024 * 1024,
+  tailleStockage() {
+    let total = 0; const parCampagne = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i), v = localStorage.getItem(k) || "", o = (k.length + v.length) * 2;
+        total += o;
+        if (k.startsWith("dnd_campagne_")) parCampagne[k.slice(13)] = o;
+      }
+    } catch {}
+    return { total, parCampagne, part: total / this.LIMITE_STOCKAGE };
+  },
+  telecharger(json, nom) {
+    if (window.AndroidApp?.exporter) { window.AndroidApp.exporter(json, nom); return; }
+    const blob = new Blob([json], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = nom; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  },
+  // Aventures terminées (sauf celle en cours) : exportées dans un seul fichier, puis retirées de l'appareil
+  archiverTerminees() {
+    const ids = this.index().filter(c => c.terminee && c.id !== this.id).map(c => c.id);
+    const campagnes = ids.map(id => this.lire(id)).filter(Boolean);
+    if (!campagnes.length) return 0;
+    this.telecharger(JSON.stringify({ campagnes }, null, 1), `dnd_aventures_terminees_${new Date().toISOString().slice(0, 10)}.json`);
+    for (const id of ids) this.supprimer(id);
+    return campagnes.length;
+  },
   nouvelle(donnees) {
     this.d = Object.assign(this.vide(), donnees);
     this.id = this.nouvelId();
@@ -119,20 +150,17 @@ const Partie = {
   },
   exporter() {
     this.d.exportTours = this.d.tours; this.sauver();
-    const json = JSON.stringify(this.d, null, 2);
-    const nom = `dnd_${this.nomFichier()}_${new Date().toISOString().slice(0, 10)}.json`;
     // Dans l'application Google TV, c'est l'appli qui enregistre le fichier (dossier Téléchargements)
-    if (window.AndroidApp?.exporter) { window.AndroidApp.exporter(json, nom); return; }
-    const blob = new Blob([json], { type: "application/json" });
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
-    a.download = nom;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    this.telecharger(JSON.stringify(this.d, null, 2), `dnd_${this.nomFichier()}_${new Date().toISOString().slice(0, 10)}.json`);
   },
   // Une sauvegarde importée devient une nouvelle campagne (elle n'écrase rien)
   async importer(fichier) {
     const d = JSON.parse(await fichier.text());
+    // Archive de plusieurs aventures terminées : elles reviennent dans la liste, sans changer la partie en cours
+    if (Array.isArray(d.campagnes)) {
+      for (const c of d.campagnes) this.enregistrer(this.nouvelId(), Object.assign(this.vide(), c));
+      return d.campagnes.length;
+    }
     delete d.archive; delete d.optionsScenes; delete d.optionsListe;
     d.titre = d.titre || titreDepuisHistorique(d.historique || "") || "Campagne importée";
     this.nouvelle(d);
@@ -196,8 +224,18 @@ async function empreinte(texte) {
 
 const attendre = ms => new Promise(ok => setTimeout(ok, ms));
 
+// Modèle ElevenLabs : v3 (tons : chuchote, crie, rit…) par défaut, v2 si choisi dans les réglages ou si v3 est refusé
+let v3Refuse = false;
+function modeleVoix() { return v3Refuse || Reglages.lire().modeleVoix === "v2" ? "eleven_multilingual_v2" : "eleven_v3"; }
+const TONS_V3 = { chuchote: "whispers", murmure: "whispers", crie: "shouts", hurle: "shouts", rit: "laughs", ricane: "chuckles", soupire: "sighs",
+  pleure: "crying", sanglote: "crying", colere: "angry", furieux: "angry", peur: "scared", effraye: "scared", triste: "sad", moqueur: "sarcastic",
+  sarcastique: "sarcastic", menacant: "menacing", excite: "excited", joyeux: "happy", fatigue: "tired", essouffle: "panting" };
 async function syntheseVocale(texte, voiceId, essai = 0) {
-  const cle = await empreinte(`${voiceId}_${texte}`);
+  const modele = modeleVoix();
+  // Tons ⟪…⟫ : balises v3 entre crochets ([whispers]…), ou rien en v2
+  texte = String(texte).replace(/⟪([^⟫]*)⟫/g, (_, x) => { const tag = TONS_V3[sansAccentsMJ(x).replace(/\s+/g, "")]; return modele === "eleven_v3" && tag ? ` ⟦${tag}⟧ ` : " "; });
+  texte = nettoyerPourVoix(texte).replace(/⟦(\w+)⟧/g, "[$1]").replace(/\s{2,}/g, " ").trim();
+  const cle = await empreinte(`${voiceId}_${modele}_${texte}`);
   let cache = null;
   if (cle && "caches" in window) {
     try {
@@ -209,12 +247,17 @@ async function syntheseVocale(texte, voiceId, essai = 0) {
   const rep = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "xi-api-key": Reglages.lire().eleven, "Accept": "audio/mpeg" },
-    body: JSON.stringify({ text: texte, model_id: "eleven_multilingual_v2" }),
+    body: JSON.stringify({ text: texte, model_id: modele }),
   });
   if (!rep.ok) {
     let detail = {};
     try { const j = await rep.json(); detail = typeof j.detail === "object" ? j.detail : { message: String(j.detail || "") }; } catch {}
     const code = `${detail.status || ""} ${detail.message || ""}`;
+    // Modèle v3 indisponible sur ce compte : on repasse en v2 pour toute la session
+    if (modele === "eleven_v3" && (rep.status === 400 || rep.status === 403 || rep.status === 422) && /model|v3/i.test(code)) {
+      v3Refuse = true; console.warn("ElevenLabs v3 refusé, retour au modèle v2 :", code);
+      return syntheseVocale(texte.replace(/\[(\w+)\]/g, ""), voiceId, essai);
+    }
     if (rep.status === 429 || /concurrent|rate.?limit|busy/i.test(code)) {
       if (essai < 4) { await attendre(1500 * (essai + 1)); return syntheseVocale(texte, voiceId, essai + 1); }
       throw new Error("ElevenLabs surchargé (trop de demandes)");
@@ -233,7 +276,7 @@ async function syntheseVocale(texte, voiceId, essai = 0) {
 }
 
 // ---------- Son : voix + ambiance en boucle + effet sonore ----------
-const MUSIQUE_MENU = "ambiance_base.mp3";   // musique des menus et de la préparation (dossier assets/ambiances)
+const MUSIQUE_MENU = "menu_theme.mp3";   // musique des menus et de la préparation (dossier assets/ambiances)
 const Son = {
   ctx: null, ambiance: null, ambianceNom: null, sources: [], buffersCache: {}, derniere: null, jeton: 0, minuterie: null,
 
@@ -289,7 +332,25 @@ const Son = {
       this.ambiance = { src, gain };
     } catch (e) { console.warn(e); }
   },
-  changerAmbiance(nomCarte) { return this.fond(MJ.AMBIANCES_CONFIG[nomCarte] || MJ.AMBIANCE_DEFAUT, 0.15); },
+  // Ambiance de la scène : musique de combat > ambiance imposée par le MJ > ambiance de la carte > du décor > par défaut
+  choisirAmbiance(nomCarte) {
+    const d = (typeof Partie !== "undefined" && Partie.d) || {};
+    let combat = false; try { combat = typeof enCombat === "function" && enCombat(); } catch {}
+    if (combat && MJ.AMBIANCE_COMBAT) return MJ.AMBIANCE_COMBAT;
+    if (d.ambianceMJ) return d.ambianceMJ;
+    if (MJ.AMBIANCES_CONFIG[nomCarte]) return MJ.AMBIANCES_CONFIG[nomCarte];
+    const decor = nomCarte === "aucune" || !nomCarte ? d.decorAmbiance : null;
+    return (decor && MJ.AMBIANCES_DECORS?.[decor]) || MJ.AMBIANCE_DEFAUT;
+  },
+  changerAmbiance(nomCarte) { const f = this.choisirAmbiance(nomCarte); return this.fond(f, f === MJ.AMBIANCE_COMBAT ? 0.2 : 0.15); },
+  // Tous les effets sonores chargés d'avance (~2 Mo) : le premier coup d'épée n'arrive pas en retard
+  prechargerTout() {
+    for (const f of new Set(Object.values(MJ.SFX_CONTEXTUELS || {}))) this.fichier(`assets/sons/${f}`).catch(() => {});
+  },
+  // Bruit des dés 3D : un par dé (3 au plus), décalés comme les dés
+  desLances(n = 1) {
+    for (let k = 0; k < Math.min(3, Math.max(1, n)); k++) this.minuteriesDes = setTimeout(() => this.effet("dice_roll"), k * 140);
+  },
   musiqueMenu() { if (!this.audio().menu) { this.arreterFond(); return; } return this.fond(MUSIQUE_MENU, 0.4); },
   // Coupe la musique pendant qu'on parle dans la manette
   sourdine(active) {
@@ -311,13 +372,14 @@ const Son = {
     this.arreterVoix();
     const jeton = this.jeton, ctx = this.contexte();
     this.changerAmbiance(nomCarte);
-    this.effet(nomSfx);
+    segments = segmentsAvecSfx(segments, nomSfx);
+    this.prechargerSfx(segments);
     const aLire = segments.map((s, i) => ({ ...s, i })).filter(s => !["etat_groupe", "conseil_mj"].includes(s.role) && nettoyerPourVoix(s.texte));
     // Réglages > Audio : narration coupée, ou voix de l'appareil au lieu d'ElevenLabs
     const narration = this.audio().narration;
-    if (narration === "aucune" || !aLire.length) { this.derniere = { segments: aLire, nomSfx, buffers: null, surSegment, muet: true }; surSegment(-1); return { mode: "aucune" }; }
+    if (narration === "aucune" || !aLire.length) { this.derniere = { segments: aLire.length ? aLire : segments, nomSfx: null, buffers: null, surSegment, muet: true }; this.sfxSansVoix(this.derniere.segments); surSegment(-1); return { mode: "aucune" }; }
     if (narration === "appareil") {
-      this.derniere = { segments: aLire, nomSfx, buffers: null, surSegment };
+      this.derniere = { segments: aLire, nomSfx: null, buffers: null, surSegment };
       this.voixNavigateur(aLire, true, surSegment);
       return { mode: "navigateur" };
     }
@@ -325,8 +387,8 @@ const Son = {
     const buffers = [];
     let t = ctx.currentTime + 0.1;
     for (let k = 0; k < aLire.length; k++) {
-      const texte = nettoyerPourVoix(aLire[k].texte);
-      const voix = MJ.VOIX_CONFIG[aLire[k].role] || MJ.VOIX_DEFAUT;
+      const texte = aLire[k].voix || nettoyerPourVoix(aLire[k].texte);
+      const voix = voixDuRole(aLire[k].role);
       let audio = null, erreur = null;
       try { audio = await syntheseVocale(texte, voix); }
       catch (e) {
@@ -341,23 +403,25 @@ const Son = {
         const reste = aLire.slice(k);
         this.minuterie = setTimeout(() => { if (jeton === this.jeton) this.voixNavigateur(reste, false, surSegment); },
                                     Math.max(0, (t - ctx.currentTime) * 1000));
-        this.derniere = { segments: aLire, nomSfx, buffers: null, surSegment };
+        this.derniere = { segments: aLire, nomSfx: null, buffers: null, surSegment };
         return { mode: buffers.length ? "mixte" : "navigateur", erreur: erreur.message };
       }
       const b = await ctx.decodeAudioData(audio);
       if (jeton !== this.jeton) return { mode: "annule" };
-      buffers.push({ b, i: aLire[k].i });
+      buffers.push({ b, i: aLire[k].i, sfx: aLire[k].sfx });
       t = Math.max(t, ctx.currentTime + 0.05);
-      t = this.planifier(b, aLire[k].i, t, surSegment, k === aLire.length - 1);
+      t = this.planifier(b, aLire[k].i, t, surSegment, k === aLire.length - 1, aLire[k].sfx);
     }
-    this.derniere = { segments: aLire, nomSfx, buffers, surSegment };
+    this.derniere = { segments: aLire, nomSfx: null, buffers, surSegment };
     return { mode: "elevenlabs" };
   },
   // Programme un extrait à l'instant t et prévient l'affichage quand il commence ; renvoie l'instant suivant
-  planifier(b, indice, t, surSegment, dernier) {
+  planifier(b, indice, t, surSegment, dernier, sfx) {
     const ctx = this.ctx;
     const src = ctx.createBufferSource(); src.buffer = b; src.connect(this.sortieVoix()); src.start(t);
     this.sources.push(src);
+    // Effets sonores placés dans le texte : joués quand la voix arrive à ce passage
+    for (const x of sfx || []) this.effet(x.nom, t + Math.min(1, Math.max(0, x.frac)) * b.duration);
     this.minuteries.push(setTimeout(() => surSegment(indice), Math.max(0, (t - ctx.currentTime) * 1000)));
     if (dernier) this.minuteries.push(setTimeout(() => { this.attenuer(false); surSegment(-1); }, Math.max(0, (t + b.duration - ctx.currentTime) * 1000)));
     return t + b.duration + 0.25;
@@ -366,17 +430,29 @@ const Son = {
   lireBuffers(buffers, surSegment = () => {}) {
     const ctx = this.contexte();
     let t = ctx.currentTime + 0.1;
-    buffers.forEach((x, k) => { t = this.planifier(x.b, x.i, t, surSegment, k === buffers.length - 1); });
+    buffers.forEach((x, k) => { t = this.planifier(x.b, x.i, t, surSegment, k === buffers.length - 1, x.sfx); });
   },
-  async effet(nomSfx) {
-    const fichier = nomSfx && MJ.SFX_CONTEXTUELS[nomSfx], niveau = this.audio().effets;
+  // Joue un effet sonore (nom tolérant : « rugissement », « wood_door »…), tout de suite ou à l'instant « quand » de l'horloge audio
+  async effet(nomSfx, quand = 0) {
+    const cle = cleSfx(nomSfx), fichier = cle && MJ.SFX_CONTEXTUELS[cle], niveau = this.audio().effets;
     if (!fichier || !niveau) return;
+    const jeton = this.jeton;
     try {
       const ctx = this.contexte(), buf = await this.fichier(`assets/sons/${fichier}`);
+      if (quand && jeton !== this.jeton) return;          // scène interrompue entre-temps
       const src = ctx.createBufferSource(), gain = ctx.createGain();
-      src.buffer = buf; gain.gain.value = 0.6 * niveau; src.connect(gain).connect(ctx.destination); src.start();
+      src.buffer = buf; gain.gain.value = 0.6 * niveau; src.connect(gain).connect(ctx.destination);
+      src.start(quand > ctx.currentTime ? quand : 0);
       this.sources.push(src);
     } catch (e) { console.warn(e); }
+  },
+  prechargerSfx(segments) {
+    for (const s of segments || []) for (const x of s.sfx || []) { const f = MJ.SFX_CONTEXTUELS[cleSfx(x.nom)]; if (f) this.fichier(`assets/sons/${f}`).catch(() => {}); }
+  },
+  // Narration coupée : les effets s'enchaînent quand même, espacés
+  sfxSansVoix(segments) {
+    const tous = (segments || []).flatMap(s => s.sfx || []);
+    tous.forEach((x, k) => this.minuteries.push(setTimeout(() => this.effet(x.nom), k * 1200)));
   },
   voixNavigateur(segments, annulerAvant = true, surSegment = () => {}) {
     if (!("speechSynthesis" in window)) return;
@@ -388,7 +464,16 @@ const Son = {
       const u = new SpeechSynthesisUtterance(nettoyerPourVoix(s.texte));
       u.volume = volume;
       u.lang = "fr-FR"; u.pitch = s.role === "narrateur" ? 0.9 : 1.1;
-      u.onstart = () => surSegment(s.i ?? k);
+      u.onstart = () => {
+        surSegment(s.i ?? k);
+        // Effets placés dans le texte : au mot près si l'appareil le signale, sinon d'après la longueur du texte
+        const n = (u.text || "").length || 1, faits = new Set();
+        (s.sfx || []).forEach((x, m) => {
+          const jouer = () => { if (!faits.has(m)) { faits.add(m); this.effet(x.nom); } };
+          this.minuteries.push(setTimeout(jouer, x.frac * n / 14 * 1000));
+          u.addEventListener("boundary", ev => { if (ev.charIndex >= x.frac * n) jouer(); });
+        });
+      };
       if (k === segments.length - 1) u.onend = () => { this.attenuer(false); surSegment(-1); };
       speechSynthesis.speak(u);
     });
@@ -397,13 +482,386 @@ const Son = {
     if (!this.derniere) return;
     this.arreterVoix();
     const cb = surSegment || this.derniere.surSegment || (() => {});
-    if (this.audio().narration === "aucune") { cb(-1); this.effet(this.derniere.nomSfx); return; }
+    if (this.audio().narration === "aucune") { cb(-1); this.sfxSansVoix(this.derniere.segments); return; }
     if (this.derniere.buffers && this.audio().narration === "elevenlabs") { this.attenuer(true); this.lireBuffers(this.derniere.buffers, cb); } else this.voixNavigateur(this.derniere.segments, true, cb);
-    this.effet(this.derniere.nomSfx);
   },
 };
 
+// ---------- Effets sonores : noms tolérants, placement dans le récit, sons déclenchés par le jeu ----------
+const SYNONYMES_SFX = {
+  sword: "epee epees lame lames sabre dague hache cimeterre rapiere glaive trident lance tranchant tranchante slash blade clash sword_hit sword_clash coupe estoc",
+  impact: "impact coup coups poing massue gourdin marteau masse hit punch thud contondant choc frappe slam",
+  shield: "bouclier parade parry block clang armure ricochet",
+  arrow: "fleche fleches arc arbalete carreau carreaux tir arrow arrows bow crossbow javeline dard",
+  door: "porte portes door wooden_door wood_door",
+  wind_door: "grincement grince vent wind creak",
+  lock: "serrure verrou crochetage crochete coffre lock unlock chest cle",
+  glass_break: "verre vitre fiole bouteille glass break shatter brise",
+  coins: "pieces piece or tresor bourse gold coin coins butin monnaie",
+  splash: "eau plouf eclaboussure plongeon splash water noyade",
+  sea: "mer kraken tentacule tentacules sea ocean",
+  bell: "cloche cloches tocsin bell carillon",
+  war_horn: "cor trompe horn corne",
+  orc: "orc grognement cri_de_guerre grunt",
+  roar: "rugissement rugit grondement roar growl monstre bete",
+  dragon_roar: "dragon",
+  ghost_wail: "fantome spectre gemissement hurlement ghost wail scream plainte",
+  evil_laugh: "rire ricanement laugh",
+  dark_magic: "tenebres necrotique malediction sombre dark curse shadow",
+  good_magic: "divin sacre lumiere radiant holy light benediction",
+  healing_magic: "soin soins guerison heal healing",
+  fire_magic: "feu flamme flammes boule_de_feu fire flame fireball",
+  lightning: "eclair eclairs foudre lightning electricite",
+  ice_magic: "glace froid givre gel ice frost cold",
+  thunder: "tonnerre orage thunder storm",
+  explosion: "explosion boom detonation",
+  firepit: "feu_de_camp campfire braises foyer",
+  spear_trap: "piege pointes trap piques",
+  bomb_trap: "piege_explosif bomb",
+  eboulement: "eboulement effondrement eboulis rockfall collapse avalanche",
+};
+let indexSfx = null;
+function cleSfx(nom) {
+  const L = MJ.SFX_CONTEXTUELS || {};
+  if (!nom) return null;
+  if (L[nom]) return nom;
+  const n = sansAccentsMJ(nom).replace(/[\s-]+/g, "_").replace(/^_|_$/g, "");
+  if (L[n]) return n;
+  const parFichier = Object.keys(L).find(k => L[k] === `${n}.mp3`);
+  if (parFichier) return parFichier;
+  if (!indexSfx) {
+    indexSfx = {};
+    for (const [k, mots] of Object.entries(SYNONYMES_SFX)) if (L[k]) for (const m of mots.split(" ")) if (!indexSfx[m]) indexSfx[m] = k;
+  }
+  if (indexSfx[n]) return indexSfx[n];
+  for (const m of n.split("_")) { if (indexSfx[m]) return indexSfx[m]; if (m.endsWith("s") && indexSfx[m.slice(0, -1)]) return indexSfx[m.slice(0, -1)]; }
+  return null;
+}
+// Son d'une attaque d'après l'arme : flèche, lame ou coup ; « shield » si elle rate
+function sfxArme(nomArme, touche = true) {
+  if (!touche) return "shield";
+  const a = sansAccentsMJ(nomArme);
+  if (/\b(arc|arbalete|fleche|carreau|javeline|fronde|dard|bow|crossbow|dart|sling|javelin)/.test(a)) return "arrow";
+  if (/\b(massue|gourdin|marteau|masse|poing|coup|morgenstern|fleau|baton|slam|tentacule|queue|pseudopode|club|mace|hammer|fist|tail|bourrade)/.test(a)) return "impact";
+  return "sword";
+}
+// Son d'un type de dégâts magique (null pour les dégâts physiques)
+function sfxTypeDegats(type) {
+  const t = sansAccentsMJ(type);
+  return /feu|fire/.test(t) ? "fire_magic" : /foudre|lightning/.test(t) ? "lightning" : /froid|cold/.test(t) ? "ice_magic"
+    : /tonnerre|thunder/.test(t) ? "thunder" : /necrot|psych|poison|acide/.test(t) ? "dark_magic" : /radiant|force/.test(t) ? "good_magic" : null;
+}
+// Compatibilité : ancienne scène avec un seul son (« sfx ») et sans son placé → au début de la scène
+function segmentsAvecSfx(segments, nomSfx) {
+  segments = (segments || []).map(s => ({ ...s, sfx: [...(s.sfx || [])] }));
+  if (nomSfx && !segments.some(s => s.sfx.length) && segments.length) segments[0].sfx.push({ nom: nomSfx, frac: 0 });
+  return segments;
+}
+const MAX_SFX = 3;
+// Sons certains (résultats calculés par le jeu) : placés au premier mot du récit qui en parle, sinon au début
+function placerSfxAuto(segments, autos) {
+  const parles = segments.filter(s => !["etat_groupe", "conseil_mj"].includes(s.role));
+  let total = segments.reduce((n, s) => n + (s.sfx?.length || 0), 0);
+  for (const a of autos) {
+    if (total >= MAX_SFX || !parles.length) break;
+    if (segments.some(s => (s.sfx || []).some(x => cleSfx(x.nom) === a.nom))) continue;
+    let cible = parles[0], frac = 0;
+    trouve: for (const s of parles) {
+      const t = sansAccentsMJ(s.texte);
+      for (const m of a.mots || []) {
+        const i = m && m.length >= 3 ? t.indexOf(sansAccentsMJ(m)) : -1;
+        if (i >= 0) { cible = s; frac = i / Math.max(1, t.length); break trouve; }
+      }
+    }
+    (cible.sfx ||= []).push({ nom: a.nom, frac });
+    total++;
+  }
+  return segments;
+}
+// Résultats lancés par l'application (attaques des monstres, sorts) → sons pour la narration qui les raconte
+function sfxDesResultats(lignes) {
+  const autos = [];
+  for (const l of lignes || []) {
+    const att = l.replace(/^ATTAQUE D'OPPORTUNITÉ — /, "").match(/^(.+?) attaque (.+?) \((.+?)\) :.*→ (COUP CRITIQUE|TOUCHÉ|1 naturel, RATÉ|RATÉ)/);
+    if (att) {
+      const touche = !/RATÉ/.test(att[4]);
+      autos.push({ nom: sfxArme(att[3], touche), mots: [att[3], touche ? "touche" : "rate", touche ? "frappe" : "manque", att[2], att[1]] });
+      continue;
+    }
+    const sort = sfxTypeDegats((l.match(/dégâts \S+ (\S+)/) || [])[1] || "");
+    if (sort && /sort|lance/i.test(l)) autos.push({ nom: sort, mots: ["sort", "lance", "incant"] });
+  }
+  return autos.slice(0, 2);
+}
+
+setTimeout(() => { try { Son.prechargerTout(); } catch {} }, 5000);
+
+// Balise de voix du MJ → voix ElevenLabs. Tolérante : accents, majuscules, « capitaine_xendros », « Eliander »…
+// 1) nom exact de la liste ; 2) un mot de la balise dans la liste ou ses synonymes ; 3) un PNJ nommé garde la même voix
+// toute la campagne (choisie au hasard une fois parmi les voix humaines, puis retenue).
+const SYNONYMES_VOIX = {
+  marin: "marin marins matelot matelots pirate pirates pecheur pecheuse batelier passeur docker contrebandier contrebandiers bosco timonier corsaire navigateur armateur",
+  vieillard: "vieillard vieil vieux vieille ancien ancienne sage ermite erudit erudite archimage grand-pere savant alchimiste magicien mage",
+  dragon: "dragon dragons dragonne wyrm wyverne drake",
+  reptile: "reptile sahuagin sahuagins saurial sauriaux lezard homme-lezard lizardfolk kuo-toa kuo toa locathah koalinth merrow skum bullywug grenouille homme-grenouille serpent naga yuan-ti crocodile",
+  creature: "creature monstre aboleth kraken demon diable horreur abomination tentacule cthuul chuul behemoth hydre liche",
+  pnj: "aubergiste tavernier taverniere serveuse serveur villageois villageoise marchand marchande commercant commercante fermiere paysanne habitant habitante citoyen citadin artisan artisane meunier boulanger cuisinier cuisiniere pretre pretresse moine clerc acolyte guide",
+  noble: "seigneur dame duc duchesse comte comtesse baronne roi reine prince princesse conseiller conseillere maire mairesse magistrat juge capitaine commandant general chevalier lord lady noble aristocrate gouverneur ambassadeur officier",
+  barbare: "garde gardes soldat soldate guerrier guerriere mercenaire brute bandit bandits sergent chasseur chasseresse berserker gladiateur veteran malfrat chef brigand",
+  ogre: "ogre troll geant geante golem minotaure",
+  orc: "orc orque gnoll hobgobelin gobelours bugbear bete loup",
+  gobelin: "gobelin goblin kobold diablotin imp esclave",
+  enfant: "enfant enfants gamin gamine fillette garcon petit petite fee fees pixie sprite lutin farfadet esprit-follet",
+  gnome: "gnome halfelin",
+  sorciere: "sorciere sorcier guenaude necromancien necromancienne cultiste sectateur sectatrice harpie meduse lamie banshee magicienne",
+  fantome: "fantome spectre esprit ame revenant noye noyee zombi zombie squelette vampire ombre mort morte",
+  roublard: "roublard voleur voleuse espion espionne assassin escroc informateur informatrice mendiant mendiante filou receleur",
+  nain: "nain naine mineur",
+  elfe: "elfe druide druidesse rodeur rodeuse barde dryade",
+};
+let indexVoix = null;
+function voixDuRole(role) {
+  const V = MJ.VOIX_CONFIG;
+  if (!indexVoix) {
+    indexVoix = {};
+    for (const [k, id] of Object.entries(V)) indexVoix[sansAccentsMJ(k)] = id;
+    for (const [k, mots] of Object.entries(SYNONYMES_VOIX)) {
+      const id = indexVoix[k];
+      if (id) for (const m of mots.split(" ")) if (!indexVoix[m]) indexVoix[m] = id;
+    }
+  }
+  const r = sansAccentsMJ(role).replace(/[_\-]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!r || r === "narrateur") return MJ.VOIX_DEFAUT;
+  if (indexVoix[r]) return indexVoix[r];
+  for (const mot of r.split(" ")) {
+    if (indexVoix[mot]) return indexVoix[mot];
+    if (mot.endsWith("s") && indexVoix[mot.slice(0, -1)]) return indexVoix[mot.slice(0, -1)];
+  }
+  // PNJ nommé inconnu : une voix humaine tirée une fois, puis retenue pour toute la campagne
+  const d = (typeof Partie !== "undefined" && Partie.d) || null, memo = d ? (d.voixPnj = d.voixPnj || {}) : {};
+  if (memo[r]) return memo[r];
+  const humaines = [...new Set(["pnj", "marin", "vieillard", "noble", "roublard", "barbare", "elfe", "nain", "sorciere"].map(k => indexVoix[k]).filter(Boolean))];
+  let h = 0; for (const c of r) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const id = humaines.length ? humaines[h % humaines.length] : MJ.VOIX_DEFAUT;
+  memo[r] = id;
+  return id;
+}
+
 function nettoyerPourVoix(t) { return t.replace(/\[\/?[^\]]+\]|[*_«»"]/g, "").trim(); }
+
+// ---------- Décors de scène (lieux sans carte) ----------
+// Image générique assets/decors/<clé>.jpg (gratuite), ou image créée par Gemini à partir de la description du MJ
+// (option payante), gardée dans le cache du navigateur : un même lieu n'est payé qu'une fois.
+const Decors = {
+  memoire: {}, enCours: {},
+  liste() { return { ...(MJ.DECORS_GENERIQUES || {}), ...(MJ.DECORS_LIEUX || {}) }; },
+  // Lieux de l'aventure officielle en cours (ceux qui n'ont pas de carte) : proposés au MJ pour [DECOR]
+  lieuxAventure() {
+    const livre = Partie.d?.trame?.livre, cle = t => (t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (!livre) return [];
+    return Object.entries(MJ.DECORS_LIEUX || {}).filter(([, l]) => cle(livre).includes(cle(l.livre)));
+  },
+  contexte() {
+    const l = this.lieuxAventure();
+    return l.length ? `[DÉCORS DE CETTE AVENTURE — lieux sans carte, pour [DECOR: clé | description]] ${l.map(([k, v]) => `${k} = ${v.nom}`).join(" ; ")}` : "";
+  },
+  nom(d) { return this.liste()[d?.cle]?.nom || ""; },
+  geminiActif() { return Reglages.lire().imagesGemini === true && !!Reglages.lire().gemini; },
+  charger(url) {
+    return new Promise((ok, ko) => { const img = new Image(); img.onload = () => ok(img); img.onerror = () => ko(new Error(url)); img.src = url; });
+  },
+  image(d) {
+    if (!d?.cle && !d?.description) return Promise.resolve(null);
+    const k = this.geminiActif() && d.description ? `g:${d.cle}:${d.description}` : `f:${d.cle}`;
+    if (this.memoire[k]) return Promise.resolve(this.memoire[k]);
+    return this.enCours[k] ||= (async () => {
+      let img = null;
+      if (k.startsWith("g:")) {
+        try { img = await this.charger(await this.generer(d)); }
+        catch (e) { console.warn("Décor Gemini :", e); if (typeof statut === "function") statut(`🎨 Image de décor indisponible (${e.message}) : décor générique à la place.`); }
+      }
+      // Image du lieu, puis son décor générique de secours : .jpg, .png ou .webp, comme on l'a enregistrée depuis Gemini
+      const fiche = this.liste()[d.cle];
+      for (const nom of fiche ? [d.cle, fiche.secours].filter(Boolean) : [])
+        for (const ext of ["jpg", "jpeg", "png", "webp"]) if (!img) img = await this.charger(`assets/decors/${nom}.${ext}`).catch(() => null);
+      if (img) this.memoire[k] = img;
+      delete this.enCours[k];
+      return img;
+    })();
+  },
+  // Image créée par Gemini (modèle d'images réglable), en 16:9, mise en cache par description
+  async generer(d) {
+    const modele = Reglages.lire().modeleImage || MJ.GEMINI_IMAGE_DEFAUT;
+    const fiche = this.liste()[d.cle];
+    const consigne = `Illustration de décor pour une partie de Donjons & Dragons : ${d.description}${fiche ? ` (lieu : ${fiche.nom}${fiche.livre ? ` — ${fiche.image}` : ""})` : ""}. ` +
+      "Peinture numérique de fantasy médiévale, plan large au format paysage 16:9, lumière dramatique, couleurs riches. " +
+      "Aucun texte, aucune lettre, aucune interface, aucun personnage au premier plan.";
+    const cle = await empreinte(`${modele}_${consigne}`);
+    let cache = null;
+    if (cle && "caches" in window) {
+      try { cache = await caches.open("dnd-decors"); const deja = await cache.match(`https://decors.local/${cle}`); if (deja) return URL.createObjectURL(await deja.blob()); }
+      catch { cache = null; }
+    }
+    const rep = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modele)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": Reglages.lire().gemini },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: consigne }] }],
+        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "16:9" } } }),
+    });
+    if (!rep.ok) {
+      const detail = (await rep.text()).slice(0, 300);
+      if (rep.status === 404) throw new Error(`modèle d'images « ${modele} » introuvable`);
+      if (rep.status === 429) throw new Error("quota Gemini dépassé");
+      if (/billing|paid|free.?tier|FAILED_PRECONDITION/i.test(detail)) throw new Error("la génération d'images demande une clé Gemini avec facturation");
+      throw new Error(`Gemini ${rep.status}`);
+    }
+    const json = await rep.json();
+    const part = (json?.candidates?.[0]?.content?.parts || []).find(p => p.inlineData?.data || p.inline_data?.data);
+    if (!part) throw new Error("aucune image reçue");
+    const donnees = part.inlineData || part.inline_data;
+    const octets = Uint8Array.from(atob(donnees.data), ch => ch.charCodeAt(0));
+    const blob = new Blob([octets], { type: donnees.mimeType || donnees.mime_type || "image/png" });
+    if (cache) try { await cache.put(`https://decors.local/${cle}`, new Response(blob)); } catch {}
+    return URL.createObjectURL(blob);
+  },
+  // Dès que le MJ annonce un décor, on lance l'image pendant la narration
+  preparer(d) { if (d) this.image(d); },
+};
+
+// ---------- Portraits des personnages, peints par Gemini à la création ----------
+// Le physique choisi par le joueur + les traits de son peuple + une tenue de sa classe ; pose, expression,
+// tenue, lumière et fond tirés au hasard à chaque fois pour que deux portraits ne se ressemblent jamais.
+// L'image (JPEG 640×960) est gardée sur l'appareil (Cache Storage, sinon localStorage) ; la fiche n'en garde que l'identifiant.
+const Portraits = {
+  memoire: {}, enCours: {}, erreur: "",
+  PHYSIQUE: {
+    genre: [["homme", "Homme"], ["femme", "Femme"]],
+    age: [["jeune", "Jeune adulte"], ["adulte", "Adulte"], ["mur", "D'âge mûr"], ["vieux", "Âgé"]],
+    carrure: [["mince", "Mince et élancée", "silhouette mince et élancée"], ["athletique", "Athlétique", "carrure athlétique"],
+      ["costaud", "Costaude", "carrure costaude, larges épaules"], ["massif", "Massive et imposante", "corps massif et imposant"],
+      ["menu", "Petite et menue", "silhouette petite et menue"], ["rond", "Ronde et solide", "silhouette ronde et solide"]],
+    cheveux: [["noirs", "Noirs", "noire"], ["bruns", "Bruns", "brune"], ["chatains", "Châtains", "châtain"], ["roux", "Roux", "rousse"],
+      ["blonds", "Blonds", "blonde"], ["blancs", "Blancs ou gris", "blanche"], ["chauve", "Chauve ou crâne rasé", ""]],
+    coiffure: [["courts", "Courts", "coupés courts"], ["longs", "Longs et libres", "longs et libres"], ["tresses", "Tressés", "tressés"],
+      ["attaches", "Attachés (queue, chignon)", "attachés en queue ou en chignon"], ["rases", "Rasés sur les côtés", "rasés sur les côtés"], ["hirsutes", "En bataille", "en bataille"]],
+    signe: ["Une cicatrice au visage", "Des tatouages", "Des taches de rousseur", "Des bijoux et piercings", "Des yeux de deux couleurs", "Aucun"],
+  },
+  PEUPLES: {
+    humain: "", "haut-elfe": "silhouette élancée, oreilles pointues, traits fins et altiers", "elfe-bois": "peau hâlée, oreilles pointues, feuilles mêlées aux cheveux",
+    drow: "peau gris-violet sombre, yeux rouges, oreilles pointues", "nain-collines": "corps petit et trapu, teint buriné", "nain-montagnes": "corps petit, massif et très musclé",
+    "pied-leger": "toute petite taille (un halfelin), visage jovial et vif", robuste: "toute petite taille (un halfelin), silhouette trapue, joues rondes",
+    "gnome-forets": "taille minuscule (un gnome), nez pointu, yeux pétillants", "gnome-roches": "taille minuscule (un gnome), grand nez, lunettes de bricoleur sur le front",
+    "demi-elfe": "oreilles légèrement pointues, traits mêlant humain et elfe", "demi-orc": "peau gris-vert, mâchoire forte, petites défenses",
+    drakeide: "tête de dragon sans ailes, museau écailleux, pas de cheveux", tieffelin: "peau rouge, cornes recourbées, longue queue, yeux dorés sans pupille",
+  },
+  ECAILLES: { noir: "noires", bleu: "bleues", airain: "couleur laiton", bronze: "couleur bronze", cuivre: "cuivrées", or: "dorées", rouge: "rouges", argent: "argentées", blanc: "blanches", vert: "vertes" },
+  TENUES: {
+    barbare: ["peintures de guerre bleues, fourrures d'ours sur les épaules, colliers de crocs", "cicatrices et tatouages tribaux, cape de peau de loup", "perles d'os dans les cheveux, brassards de cuir clouté, peintures rouges sur le visage", "manteau de fourrure blanche des terres gelées, givre sur les épaules"],
+    barde: ["pourpoint coloré et cape élégante, chapeau à plume", "tenue de voyageur en cuir patiné, foulard de soie, bijoux dépareillés", "habit de scène en velours brodé d'or, collerette", "manteau de conteur à capuche, notes de musique lumineuses qui flottent autour"],
+    clerc: ["cotte de mailles et tabard frappé d'un soleil, symbole sacré qui rayonne", "robe blanche brodée d'argent, chapelet au poignet, halo de lumière", "armure lourde gravée de prières, symbole sacré en pendentif", "robe de pèlerin usée, bandages, symbole sacré en bois serré contre le cœur"],
+    druide: ["robe de cuir et de feuilles, capuche ornée de bois de cerf", "manteau de mousse et d'écorce, fleurs sauvages dans les cheveux", "peaux de bêtes et plumes de corbeau, peintures d'argile sur le visage", "tunique verte simple, lierre qui pousse le long des bras"],
+    ensorceleur: ["tenue sombre et ajustée, flammes magiques autour des mains", "longue robe aux reflets changeants, éclairs qui crépitent", "habits nobles déchirés, fines écailles qui brillent sur les joues", "tenue de voyage simple, givre magique qui flotte autour des doigts"],
+    guerrier: ["armure de plates usée et cabossée, cape rouge", "cotte de mailles sous un tabard de mercenaire", "armure de cuir renforcé, épaulière unique, foulard de soldat", "armure lamellaire laquée, cheveux attachés haut"],
+    magicien: ["robe bleu nuit brodée d'étoiles, grimoire qui flotte devant lui", "robe d'érudit pourpre, lunettes, plume derrière l'oreille, parchemins", "manteau gris de voyage, runes lumineuses qui tournent dans l'air", "robe noire à col haut, pendentif en crâne de corbeau, lueur violette"],
+    moine: ["tenue de toile safran serrée par une ceinture", "kimono sombre de combattant, bandages aux poignets", "robe grise de monastère de montagne, chapelet de bois", "tenue légère, tatouages de méditation, aura d'énergie bleue autour des poings"],
+    occultiste: ["manteau à col haut, pendentif à œil étrange, énergie violette", "tenue de noble décadent, yeux entièrement noirs, ombres vivantes", "robe verte de pacte féerique, couronne de ronces", "haillons marqués de symboles infernaux, flammes vertes dans la main"],
+    paladin: ["armure étincelante ornée d'or, aura de lumière dorée", "armure noire et argent, tabard blasonné", "armure de mailles légère, cape blanche, couronne de feuilles", "armure ancienne de famille, symbole divin sur la poitrine"],
+    rodeur: ["cape verte à capuche et armure de cuir", "manteau de fourrure de chasseur, trophées de griffes", "tenue de cuir couleur sable, foulard contre le vent", "cape grise de pisteur couverte de feuilles, peinture de camouflage"],
+    roublard: ["cuir noir ajusté et capuchon, foulard sur le bas du visage", "tenue de citadin élégant, gilet brodé, bagues à tous les doigts", "habits de docker rapiécés, casquette", "cape sombre, crochets de serrurier à la ceinture, masque de bal"],
+  },
+  POSES: ["en vue de trois quarts, regard droit vers le spectateur", "de profil, le corps tourné vers la gauche, regard au loin", "de face, bras croisés", "le buste penché en avant, prêt à agir",
+    "regardant par-dessus l'épaule", "une main levée près du visage", "de trois quarts dos, se retournant vers le spectateur", "le dos appuyé contre un mur, détendu"],
+  EXPRESSIONS: ["regard farouche", "sourire confiant", "air pensif et grave", "rire franc", "regard méfiant", "calme serein", "air fatigué mais déterminé", "sourire en coin malicieux"],
+  FONDS: ["une forêt brumeuse", "une taverne chaleureuse éclairée aux bougies", "des ruines de pierre au crépuscule", "un ciel d'orage", "une caverne éclairée par une torche",
+    "un port au lever du soleil", "une bibliothèque ancienne", "des montagnes enneigées", "un marais nocturne sous la lune", "un temple aux vitraux colorés"],
+  LUMIERES: ["clair-obscur dramatique venant du haut", "lumière dorée de fin de journée", "lumière froide et bleutée", "lueur chaude d'un feu de camp", "contre-jour qui dessine la silhouette"],
+  hasard: t => t[Math.floor(Math.random() * t.length)],
+
+  // Choix du joueur (au hasard si « peu importe ») → texte d'apparence, gardé sur la fiche et donné au MJ
+  apparence(c) {
+    const P = this.PHYSIQUE, h = this.hasard, pris = (cle, liste) => (c[cle] && c[cle] !== "hasard" ? liste.find(x => x[0] === c[cle]) : null) || h(liste);
+    const genre = pris("genre", P.genre)[0], age = pris("age", P.age)[0];
+    const qui = { homme: { jeune: "un jeune homme", adulte: "un homme", mur: "un homme d'âge mûr", vieux: "un vieil homme" },
+      femme: { jeune: "une jeune femme", adulte: "une femme", mur: "une femme d'âge mûr", vieux: "une vieille femme" } }[genre][age];
+    const carrure = pris("carrure", P.carrure)[2];
+    const ch = pris("cheveux", P.cheveux), co = pris("coiffure", P.coiffure);
+    const drak = c.peuple === "drakeide";
+    let cheveux = drak ? "" : ch[0] === "chauve" ? "crâne chauve" : `cheveux ${ch[1].toLowerCase().replace(" ou gris", "")} ${co[2]}`;
+    if (!drak && genre === "homme" && /^nain/.test(c.sousRace || c.peuple) && age !== "jeune") cheveux += `${cheveux ? ", " : ""}barbe ${ch[2] || "grise"} fournie`;
+    const signe = c.signe && !/^(aucun|hasard)$/i.test(c.signe) ? c.signe.charAt(0).toLowerCase() + c.signe.slice(1) : "";
+    return { genre, texte: [qui, carrure, cheveux, signe].filter(Boolean).join(", ") };
+  },
+  consigne(c, apparence) {
+    const peuple = trouver(REGLES.peuples, c.peuple), sr = trouver(peuple?.sousRaces, c.sousRace);
+    const classe = trouver(REGLES.classes, c.classe), h = this.hasard;
+    const traits = this.PEUPLES[sr && peuple.id !== "humain" && peuple.id !== "drakeide" ? sr.id : peuple?.id] ?? "";
+    const ecailles = peuple?.id === "drakeide" && sr ? `, écailles ${this.ECAILLES[sr.id] || sr.nom.toLowerCase()}` : "";
+    const nomPeuple = sr && peuple.id !== "humain" ? (peuple.id === "drakeide" ? `drakéide (${sr.nom.toLowerCase()})` : sr.nom.toLowerCase()) : (peuple?.nom || "").toLowerCase();
+    const tenue = h(this.TENUES[classe?.id] || ["tenue d'aventurier usée par les voyages"]);
+    return "Portrait peint réaliste pour un jeu de Donjons & Dragons, comme une illustration officielle de livre de jeu de rôle — pas une figurine, pas un jouet. " +
+      `Le personnage : ${apparence}, de peuple ${nomPeuple}${traits ? ` (${traits}${ecailles})` : ecailles ? ` (${ecailles.slice(2)})` : ""}, ` +
+      `${(classe?.nom || "aventurier").toLowerCase()} : ${tenue}. ${c.trait ? `Son caractère : ${c.trait}. ` : ""}` +
+      `Pose : ${h(this.POSES)}. Expression : ${h(this.EXPRESSIONS)}. Sans arme visible. ` +
+      `Cadrage en plan taille (de la tête à la taille). Éclairage : ${h(this.LUMIERES)}. Fond flou et sombre évoquant ${h(this.FONDS)}, qui se fond dans le noir sur les bords. ` +
+      "Textures crédibles, couleurs riches, composition originale. Format portrait vertical 2:3. Aucun texte, aucune lettre, aucun cadre, aucune interface.";
+  },
+  // Lance (ou relance avec « nouveau ») le portrait du personnage c ; renvoie une promesse de l'identifiant
+  lancer(c, nouveau = false) {
+    const sig = JSON.stringify(["genre", "age", "carrure", "cheveux", "coiffure", "signe", "peuple", "sousRace", "classe"].map(k => c[k] || ""));
+    if (!nouveau && c.portrait && c.portraitSig === sig) return Promise.resolve(c.portrait);
+    if (!nouveau && this.enCours[sig]) return this.enCours[sig];
+    const p = (async () => {
+      const app = this.apparence(c);
+      const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+      await this.enregistrer(id, await this.generer(this.consigne(c, app.texte)));
+      c.portrait = id; c.portraitSig = sig; c.apparence = app.texte; this.erreur = "";
+      try { Preparation.sauver(); } catch {}
+      return id;
+    })();
+    this.enCours[sig] = p;
+    p.catch(e => { this.erreur = e.message; console.warn("Portrait Gemini :", e); }).finally(() => { if (this.enCours[sig] === p) delete this.enCours[sig]; });
+    return p;
+  },
+  async generer(consigne) {
+    const modele = Reglages.lire().modeleImage || MJ.GEMINI_IMAGE_DEFAUT;
+    const rep = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modele)}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": Reglages.lire().gemini },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: consigne }] }],
+        generationConfig: { responseModalities: ["IMAGE"], imageConfig: { aspectRatio: "2:3" } } }),
+    });
+    if (!rep.ok) {
+      const detail = (await rep.text()).slice(0, 300);
+      if (rep.status === 404) throw new Error(`modèle d'images « ${modele} » introuvable`);
+      if (rep.status === 429) throw new Error("quota Gemini dépassé");
+      if (/billing|paid|free.?tier|FAILED_PRECONDITION/i.test(detail)) throw new Error("la génération d'images demande une clé Gemini avec facturation");
+      throw new Error(`Gemini ${rep.status}`);
+    }
+    const json = await rep.json();
+    const part = (json?.candidates?.[0]?.content?.parts || []).find(p => p.inlineData?.data || p.inline_data?.data);
+    if (!part) throw new Error("aucune image reçue");
+    const d = part.inlineData || part.inline_data;
+    // Réduite en JPEG 640×960 : ~100 Ko au lieu de plusieurs Mo
+    const img = await Decors.charger(`data:${d.mimeType || d.mime_type || "image/png"};base64,${d.data}`);
+    const cv = document.createElement("canvas"); cv.width = 640; cv.height = 960;
+    const x = cv.getContext("2d"), r = Math.max(640 / img.width, 960 / img.height);
+    x.drawImage(img, (640 - img.width * r) / 2, (960 - img.height * r) / 2, img.width * r, img.height * r);
+    return await new Promise(ok => cv.toBlob(ok, "image/jpeg", 0.85));
+  },
+  async enregistrer(id, blob) {
+    this.memoire[id] = URL.createObjectURL(blob);
+    try { const cache = await caches.open("dnd-portraits"); await cache.put(`https://portraits.local/${id}`, new Response(blob)); return; } catch {}
+    try { localStorage.setItem("dnd_portrait_" + id, await new Promise(ok => { const f = new FileReader(); f.onload = () => ok(f.result); f.readAsDataURL(blob); })); } catch {}
+  },
+  // Adresse affichable du portrait, ou null s'il n'est pas sur cet appareil
+  async url(id) {
+    if (!id) return null;
+    if (this.memoire[id]) return this.memoire[id];
+    try { const cache = await caches.open("dnd-portraits"); const r = await cache.match(`https://portraits.local/${id}`); if (r) return (this.memoire[id] = URL.createObjectURL(await r.blob())); } catch {}
+    try { const d = localStorage.getItem("dnd_portrait_" + id); if (d) return (this.memoire[id] = d); } catch {}
+    return null;
+  },
+};
 
 // ---------- Carte tactique ----------
 const Carte = {
@@ -418,7 +876,33 @@ const Carte = {
     }
     return this.images[nom];
   },
+  // Lieu sans carte : l'image de décor (générique ou créée par Gemini), sinon un fond sombre avec un message
+  sansCarte(canvas, decor = Partie.d?.dernier?.nomCarte === "aucune" ? Partie.d.dernier.decor : null) {
+    canvas.width = 1600; canvas.height = 900;
+    const c = canvas.getContext("2d"), g = c.createRadialGradient(800, 450, 50, 800, 450, 900);
+    g.addColorStop(0, "#2a2117"); g.addColorStop(1, "#0b0907");
+    c.fillStyle = g; c.fillRect(0, 0, 1600, 900);
+    c.fillStyle = "#a89a85"; c.textAlign = "center"; c.textBaseline = "middle";
+    const jeton = canvas._decor = Symbol();
+    if (!decor) {
+      c.font = "56px Georgia, serif"; c.fillText("Pas de carte pour ce lieu", 800, 420);
+      c.font = "italic 36px Georgia, serif"; c.fillText("Écoute le récit du Maître du jeu", 800, 500);
+      return;
+    }
+    c.font = "italic 40px Georgia, serif"; c.fillText(Decors.nom(decor) || "Le décor se dessine…", 800, 430);
+    if (Decors.geminiActif() && decor.description) { c.font = "28px Georgia, serif"; c.fillText("🎨 Gemini peint le décor…", 800, 500); }
+    Decors.image(decor).then(img => {
+      if (!img || canvas._decor !== jeton) return;            // une autre scène a été dessinée entre-temps
+      // Image « couvrante » (recadrée au centre), avec un léger vignettage pour rester dans l'ambiance
+      const k = Math.max(1600 / img.naturalWidth, 900 / img.naturalHeight), w = img.naturalWidth * k, h = img.naturalHeight * k;
+      c.drawImage(img, (1600 - w) / 2, (900 - h) / 2, w, h);
+      const v = c.createRadialGradient(800, 450, 420, 800, 450, 1000);
+      v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,.55)");
+      c.fillStyle = v; c.fillRect(0, 0, 1600, 900);
+    });
+  },
   async dessiner(canvas, nom, positions, fiches = [...(Partie.d?.fiches || []), ...(Partie.d?.ennemis || [])]) {
+    if (!nom || nom === "aucune") { this.sansCarte(canvas); return; }
     let img;
     try { img = await this.charger(nom); }
     catch { delete this.images[nom]; img = await this.charger(MJ.CARTES_DISPONIBLES[0]); }
@@ -431,6 +915,7 @@ const Carte = {
     const pas = typeof Grille !== "undefined" ? Grille.dessiner(c, canvas, nom) : null;
     const vis = typeof Grille !== "undefined" ? Grille.dessinerLieux(c, canvas, nom, positions) : null;
     if (vis) positions = positions.filter(p => Grille.pionVisible(nom, p, vis));
+    if (typeof Grille !== "undefined" && Grille.dessinerTour) Grille.dessinerTour(c, canvas, nom, positions, vis);
     const r = pas ? Math.max(8, Math.min(canvas.width / 90, pas * 0.4)) : Math.max(10, canvas.width / 90), police = Math.max(16, canvas.width / 60);
     c.font = `bold ${police}px Georgia, serif`; c.textBaseline = "middle";
     for (const p of positions) {
@@ -464,15 +949,34 @@ const couleurPV = ratio => ratio <= 0 ? "#6b1d1d" : ratio <= 1 / 3 ? "#e0453a" :
 // ---------- Analyse de la réponse du MJ ----------
 function decouperSegments(texte) {
   const segments = [], re = /\[([\p{L}_]+)\]([\s\S]*?)\[\/\1\]/gu;
-  let dernier = 0, m;
-  const libre = t => { t = t.replace(/\[\/?[^\]]+\]/g, "").trim(); if (t) segments.push({ role: "narrateur", texte: t }); };
+  let dernier = 0, m, enAttente = [], orphelins = [];
+  // « …quand soudain ⟦roar⟧ un rugissement… » → texte sans marqueur + { nom, frac } (position dans le texte, de 0 à 1)
+  const ajouter = (role, brut, fin = false) => {
+    const sfx = [];
+    let propre = "", der = 0, k;
+    const r = /⟦([^⟧]*)⟧/g;
+    while ((k = r.exec(brut))) { propre += brut.slice(der, k.index); sfx.push({ nom: k[1].trim(), pos: propre.replace(/⟪[^⟫]*⟫/g, "").replace(/^\s+/, "").length }); der = r.lastIndex; }
+    propre = (propre + brut.slice(der)).replace(/[ \t]{2,}/g, " ").trim();
+    const voix = /⟪/.test(propre) ? propre : null;     // tons pour ElevenLabs v3
+    propre = propre.replace(/⟪[^⟫]*⟫\s*/g, "").replace(/[ \t]{2,}/g, " ").trim();
+    if (!propre) { (fin ? orphelins : enAttente).push(...sfx.map(x => ({ nom: x.nom, frac: 0 }))); return; }
+    const n = Math.max(1, propre.length);
+    segments.push({ role, texte: propre, ...(voix ? { voix } : {}), sfx: [...enAttente, ...sfx.map(x => ({ nom: x.nom, frac: Math.min(1, x.pos / n) }))] });
+    enAttente = [];
+  };
+  const libre = (t, fin) => ajouter("narrateur", t.replace(/\[\/?[^\]]+\]/g, ""), fin);
   while ((m = re.exec(texte))) {
     libre(texte.slice(dernier, m.index));
-    const t = m[2].replace(/\[\/?[^\]]+\]/g, "").trim();
-    if (t) segments.push({ role: m[1].toLowerCase(), texte: t });
+    ajouter(m[1].toLowerCase(), m[2].replace(/\[\/?[^\]]+\]/g, ""));
     dernier = re.lastIndex;
   }
-  libre(texte.slice(dernier));
+  libre(texte.slice(dernier), true);
+  // Au plus 3 sons par réponse (ceux placés dans le récit d'abord), noms inconnus retirés
+  let n = 0;
+  for (const s of segments) s.sfx = s.sfx.filter(x => cleSfx(x.nom) && n++ < MAX_SFX);
+  // Son mis tout à la fin du message (ancienne habitude) : au début de la scène, s'il reste de la place
+  const reste = [...orphelins, ...enAttente].filter(x => cleSfx(x.nom)).slice(0, Math.max(0, MAX_SFX - n));
+  if (reste.length && segments.length) segments[0].sfx.unshift(...reste);
   return segments;
 }
 
@@ -499,6 +1003,8 @@ function extraireAides(texte) {
 // Lance un jet demandé par le MJ : « +3 » = d20 + 3 ; « 1d8+3 » = dégâts ; avantage / désavantage dans le nom
 // doubler : coup critique, on lance deux fois les dés de dégâts (le modificateur ne compte qu'une fois)
 // avEtats : avantage (1) ou désavantage (−1) venant des états ; il s'annule avec la source contraire
+// Dés physiques : valeurs lues sur les vrais dés de la table (d20 : le ou les dés ; dégâts : total des dés, sans le bonus)
+let DES_IMPOSES = null;
 function lancerJetMJ(jet, doubler = false, avEtats = 0) {
   const expr = jet.expr.replace(/\s+/g, "").replace(/^\(|\)$/g, "").toLowerCase().replace(/dé/g, "d");
   const avNom = /d[ée]savantage/i.test(jet.nom) && !/sans d[ée]savantage/i.test(jet.nom) ? -1
@@ -514,22 +1020,30 @@ function lancerJetMJ(jet, doubler = false, avEtats = 0) {
   const des = termes.filter(t => t.f);
   if (des.length && !(des.length === 1 && des[0].f === 20 && des[0].n === 1)) {
     let total = 0; const morceaux = [];
+    if (DES_IMPOSES?.length) {
+      const mod = termes.filter(t => !t.f).reduce((a, t) => a + t.valeur, 0), lu = DES_IMPOSES[0];
+      const desTxt = des.map(t => `${t.signe < 0 ? "−" : ""}${doubler ? t.n * 2 : t.n}d${t.f}`).join(" + ");
+      return { total: Math.max(0, lu + mod), naturel: null, doubler, physique: true,
+        detail: `${desTxt} [dés de la table : ${lu}]${mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : ""}${doubler ? " (coup critique : dés doublés)" : ""}` };
+    }
+    const desLances = [];
     termes.forEach(t => {
       if (!t.f) { total += t.valeur; return; }
       const n = doubler ? t.n * 2 : t.n, tirage = de(n, t.f);
+      tirage.forEach(v => desLances.push({ f: t.f, v }));
       total += t.signe * tirage.reduce((a, b) => a + b, 0);
       morceaux.push(`${t.signe < 0 ? "−" : ""}${n}d${t.f} [${tirage.join(", ")}]`);
     });
     const mod = termes.filter(t => !t.f).reduce((a, t) => a + t.valeur, 0);
-    return { total: Math.max(0, total), naturel: null, doubler,
+    return { total: Math.max(0, total), naturel: null, doubler, desLances,
       detail: `${morceaux.join(" + ")}${mod ? ` ${mod > 0 ? "+" : "−"} ${Math.abs(mod)}` : ""}${doubler ? " (coup critique : dés doublés)" : ""}` };
   }
   const mod = termes.filter(t => !t.f).reduce((a, t) => a + t.valeur, 0);
-  const tirages = de(avantage ? 2 : 1, 20);
+  const tirages = DES_IMPOSES?.length ? DES_IMPOSES.slice(0, avantage ? 2 : 1) : de(avantage ? 2 : 1, 20);
   const d20 = avantage > 0 ? Math.max(...tirages) : avantage < 0 ? Math.min(...tirages) : tirages[0];
   const total = d20 + mod;
   const detail = `d20${avantage ? ` (${tirages.join(" et ")}, ${avantage > 0 ? "avantage" : "désavantage"})` : ""} = ${d20}, ${mod >= 0 ? "+" : ""}${mod}`;
-  return { total, detail, naturel: d20 === 20 ? 20 : d20 === 1 ? 1 : null };
+  return { total, detail, naturel: d20 === 20 ? 20 : d20 === 1 ? 1 : null, desLances: DES_IMPOSES?.length ? [] : tirages.map(v => ({ f: 20, v })) };
 }
 
 function lireJSON(texte) {
@@ -610,6 +1124,8 @@ function extraireSuivi(texte, notifications) {
       normaliserEmplacements(f, true);
     }
     if (long) {
+      // Les ennemis survivants se reposent aussi ; les effets temporaires sont terminés
+      d.survivants = {}; d.effets = [];
       d.preparationsEnAttente = d.fiches.filter(f => infoPreparation(f) && (f.pv ?? 0) > 0).map(f => f.nom);
       notifications.push("🌙 Repos long : PV, dés de vie (moitié), emplacements et capacités récupérés ; épuisement −1");
     } else notifications.push("☕ Repos court : capacités « par repos court » récupérées ; dépensez des dés de vie pour vous soigner");
@@ -669,6 +1185,10 @@ function extraireSuivi(texte, notifications) {
         ch = ch.replace(/^[+-]\s*/, "").replace(/^(fin|plus)\s+(de\s+)?/i, "");
         const cle = sansAccentsMJ(ch).split(" (")[0];
         cible.etats = (cible.etats || []).filter(e => sansAccentsMJ(e).split(" (")[0] !== cle);
+        Partie.d.effets = (Partie.d.effets || []).filter(ef => !(sansAccentsMJ(ef.cible) === sansAccentsMJ(cible.nom) && sansAccentsMJ(ef.etat).split(" (")[0] === cle));
+        // Durée : « Effrayé (fin du prochain tour de Gobelin 1) », « Paralysé (sauvegarde Sagesse DD 13) », « Empoisonné (1 minute) »
+        const duree = !retirer && Combat.dureeEtat(cible, ch);
+        if (duree) ch = duree;
         if (!retirer) cible.etats.push(ch.charAt(0).toUpperCase() + ch.slice(1));
         notifications.push(`${retirer ? "✅" : "⚠️"} ${cible.nom} : ${retirer ? "n'est plus" : "est"} ${ch.toLowerCase()}`);
       }
@@ -685,7 +1205,8 @@ function extraireSuivi(texte, notifications) {
       // « | Varga » sans nombre : la cible est dans le 3e champ
       const nombre = n && /^-?\d+$/.test(n) ? parseInt(n, 10) : 1, qui2 = n && !/^-?\d+$/.test(n) ? n : cible;
       const r = Combat.utiliserRessource(pj, nom, nombre, qui2);
-      if (r.ok && /fougue/i.test(nom)) fougueCeTour.add(sansAccentsMJ(pj.nom));
+      if (r.ok && /fougue/i.test(nom)) { fougueCeTour.add(sansAccentsMJ(pj.nom)); const tp = Combat.tourEnCours(pj.nom); if (tp) tp.actionsMax = 2; }
+      if (r.ok && /second souffle|^rage|ruse/i.test(sansAccentsMJ(nom))) Combat.utiliserAction(pj.nom, "bonus");
       if (r.ok) notifications.push(`🔋 ${r.texte}`); else resultatsCombat.push(r.texte + ". Raconte que ce n'est pas possible et laisse le joueur choisir une autre action.");
     }
     return "";
@@ -721,8 +1242,10 @@ function extraireSuivi(texte, notifications) {
     return "";
   });
 
-  texte = texte.replace(/\[(JS|ATTAQUE|CAPACITE|SORT)\]([\s\S]*?)\[\/\1\]/gi, (_, quoi, c) => {
+  texte = texte.replace(/\[(JS|ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi, (_, quoi, c) => {
     const q = quoi.toUpperCase();
+    if (q === "ACTION") { for (const l of c.split(/[;\n]+/).filter(x => x.trim())) { const r = Combat.actionSpeciale(l); resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); } return ""; }
+    if (q === "BOUSCULER") { const r = Combat.bousculer(c); resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); return ""; }
     if (q === "SORT") { const r = Combat.lancerSort(c); resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); return ""; }
     if (q === "JS") { Combat.sauvegardes(c).forEach(x => resultatsCombat.push(x.texte)); return ""; }
     if (q === "ATTAQUE" && !Options.monstresAuto()) return "";
@@ -731,13 +1254,17 @@ function extraireSuivi(texte, notifications) {
     return "";
   });
   texte = texte.replace(bloc("FIN_COMBAT"), () => {
+    if (typeof Journal !== "undefined") Journal.finCombat(Combat.ennemis());
     const vaincus = Combat.ennemis().filter(e => e.pv <= 0);
     if (Options.xp() && vaincus.length && d.fiches.length) {
       const px = vaincus.reduce((a, e) => a + (Combat.modele(e.modele)?.px || 0), 0), part = Math.floor(px / d.fiches.length);
       d.fiches.forEach(f => f.xp = (+f.xp || 0) + part);
       if (part) notifications.push(`✨ Ennemis vaincus : chacun gagne ${part} PX`);
     }
+    Combat.memoriserSurvivants();
     d.ennemis = [];
+    // Le prochain combat repart du round 1 (réactions et déplacements remis à zéro)
+    d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null;
     return "";
   });
   verifierFiches(notifications);
@@ -754,7 +1281,20 @@ function extraireSuivi(texte, notifications) {
   });
   texte = texte.replace(bloc("ETAPE"), (_, c) => {
     const n = parseInt(c, 10);
-    if (d.trame && n > 0 && n !== d.trame.etape) { d.trame.etape = n; notifications.push("📜 L'histoire avance…"); }
+    if (d.trame && !d.trame.terminee && n > 0 && n !== d.trame.etape) {
+      d.trame.etape = n; d.trame.toursEtape = 0;
+      const total = etapesTrame(d.trame);
+      notifications.push(`📜 L'histoire avance… (étape ${Math.min(n, total || n)} sur ${total || "?"})`);
+    }
+    return "";
+  });
+  // Fin de l'aventure : le but final est atteint, le MJ a raconté l'épilogue
+  texte = texte.replace(bloc("FIN_AVENTURE"), (_, c) => {
+    if (d.trame && !d.trame.terminee) {
+      d.trame.terminee = true;
+      d.finAventure = { resume: c.trim(), le: new Date().toISOString(), livre: d.trame.livre || "", chapitre: d.trame.chapitre || "" };
+      notifications.push("🏁 Aventure terminée !");
+    }
     return "";
   });
   texte = texte.replace(bloc("PNJ"), (_, c) => { const [nom, desc] = c.split("|").map(x => (x || "").trim()); if (nom) fusion(d.carnet.pnj, nom, { desc: desc || "" }); return ""; });
@@ -766,11 +1306,14 @@ function extraireSuivi(texte, notifications) {
 // « - Nom: x=20, y=80, type=pj » ou, de préférence, par des mots que l'application convertit en case :
 // « - Nom: zone=A14 » · « contact=Gobelin 2 » · « vers=Gobelin 2, m=6 » · « porte=Porte 3 » · « escalier=… » · « objet=… » · « reste »
 function lirePositions(texte) {
-  const bloc = texte.match(/\[?CARTE[:\s]+([a-zA-Z0-9_.-]+)\]?([\s\S]*)/i);
+  // « [CARTE: nom.jpg] », « [CARTE] aucune », ou « CARTE: nom.jpg » en début de ligne — jamais un mot du récit (« s'écarte de… », « la carte du trésor »)
+  const bloc = texte.match(/\[CARTE\]?\s*[:\s]\s*([a-zA-Z0-9_.-]+)\]?([\s\S]*)/i) || texte.match(/(?:^|\n)[ \t]*CARTE\s*:\s*([a-zA-Z0-9_.-]+\.(?:jpg|jpeg|png|webp)|aucune)\]?([\s\S]*)/i);
   const positions = [];
-  if (!bloc) return { bloc: false, nomCarte: Partie.d?.dernier?.nomCarte || MJ.CARTES_DISPONIBLES[0], positions, index: texte.length };
+  // « [CARTE] aucune » : le lieu n'a pas de carte, l'écran l'indique au lieu de montrer un lieu faux
+  if (!bloc) return { bloc: false, nomCarte: Partie.d?.dernier?.nomCarte || "aucune", positions, index: texte.length };
   let nomCarte = bloc[1].trim();
-  if (!MJ.CARTES_DISPONIBLES.includes(nomCarte)) nomCarte = MJ.CARTES_DISPONIBLES.includes(Partie.d?.dernier?.nomCarte) ? Partie.d.dernier.nomCarte : MJ.CARTES_DISPONIBLES[0];
+  if (/^aucune/i.test(nomCarte)) return { bloc: true, nomCarte: "aucune", positions, index: bloc.index };
+  if (!MJ.CARTES_DISPONIBLES.includes(nomCarte)) nomCarte = MJ.CARTES_DISPONIBLES.includes(Partie.d?.dernier?.nomCarte) ? Partie.d.dernier.nomCarte : "aucune";
   const CLES = ["zone", "salle", "contact", "vers", "m", "porte", "escalier", "passage", "objet"];
   for (const ligne of bloc[2].split("\n")) {
     const l = /^\s*[-•*]\s*([^:\n=]+?)\s*:\s*(.+?)\s*$/.exec(ligne);
@@ -801,18 +1344,25 @@ function lirePositions(texte) {
 }
 
 function analyserReponse(brute) {
-  const sfx = (brute.match(/\[SFX:\s*([a-zA-Z0-9_-]+)\]/i) || [])[1]?.toLowerCase() || null;
   const notifications = [];
+  const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
   resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
   const tourDe = (brute.match(/\[TOUR\]([\s\S]*?)\[\/TOUR\]/i) || [])[1]?.trim() || "";
   const ordre = Combat.ordreInitiative();
   const premierPJ = ordre?.find(x => ficheParNom(Partie.d.fiches || [], x.nom))?.nom;
-  if (premierPJ && tourDe && ficheParNom([{ nom: premierPJ }], tourDe) && !ficheParNom([{ nom: premierPJ }], Partie.d.dernier?.aides?.tour || "")) Grille.nouveauRound();
+  // Même personnage qu'avant : nouveau tour s'il a dit avoir fini, ou si des ennemis ont agi entre-temps (groupe d'un seul personnage)
+  const tpAvant = Partie.d.tourPJ, memePJ = !!(tpAvant && tourDe && sansAccentsMJ(tpAvant.nom) === sansAccentsMJ(tourDe));
+  const ennemisOntAgi = [...brute.matchAll(/\[(ATTAQUE|CAPACITE)\]([\s\S]*?)\[\/\1\]/gi)].some(m => { const qui = m[2].split("|")[0].trim(); return Combat.trouver(qui) && !/reaction|opportunit|parade/.test(sansAccentsMJ(m[2])); });
+  const nouveauTourMemePJ = memePJ && (tpAvant.fini || ennemisOntAgi);
+  if (premierPJ && tourDe && ficheParNom([{ nom: premierPJ }], tourDe) && (!ficheParNom([{ nom: premierPJ }], Partie.d.dernier?.aides?.tour || "") || nouveauTourMemePJ)) Grille.nouveauRound();
+  else if (ordre && Combat.vivants().length && !(Partie.d.round > 0)) Grille.nouveauRound();   // début du combat : round 1
   const lu = lirePositions(brute), notesGrille = [];
   Grille.blocsLieux(brute, lu.bloc ? lu.nomCarte : Partie.d.dernier?.nomCarte, notifications);
   const etages = [];
-  const grille = lu.bloc ? Grille.deplacer(lu.nomCarte, lu.positions, brute.slice(0, lu.index), tourDe, notesGrille, etages) : null;
+  // Le déplacement d'un personnage ne repart de zéro qu'au DÉBUT de son tour (pas à chaque message d'un tour joué en plusieurs fois)
+  const debutTourPJ = tourDe && ficheParNom(Partie.d.fiches || [], tourDe) && (!memePJ || nouveauTourMemePJ) ? tourDe : "";
+  const grille = lu.bloc && lu.nomCarte !== "aucune" ? Grille.deplacer(lu.nomCarte, lu.positions, brute.slice(0, lu.index), debutTourPJ, notesGrille, etages) : null;
   for (const n of etages) notifications.push(`🪜 ${n}`);
   // Groupe sur plusieurs étages : l'écran montre l'étage du personnage dont c'est le tour
   const bascule = Grille.suivreTour(tourDe, notifications);
@@ -825,16 +1375,44 @@ function analyserReponse(brute) {
   // Attaque supplémentaire : pas plus d'attaques qu'autorisé (+1 pour une attaque d'action bonus ; Fougue double l'action)
   const parPerso = {};
   aides.jets = aides.jets.filter(j => {
+    // Réaction d'un personnage (attaque d'opportunité…) : une seule par round
+    if (/opportunit|reaction/.test(sansAccentsMJ(j.nom))) {
+      const fr = ficheParNom(Partie.d.fiches || [], j.perso);
+      if (fr && Combat.reactionUtilisee(fr.nom)) { Partie.d.noteMJ = `${fr.nom} a déjà utilisé sa réaction ce round : « ${j.nom} » retiré.`; return false; }
+      if (fr) Combat.utiliserReaction(fr.nom);
+    }
     if (typeJet(j.nom) !== "attaque" || /sort/i.test(j.nom)) return true;
     const f = ficheParNom(Partie.d.fiches || [], j.perso); if (!f) return true;
     const k = sansAccentsMJ(f.nom), max = attaquesParAction(f) * (fougueCeTour.has(k) ? 2 : 1) + 1;
     parPerso[k] = (parPerso[k] || 0) + 1;
     if (parPerso[k] > max) { Partie.d.noteMJ = `${f.nom} ne peut faire que ${attaquesParAction(f)} attaque(s) par action Attaquer (+1 avec une action bonus) : jets d'attaque en trop retirés.`; return false; }
+    // Tour joué en plusieurs messages : les attaques déjà faites ce tour comptent aussi
+    const tp = Combat.tourEnCours(f.nom);
+    if (tp) {
+      if (fougueCeTour.has(k)) tp.actionsMax = 2;
+      if ((tp.attaques || 0) + 1 > Combat.attaquesPermises(f.nom)) { Partie.d.noteMJ = `${f.nom} a déjà utilisé son action (et son action bonus) ce tour : « ${j.nom} » retiré. Il peut encore se déplacer ou finir son tour.`; return false; }
+      tp.attaques = (tp.attaques || 0) + 1;
+      if (tp.attaques > Combat.parAction(f.nom) * Math.max(0, (tp.actionsMax || 1) - (tp.autres || 0))) tp.bonus = true;   // attaque de l'action bonus (seconde arme…)
+    }
     return true;
   });
+  // Tours écoulés depuis la dernière réponse : sauvegardes répétées, états qui expirent, concentration rompue
+  const ancienTour = Partie.d.dernier?.aides?.tour || "", ordreFin = Combat.ordreInitiative();
+  if (ordreFin && tourDe && ancienTour && sansAccentsMJ(tourDe) !== sansAccentsMJ(ancienTour)) {
+    const ft = Combat.finsDeTour(ordreFin.map(x => x.nom), ancienTour, tourDe);
+    resultatsCombat.push(...ft.textes); jetsCombat.push(...ft.jets);
+  }
+  // Le tour d'un personnage commence quand [TOUR] le nomme (ou le renomme après son tour fini) ; il dure jusqu'au suivant
+  const fTour = ordreFin && tourDe && ficheParNom(Partie.d.fiches || [], tourDe);
+  if (!ordreFin) Partie.d.tourPJ = null;
+  else if (fTour && (!memePJ || nouveauTourMemePJ)) { Partie.d.tourPJ = { nom: fTour.nom, attaques: 0, autres: 0, bonus: false, actionsMax: 1 }; Partie.d.touchesEnAttente = {}; }
   // Sauvegardes créées par l'application (souffle, poison, mise à terre…) : boutons 🎲 pour les joueurs
   aides.jets.push(...jetsCombat);
-  let texte = sansAides.replace(/\[SFX:.*?\]/gi, "").trim();
+  // Effets sonores : marqueurs gardés à leur place dans le récit, joués au bon moment
+  let texte = sansAides.replace(/\[SFX\s*:\s*([^\]]*)\]/gi, (_, n) => `⟦${n.trim()}⟧`).replace(/\[(?:ton|emotion|émotion)\s*:\s*([^\]]*)\]/gi, (_, n) => `⟪${n.trim()}⟫`).trim();
+  // [AMBIANCE: tempete] : ambiance imposée par le MJ jusqu'au prochain changement de lieu ([AMBIANCE: auto] l'annule)
+  const ambTag = texte.match(/\[AMBIANCE\s*:\s*([^\]]*)\]/i);
+  texte = texte.replace(/\[AMBIANCE\s*:[^\]]*\]/gi, "").trim();
 
   const majFiche = texte.match(/\[MAJ_FICHE\]([\s\S]*?)\[\/MAJ_FICHE\]/i);
   if (majFiche && Partie.d.fiches?.length) { texte = texte.replace(majFiche[0], "").trim(); }
@@ -846,32 +1424,109 @@ function analyserReponse(brute) {
   const etat = texte.match(/ETAT_COMBAT\s*:\s*([\s\S]*?)(?=\[|$)/i);
   if (etat) { Partie.d.etatCombat = etat[1].trim(); texte = texte.replace(etat[0], "").trim(); }
 
+  // Décor de scène pour un lieu sans carte : [DECOR: clé | description]
+  let decor = null;
+  const decorTag = texte.match(/\[DECOR\s*:\s*([^\]|]*?)\s*(?:\|\s*([^\]]*))?\]/i);
+  if (decorTag) {
+    decor = { cle: sansAccentsMJ(decorTag[1] || "").replace(/[^a-z_]/g, ""), description: (decorTag[2] || "").trim() };
+    texte = texte.replace(decorTag[0], "").trim();
+  }
   const carteLue = lirePositions(texte);
   // Sans bloc [CARTE], la carte et les pions restent où ils étaient
   const nomCarte = bascule ? Grille.carte().nom : grille?.nomCarte || (carteLue.bloc ? carteLue.nomCarte : Partie.d.dernier?.nomCarte || carteLue.nomCarte);
   const positions = bascule ? Grille.carte().positions : grille ? grille.positions : carteLue.bloc ? carteLue.positions : (Partie.d.dernier?.positions || []);
-  if (carteLue.bloc) texte = texte.slice(0, carteLue.index).trim();
-  return { segments: decouperSegments(texte), nomCarte, positions, sfx, notifications, aides, resultatsCombat: resultatsCombat.slice(), attendJets: aides.jets.length > 0 };
+  if (carteLue.bloc) texte = texte.slice(0, carteLue.index).trim() + (texte.slice(carteLue.index).match(/⟦[^⟧]*⟧/g) || []).join("");
+  // Sans nouveau [DECOR], le lieu sans carte garde son décor ; une vraie carte l'efface
+  if (nomCarte !== "aucune") decor = null;
+  else if (!decor) decor = Partie.d.dernier?.nomCarte === "aucune" ? Partie.d.dernier.decor || null : null;
+  // Ambiance : un nouveau lieu efface l'ambiance imposée ; le décor du lieu sans carte choisit la sienne
+  if (nomCarte !== Partie.d.dernier?.nomCarte || (decor?.cle || null) !== (Partie.d.decorAmbiance || null)) Partie.d.ambianceMJ = null;
+  Partie.d.decorAmbiance = nomCarte === "aucune" ? decor?.cle || null : null;
+  if (ambTag) {
+    const a = sansAccentsMJ(ambTag[1]).replace(/[\s-]+/g, "_").replace(/^ambiance_|\.mp3$/g, "");
+    Partie.d.ambianceMJ = (MJ.AMBIANCES_MJ || []).includes(a) ? `ambiance_${a}.mp3` : null;
+  }
+  // Sons certains : résultats lancés par le jeu à la réponse précédente (racontés maintenant), soins, dégâts magiques, or gagné
+  const segments = decouperSegments(texte);
+  const autos = [...(Partie.d.sfxAuto || [])];
+  for (const n of notifications) {
+    if (/^💚/.test(n)) autos.push({ nom: "healing_magic", mots: ["soign", "guéri", "soin", "plaie", "referm"] });
+    else if (/^💥/.test(n)) { const e = sfxTypeDegats(n); if (e) autos.push({ nom: e, mots: ["sort", "flamme", "éclair", "glace", "froid", "foudre", "brûl"] }); }
+  }
+  const orApres = (Partie.d.fiches || []).reduce((k, f) => k + (Number(f.po) || 0), 0);
+  if (orApres > orAvant) autos.push({ nom: "coins", mots: ["pièce", "bourse", "trésor", "or ", "argent", "paie", "récompense"] });
+  placerSfxAuto(segments, autos);
+  Partie.d.sfxAuto = sfxDesResultats(resultatsCombat);
+  const sfx = segments.flatMap(s => s.sfx || [])[0]?.nom || null;
+  return { segments, nomCarte, positions, decor, sfx, notifications, aides, resultatsCombat: resultatsCombat.slice(), attendJets: aides.jets.length > 0 };
 }
 
 // ---------- Prompts ----------
 // Plan secret de la campagne (choisi avec l'option) : le MJ sait vers où va l'histoire, sans jamais forcer les joueurs
+// Nombre d'étapes du plan (lignes « 1. … », « 2. … »)
+function etapesTrame(t) { return (t?.plan || "").split("\n").filter(l => /^\s*\d+[.)]\s/.test(l)).length; }
 function trameTexte() {
   const t = Partie.d.trame;
   if (!t?.plan) return "";
+  if (t.terminee) return `
+[AVENTURE TERMINÉE]${t.livre ? ` (« ${t.chapitre || t.livre} »)` : ""} Le but final est atteint et l'épilogue a été raconté. Le groupe continue librement : réponds à ce qu'il fait, sans relancer de grande intrigue ni de nouveau méchant, sauf si les joueurs en cherchent un. N'utilise plus [ETAPE] ni [FIN_AVENTURE].
+`;
+  const total = etapesTrame(t), derniere = total && t.etape >= total, enRetard = (t.toursEtape || 0) >= 12;
   const etape = (t.plan.split("\n").find(l => new RegExp(`^\\s*${t.etape}[.)]\\s`).test(l)) || "").trim();
   const livre = t.livre && typeof Livre !== "undefined" ? Livre.contexteEtape(t) : "";
   return `
 [TRAME SECRÈTE DE LA CAMPAGNE — ne la révèle JAMAIS aux joueurs]${t.livre ? `\nAventure officielle : « ${t.livre} »` : ""}
 ${t.plan}
-Étape en cours : ${t.etape}${etape ? ` — ${etape.replace(/^\s*\d+[.)]\s*/, "")}` : ""}
+Étape en cours : ${t.etape}${total ? ` sur ${total}` : ""}${etape ? ` — ${etape.replace(/^\s*\d+[.)]\s*/, "")}` : ""}${derniere ? "\nC'est la DERNIÈRE étape : la confrontation finale. Mène l'histoire vers elle." : ""}${enRetard ? `\nL'histoire piétine : le groupe est sur cette étape depuis ${t.toursEtape} tours. Dans cette réponse, fais arriver un événement qui relance l'intrigue vers l'étape en cours (une menace du méchant, un messager, un indice, un rebondissement), sans forcer les joueurs.` : ""}
 Comment t'en servir :
 - Les joueurs restent libres. Ne les force jamais : fais avancer l'histoire vers l'étape en cours à travers le monde (PNJ, rumeurs, indices, événements, menaces du méchant), en réagissant à ce qu'ils font.
 - S'ils s'écartent de l'intrigue, joue le jeu, puis ramène-la doucement vers eux (un messager, une trace, une conséquence des actions du méchant).
 - Tu peux adapter les étapes à leurs choix (ordre, lieux, alliés, façon de réussir), mais garde le but final, le méchant et ses motivations.
 - Dévoile les secrets et rebondissements seulement quand les joueurs les découvrent ou au moment prévu.
 - Quand le groupe termine l'étape en cours, ajoute [ETAPE] numéro de l'étape suivante [/ETAPE] (bloc invisible). Quand il arrive dans le lieu d'une étape, utilise la carte indiquée si elle convient.
+${t.livre ? "- MONTÉE DE NIVEAU PAR JALONS : quand le livre indique que les personnages gagnent un niveau (souvent à la fin d'un chapitre ou d'une étape), applique-le pour chaque personnage avec [NIVEAU] Nom | nouveau niveau [/NIVEAU], même si l'XP ne suffit pas.\n" : ""}- FIN DE L'AVENTURE : quand le but final est atteint (le méchant vaincu, chassé ou mis hors d'état de nuire, l'objectif accompli), ne laisse pas l'histoire continuer sans fin. Raconte un ÉPILOGUE : ce que deviennent les lieux et les PNJ, la reconnaissance et les récompenses (or, objets, faveurs), donne l'XP de fin d'aventure avec [XP], puis ajoute à la toute fin [FIN_AVENTURE] résumé de l'aventure en 2 ou 3 phrases [/FIN_AVENTURE]. Ce bloc n'apparaît qu'UNE fois, à la vraie fin ; si le groupe échoue ou abandonne, raconte aussi une fin et utilise ce bloc.
 ${livre ? livre + "\n" : ""}`;
+}
+
+// Aventures déjà vécues par ce groupe (gardées quand on lance le même groupe dans une nouvelle aventure)
+function souvenirsTexte(d = Partie.d) {
+  const s = d?.souvenirs || [];
+  if (!s.length) return "";
+  return `[AVENTURES PRÉCÉDENTES DE CE GROUPE — les personnages et les PNJ s'en souviennent ; fais-y référence quand c'est naturel]
+${s.map(a => `- « ${a.titre} »${a.livre ? ` (d'après ${a.livre})` : ""}${a.terminee ? "" : " (inachevée)"} : ${a.resume || ""}${a.chronique ? `\n  ${a.chronique.replace(/\n+/g, "\n  ")}` : ""}`).join("\n")}
+
+`;
+}
+
+// Monte tout le groupe au niveau conseillé (montée par jalons) : chaque niveau manquant est mis en attente,
+// et chaque joueur fait ses choix dans l'écran de montée de niveau habituel
+function monterAuNiveau(niveau, d = Partie.d) {
+  const notes = [];
+  for (const f of d.fiches || []) {
+    const actuel = +f.niveau || 1, attente = d.niveauxEnAttente ||= [];
+    const deja = Math.max(actuel, ...attente.filter(x => sansAccentsMJ(x.nom) === sansAccentsMJ(f.nom)).map(x => x.niveau));
+    for (let n = deja + 1; n <= niveau; n++) attente.push({ nom: f.nom, niveau: n });
+    if (typeof SEUILS_XP !== "undefined" && f.xp != null && +f.xp < SEUILS_XP[niveau - 1]) f.xp = SEUILS_XP[niveau - 1];
+    if (deja < niveau) notes.push(`${f.nom} : niveau ${actuel} → ${niveau}`);
+  }
+  if (notes.length) { Partie.ajouterHistorique(`Table: montée du groupe au niveau ${niveau} (${notes.join(", ")}).`); Partie.sauver(); }
+  return notes;
+}
+
+// Fin de l'aventure demandée par la table : le MJ raconte l'épilogue et la déclare terminée
+function terminerAventureDemandee() {
+  return jouerTour(`${contexteJeu("fin de l'aventure")}
+
+[DEMANDE DE LA TABLE] Les joueurs déclarent l'aventure terminée maintenant. Raconte l'ÉPILOGUE à partir de la situation actuelle : ce qu'ont accompli les personnages (ou ce qui reste en suspens), ce que deviennent les lieux et les PNJ, les récompenses méritées ; donne l'XP de fin d'aventure avec [XP] si elle est méritée, puis termine par [FIN_AVENTURE] résumé de l'aventure en 2 ou 3 phrases [/FIN_AVENTURE].`, "L'aventure est terminée");
+}
+// « Ce n'est pas fini » : l'aventure reprend là où elle en était
+function annulerFinAventure() {
+  const t = Partie.d.trame;
+  if (!t?.terminee) return false;
+  t.terminee = false; t.toursEtape = 0; Partie.d.finAventure = null;
+  Partie.ajouterHistorique("Table: l'aventure n'est pas terminée, elle reprend.");
+  Partie.sauver();
+  return true;
 }
 
 function carnetTexte() {
@@ -962,11 +1617,19 @@ function consignesCombat() {
   return `[MONSTRES ET COMBAT — profils officiels du SRD 5.1, appliqués par l'application]
 - N'utilise QUE des créatures du SRD 5.1, avec leur nom français du Manuel des monstres (la liste [MONSTRES DISPONIBLES] t'est donnée pendant les combats ; si un nom est inconnu, l'application te la renvoie). Pour un PNJ ou un chef nommé, prends le profil le plus proche entre parenthèses : « Klarg (Gobelours) ». Pour une créature absente de la liste, choisis le profil le plus proche ; n'invente jamais de statistiques.
 - Dès que des ennemis entrent en scène, et au plus tard au début du combat : [ENNEMIS] Gobelin ×3 ; Klarg (Gobelours) [/ENNEMIS]. L'application leur donne leurs PV et CA officiels et les numérote (Gobelin 1, Gobelin 2…) : utilise ces noms partout (initiative, carte, blocs).
+- RÉCIT EN FRANÇAIS : raconte toujours en français, avec les noms des ennemis tels que l'application les affiche dans [ENNEMIS EN JEU] (« Champion sahuagin 1 », jamais « Sahuagin Champion ») ; traduis aussi leurs attaques et leurs sorts dans le récit (« sa lance », pas « Spear »). Les noms anglais ne servent que dans les blocs techniques.
+- CAPACITÉS LIMITÉES : les capacités « (N/Day) » ou « (N/jour) » et les sorts des monstres sont comptés par l'application. Pour un sort de monstre : [CAPACITE] Prêtresse sahuagin 1 | Hold Person | Varga [/CAPACITE] (nom du sort tel que dans son profil, ou en français) ; l'application refuse un sort épuisé ou inconnu, décompte ses emplacements et applique elle-même l'effet des sorts du SRD (sauvegardes des personnages ciblés, attaque de sort, état, concentration) : mets toujours les cibles en 3e champ. Pour un sort hors du SRD, applique l'effet toi-même ([JS], [DEGATS], [ETAT]).
+- RÉACTIONS : chaque créature n'a qu'UNE réaction par round (attaque d'opportunité, Bouclier, Contresort, Parade…). L'application la décompte pour les personnages et les monstres et refuse une seconde réaction.
+- BOUSCULER : pour jeter une créature à terre ou la repousser de 1,5 m, n'invente pas le résultat : [BOUSCULER] Attaquant | Cible | à terre (ou repousser) [/BOUSCULER]. L'application fait l'opposition Athlétisme contre Athlétisme ou Acrobaties et applique le résultat (un personnage qui bouscule lance son dé).
+- EMPOIGNER, ESQUIVER, AIDER, SE LIBÉRER : [ACTION] Varga | Esquiver [/ACTION] ; [ACTION] Varga | Aider | Lorien [/ACTION] ; [ACTION] Varga | Empoigner | Gobelin 1 [/ACTION] ; [ACTION] Varga | Se libérer [/ACTION] (les monstres aussi). L'application fait les oppositions, applique Esquive (désavantage aux attaques contre lui, avantage aux sauvegardes de Dextérité, jusqu'au début de son prochain tour), Aidé (avantage à la prochaine attaque) et Agrippé (vitesse 0, prend fin si celui qui agrippe est neutralisé).
+- DURÉES ET CONCENTRATION : l'application suit la concentration des personnages ET des monstres (sauvegarde de Constitution quand ils sont blessés), met fin aux effets d'un sort quand la concentration est rompue, et lance les sauvegardes répétées « à la fin de chacun de ses tours » (boutons 🎲 pour les personnages). Pour un état qui dure, écris sa durée entre parenthèses, sans virgule : [ETAT] Varga | +Effrayé (fin du prochain tour de Gobelin 1) [/ETAT], +Paralysé (sauvegarde Sagesse DD 13), +Empoisonné (1 minute). Ne retire pas toi-même ces états : regarde [EFFETS EN COURS].
+- OBSCURITÉ : dans une zone sombre de la carte, au-delà de la lumière du groupe (12 m autour des personnages), une créature n'est visible que dans le rayon de vision dans le noir de celui qui regarde ; l'application en tire le désavantage (cible dans le noir) ou l'avantage (attaquant caché dans le noir).
+- RÈGLES 2014 ET 2025 : les personnages suivent les règles du SRD 5.1 (2014). Certains profils de monstres viennent du Monster Manual 2025 : « Bloodied » veut dire en sang (à la moitié de ses PV ou moins, indiqué dans [ENNEMIS EN JEU]) ; leurs actions bonus et réactions sont marquées. N'applique jamais aux personnages les règles de 2024 (épuisement à −2 par niveau, inspiration héroïque, bottes d'armes) : seules leurs fiches font foi.
 - Autres dégâts (sort à sauvegarde, chute, piège…), aux ennemis comme aux personnages joueurs : [DEGATS] Gobelin 1 | 8 | feu ; Varga | 5 | contondants [/DEGATS]. Soins : [SOINS] Lorien | 7 [/SOINS]. PV temporaires : [PVTEMP] Varga | 8 [/PVTEMP]. N'utilise plus [PV] que pour corriger une erreur : l'application gère les PV temporaires, les résistances, l'inconscience et les jets contre la mort.
 - États (à terre, aveuglé, empoisonné, entravé, paralysé, étourdi, inconscient, invisible, effrayé, agrippé, charmé…) : [ETAT] Varga | +À terre ; Gobelin 2 | -Aveuglé [/ETAT]. L'application en tire l'avantage, le désavantage, les échecs automatiques et les coups critiques automatiques : n'écris pas toi-même « avec avantage » quand il vient d'un état.
 - Ressources de classe (Rage, Second souffle, Fougue, points de ki, Imposition des mains, Inspiration bardique, Canalisation divine, Forme sauvage, points de sorcellerie, Souffle draconique…) : à chaque utilisation, [RESSOURCE] Varga | Rage [/RESSOURCE] (avec « | 5 » pour 5 points). L'application refuse si la ressource est épuisée ; les restants sont dans "ressources" des fiches.
 - Épuisement : [EPUISEMENT] Varga | 1 [/EPUISEMENT] (−1 pour en retirer).
-- LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Un objet ou une porte secrète trouvé : [DECOUVERTE] Coffre piégé [/DECOUVERTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
+- LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
 - CAPACITÉS DE CLASSE appliquées par l'application : Second souffle ([RESSOURCE] Varga | Second souffle) soigne 1d10 + niveau ; Imposition des mains ([RESSOURCE] Lorien | Imposition des mains | 5 | Varga) soigne la cible ; Inspiration bardique ([RESSOURCE] Lorien | Inspiration bardique | Varga) donne le dé à la cible, ajouté à son prochain jet raté ; Fougue ([RESSOURCE] Varga | Fougue) permet une action de plus. "attaquesParAction" (Attaque supplémentaire) limite les jets d'attaque d'une action Attaquer. Attaque sournoise : ajoutée automatiquement aux dégâts quand le roublard avait l'avantage ; si c'est grâce à un allié au contact de la cible, écris « sournoise » dans le nom du jet de dégâts. Châtiment divin : écris « + châtiment divin niv. 2 » dans le nom du jet de dégâts du paladin ; l'application dépense l'emplacement et ajoute les dés radiants. Critique amélioré du Champion, Critique brutal du barbare, arts martiaux du moine et style Arme à deux mains sont aussi appliqués.
 - Les bonus d'attaque et les dés de dégâts d'armes sont recalculés par l'application d'après la fiche : nomme l'arme dans le jet (« Attaque à la hache à deux mains »).
 - ARMURE PORTÉE : la CA vient de "armurePortee" et "bouclier" de la fiche, pas de tout l'inventaire. Quand un personnage enfile, retire ou change d'armure (1 à 10 minutes selon l'armure, pas en combat) ou prend / range son bouclier (une action) : [EQUIPER] Varga | Cotte de mailles | bouclier [/EQUIPER], ou « aucune armure », « sans bouclier ». Une armure non maîtrisée donne le désavantage aux attaques et aux jets de Force et de Dextérité, et empêche de lancer des sorts ; une armure lourde sans la Force requise réduit la vitesse de 3 m.
@@ -1065,7 +1728,7 @@ function contexteJeu(texteRecent = "") {
   const officiels = typeof Bestiaire !== "undefined" && Bestiaire.index.size
     ? Bestiaire.citesDans(`${livre}\n${texteRecent}\n${Partie.historiqueRecent(3)}`).filter(m => !INDEX_MONSTRES.has(sansAccentsC(m.nom))) : [];
   const blocOfficiels = typeof Bestiaire !== "undefined" && Bestiaire.index.size
-    ? `\n[MONSTRES OFFICIELS — ${Bestiaire.index.size} profils hors SRD (Monster Manual, Mordenkainen, livres d'aventure)]\nPour une créature absente du SRD, écris son nom ANGLAIS exact dans [ENNEMIS] (ex. [ENNEMIS] Nothic ; Kobold Warrior ×3 [/ENNEMIS]) : l'application utilise alors son vrai profil.${officiels.length ? `\nCités dans le passage en cours : ${officiels.map(m => `${m.nom} (FP ${m.fp})`).join(", ")}` : ""}\n` : "";
+    ? `\n[MONSTRES OFFICIELS — ${Bestiaire.index.size} profils hors SRD (Monster Manual, Mordenkainen, livres d'aventure)]\nPour une créature absente du SRD, écris son nom ANGLAIS exact dans [ENNEMIS] (ex. [ENNEMIS] Nothic ; Kobold Warrior ×3 [/ENNEMIS]) : l'application utilise alors son vrai profil et l'affiche sous son nom français (ex. Sahuagin Champion → « Champion sahuagin 1 ») : ensuite, utilise partout le nom donné dans [ENNEMIS EN JEU]. Si l'application n'a pas de nom français pour ce profil, écris-le toi-même : [ENNEMIS] Champion sahuagin ×2 (Sahuagin Champion) [/ENNEMIS].${officiels.length ? `\nCités dans le passage en cours : ${officiels.map(m => `${m.nom} (FP ${m.fp})`).join(", ")}` : ""}\n` : "";
   // 1. Parties FIXES (identiques à chaque message) : Gemini les garde en mémoire, elles coûtent moins et vont plus vite
   // 2. Parties propres à la campagne (cartes, trame) ; 3. ce qui change à chaque tour
   return `${PROMPT_MJ}
@@ -1086,13 +1749,13 @@ ${descriptionGroupe()}
 
 ${fiches}
 
-[CHRONIQUE DE LA CAMPAGNE — tout ce qui s'est passé avant les derniers échanges]
+${souvenirsTexte()}[CHRONIQUE DE LA CAMPAGNE — tout ce qui s'est passé avant les derniers échanges]
 ${Partie.d.chronique || "(la campagne commence)"}
 
 [CARNET DE QUÊTE]
 ${carnetTexte()}
 ${detailCombat ? `\n${detailCombat}\n` : ""}${blocOfficiels}
-${Combat.contexte()}${typeof Grille !== "undefined" && Grille.contexte() ? `\n${Grille.contexte()}` : ""}${typeof Grille !== "undefined" && Grille.contexteLieux() ? `\n${Grille.contexteLieux()}` : ""}${livre ? `\n${livre}` : ""}${Partie.d.noteMJ ? `\n[REMARQUE DE L'APPLICATION] ${Partie.d.noteMJ}` : ""}
+${Combat.contexte()}${Combat.contexteTour() ? `\n${Combat.contexteTour()}` : ""}${typeof Grille !== "undefined" && Grille.contexte() ? `\n${Grille.contexte()}` : ""}${typeof Grille !== "undefined" && Grille.contexteLieux() ? `\n${Grille.contexteLieux()}` : ""}${typeof Decors !== "undefined" && Decors.contexte() ? `\n${Decors.contexte()}` : ""}${livre ? `\n${livre}` : ""}${Partie.d.noteMJ ? `\n[REMARQUE DE L'APPLICATION] ${Partie.d.noteMJ}` : ""}
 
 [HISTORIQUE RÉCENT DE LA PARTIE]
 ${Partie.historiqueRecent(40)}
@@ -1106,7 +1769,7 @@ const CONSIGNES_MENEUR = `[RÈGLES DE MENEUR — TRÈS IMPORTANT, elles passent 
 - Sois bref : 3 à 6 phrases au total (environ 120 mots au maximum, dialogues des PNJ compris). Seule la toute première scène d'une campagne, ou l'arrivée dans un lieu important, peut être plus longue.
 - Termine TOUJOURS en rendant la main : pose une question à un PJ précis (« Varga, que fais-tu ? ») ou au groupe (« Que faites-vous ? »), et mets ce nom (ou « Groupe ») dans le bloc [TOUR].
 - Hors combat, donne la parole à tour de rôle : si un PJ ne s'est pas exprimé depuis un moment, adresse-toi à lui.
-- En combat : résous l'action du PJ dont c'est le tour, fais agir les monstres et PNJ qui jouent ensuite dans l'ordre d'initiative, puis ARRÊTE-TOI dès qu'arrive le tour d'un PJ ; mets son nom dans [TOUR] et l'ordre complet dans [INITIATIVE].
+- En combat : le tour d'un PJ comprend son DÉPLACEMENT, son ACTION, peut-être une ACTION BONUS et une petite interaction (dégainer, ouvrir une porte, parler), dans l'ordre qu'il veut, et il peut le jouer en PLUSIEURS messages (« je m'approche du gobelin », puis « je l'attaque », puis « je recule »). Résous ce qu'il annonce ; s'il lui reste son action (voir [TOUR EN COURS]), GARDE [TOUR] sur lui et rappelle-lui en une phrase ce qui lui reste (« Il te reste ton action et 4,5 m de déplacement. ») avec des [SUGGESTIONS] adaptées. Son tour se termine quand il a utilisé son action et n'annonce plus rien d'autre, ou quand il dit qu'il a fini (« je finis mon tour », « c'est tout ») : alors seulement, fais agir les monstres et PNJ qui suivent dans l'ordre d'initiative, puis ARRÊTE-TOI dès qu'arrive le tour d'un PJ ; mets son nom dans [TOUR] et l'ordre complet dans [INITIATIVE]. Ne refuse jamais un déplacement parce qu'il n'a pas encore agi, ni une action parce qu'il s'est déjà déplacé.
 - Si tu reçois « [TOUR DE TABLE] » avec les actions de plusieurs PJ, résous-les toutes dans un ordre logique en racontant brièvement ce qui arrive à chacun (6 à 10 phrases au total), puis rends la main au groupe ou au PJ concerné.`;
 
 const CONSIGNES_SUIVI = `[SUIVI DES PERSONNAGES ET DU CARNET — OBLIGATOIRE, blocs jamais lus à voix haute]
@@ -1136,19 +1799,33 @@ Calcule le bonus d'après la fiche (modificateur de caractéristique + bonus de 
 DD FIXÉ AVANT LE JET : pour chaque test de caractéristique ou jet de sauvegarde demandé aux joueurs, choisis le DD AVANT le jet, d'après la difficulté de la tâche (très facile 5, facile 10, moyenne 15, difficile 20, très difficile 25, presque impossible 30), et mets-le en 4e champ : [JET] Varga | Athlétisme | +5 | DD 15 [/JET]. Il reste caché aux joueurs ; l'application compare et annonce RÉUSSI ou RATÉ : respecte ce résultat, ne le change jamais après coup. Pour une attaque contre un ennemi, le 4e champ est la cible (la CA sert de DD). Seule exception : un test en opposition (lutte, Discrétion contre Perception d'un PNJ) ; donne alors le total à battre comme DD. Les jets des monstres et des personnages non joueurs, c'est toi qui les fais.`;
 
 function avecEtat(prompt) {
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${Partie.d.etatCombat}\n`;
+  // État réel du combat (l'ancien champ « etatCombat » n'était plus jamais mis à jour et disait « Aucun combat » en plein combat)
+  const vivants = Combat.vivants();
+  const etat = vivants.length
+    ? `COMBAT EN COURS — round ${Partie.d.round || 1}${Partie.d.tourPJ ? `, tour de ${Partie.d.tourPJ.nom}` : ""} ; ennemis encore debout : ${vivants.map(e => e.nom).join(", ")} (PV, états et règles : voir les blocs de combat plus haut).`
+    : "Aucun combat en cours.";
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}\n`;
 }
 
 // ---------- Un tour de MJ ----------
 async function jouerTour(prompt, action) {
   const brute = await demanderIA(avecEtat(prompt));  // en cas d'erreur, l'écran affiche le message
+  if (typeof Journal !== "undefined") Journal.avant();
   Partie.d.noteMJ = null;
+  const dejaFinie = !!Partie.d.trame?.terminee;
+  // Tours passés sur l'étape en cours (hors combat : un long combat n'est pas une histoire qui piétine)
+  if (Partie.d.trame && !dejaFinie && !enCombat()) Partie.d.trame.toursEtape = (Partie.d.trame.toursEtape || 0) + 1;
   const res = analyserReponse(brute);
+  // Journal de combat ; bilan quand le combat se termine
+  let bilanCombat = null;
+  try { if (typeof Journal !== "undefined") bilanCombat = Journal.apres(res, action); } catch (e) { console.warn("Journal :", e); }
   if (action) Partie.ajouterHistorique(`Joueur (Table): ${action}`);
   Partie.ajouterHistorique(`MJ: ${brute}`);
   const rep = { type: "narration", segments: res.segments, nomCarte: res.nomCarte, positions: res.positions,
                 sfx: res.sfx, notifications: res.notifications, options: [], aides: res.aides,
-                ...(res.resultatsCombat?.length ? { resultatsCombat: res.resultatsCombat, attendJets: res.attendJets } : {}) };
+                ...(res.resultatsCombat?.length ? { resultatsCombat: res.resultatsCombat, attendJets: res.attendJets } : {}),
+                ...(!dejaFinie && Partie.d.trame?.terminee ? { finAventure: Partie.d.finAventure } : {}),
+                ...(bilanCombat ? { bilanCombat } : {}) };
   Partie.d.dernier = rep;
   Partie.d.tours = (Partie.d.tours || 0) + 1;
   Partie.sauver();
@@ -1158,7 +1835,7 @@ async function jouerTour(prompt, action) {
 }
 
 // ---------- Mémoire longue : chronique et « Précédemment dans… » ----------
-const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|PNJ|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|PLAN)\][\s\S]*?\[\/\1\]|\[?CARTE[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[SFX:[^\]]*\]/gi;
+const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|PNJ|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION)\][\s\S]*?\[\/\1\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
 const lignesHistorique = () => Partie.d.historique.split("\n").filter(Boolean);
 const toursNonResumes = () => lignesHistorique().slice(Partie.d.chroniqueLignes || 0).filter(l => l.startsWith("MJ:")).length;
 let chroniqueEnCours = null;
@@ -1265,6 +1942,16 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
     // Un don choisi à la place de l'amélioration de caractéristiques
     const don = choixFaits.find(c => c.don);
     if (don) { const x = DONS.find(d => d.nom === don.valeur); f.capacites = [...(f.capacites || []), `Don — ${don.valeur}${x ? ` : ${x.desc}` : ""}`]; }
+    // Sorts et tours de magie appris, sous-classe : ajoutés tout de suite (sans attendre que le MJ renvoie la fiche)
+    for (const c of choixFaits.filter(x => !x.carac && !x.don && x.valeur)) {
+      const t = sansAccentsMJ(c.titre || "");
+      if (/tour(s)? de magie/.test(t) || /\bsort/.test(t)) {
+        const nom = String(c.valeur).trim(), deja = (f.sorts || []).some(x => sansAccentsMJ(nomSort(x)) === sansAccentsMJ(nom));
+        if (!deja) f.sorts = [...(f.sorts || []), /tour(s)? de magie/.test(t) ? `${nom} (tour de magie)` : nom];
+      } else if (/tradition|archetype|sous-classe|domaine|serment|cercle|college|patron|origine|voie|ecole|conclave|serment/.test(t) && !f.sousClasse) {
+        f.sousClasse = String(c.valeur).trim();
+      }
+    }
   }
   Partie.d.niveauxEnAttente = Partie.d.niveauxEnAttente.filter(x => !(sansAccentsMJ(x.nom) === sansAccentsMJ(nom) && x.niveau === niveau));
   Partie.sauver();
@@ -1344,55 +2031,86 @@ function joueursPreparation() {
   return Preparation.d.garderPersonnages ? (Partie.d.joueurs || []) : (Preparation.d.joueurs || []);
 }
 
-async function genererChapitres() {
-  const groupe = Preparation.d.garderPersonnages
-    ? `${descriptionGroupe(Partie.d.joueurs)}\n[FICHES DES PERSONNAGES]\n${Partie.d.personnages}`
-    : descriptionGroupe(Preparation.d.joueurs);
-  // Une des trois options peut être une vraie aventure, tirée d'un livre importé sur la TV et adaptée au niveau du groupe
-  const niveauGroupe = Preparation.d.garderPersonnages ? Math.max(1, ...(Partie.d.fiches || []).map(f => +f.niveau || 1)) : 1;
-  const livres = typeof Livre !== "undefined" ? Livre.livres.filter(l => Livre.niveauDepart(l) <= niveauGroupe + 1) : [];
-  const livre = livres.length ? livres[Math.floor(Math.random() * livres.length)] : null;
-  const slotLivre = livre ? 1 + Math.floor(Math.random() * 3) : 0;
-  const cartes = MJ.CARTES_DISPONIBLES.join(", ");
-  const partieLivre = livre ? `
-[AVENTURE OFFICIELLE — OPTION ${slotLivre}]
-L'option ${slotLivre} est l'aventure « ${livre.titre} », tirée du livre du joueur. Son titre et son accroche reprennent le vrai début de cette aventure (en français), et son [PLAN] suit les vrais chapitres et lieux du livre, dans l'ordre. Pour chaque étape, indique « livre : » suivi du titre EXACT (en anglais) de la section du livre qui décrit cette étape.
-Présentation du livre :
-${Livre.resume(livre)}
-Chapitres du livre : ${Livre.chapitres(livre).join(" ; ")}
-Cartes de combat reliées à ce livre : ${Livre.cartesDuLivre(livre).join(" ; ") || "(aucune)"}
-` : "";
-  const texte = await demanderIA(`${MJ.PROMPT_CHAPITRES}
+// Niveau actuel du groupe (1 pour un nouveau groupe)
+function niveauGroupePreparation() {
+  return Preparation.d.garderPersonnages ? Math.max(1, ...(Partie.d.fiches || []).map(f => +f.niveau || 1)) : 1;
+}
 
-${groupe}
-${partieLivre}
-Adapte les trois propositions à ce groupe. Chaque option a une vraie histoire : sous l'accroche, écris son PLAN SECRET (que les joueurs ne verront jamais) dans un bloc [PLAN]. FORMAT STRICT pour chaque option, sans gras ni astérisques :
-### Option 1
-Titre : (titre accrocheur)
+// Aventures des livres chargés (intégrés ou importés), pour l'écran de choix
+function aventuresDisponibles() {
+  if (typeof Livre === "undefined") return [];
+  return Livre.livres.map(l => ({ titre: l.titre, niveau: Livre.niveauDepart(l), chapitres: Livre.chapitres(l).length, aventures: Livre.aventures(l) }))
+    .sort((x, y) => x.titre.localeCompare(y.titre));
+}
+
+// Prépare une aventure : celle d'un livre (choix.livre = titre du livre, une seule option ; choix.chapitre = une aventure d'une anthologie)
+// ou trois aventures inventées par le MJ (sans livre)
+async function genererChapitres(choix = {}) {
+  const groupe = Preparation.d.garderPersonnages
+    ? `${descriptionGroupe(Partie.d.joueurs)}\n[FICHES DES PERSONNAGES]\n${Partie.d.personnages}\n${souvenirsTexte({ souvenirs: [...(Partie.d.souvenirs || []), ...(Partie.d.titre ? [{ titre: Partie.d.titre, resume: Partie.d.finAventure?.resume || (Partie.d.chronique || "").slice(0, 600), terminee: !!Partie.d.trame?.terminee }] : [])] })}`
+    : descriptionGroupe(Preparation.d.joueurs);
+  const niveauGroupe = niveauGroupePreparation();
+  const livre = choix.livre && typeof Livre !== "undefined" ? Livre.livres.find(l => l.titre === choix.livre) : null;
+  if (choix.livre && !livre) throw new Error(`Le livre « ${choix.livre} » n'est plus chargé sur cet appareil.`);
+  const cartes = MJ.CARTES_DISPONIBLES.join(", ");
+  const formatOption = n => `### Option ${n}
+Titre : (titre ${livre ? "de l'aventure, en français" : "accrocheur"})
 Ambiance : (quelques mots)
 [narrateur] Résumé de l'accroche en 4 à 6 phrases, sans dévoiler la suite. [/narrateur]
 [PLAN]
 But final : (ce que le groupe doit accomplir pour terminer l'aventure)
 Méchant : (nom — qui il est, ce qu'il veut et pourquoi)
 Étapes :
-1. (nom de l'étape) — (lieu) — (ce qui s'y passe et ce que le groupe doit y obtenir ou y apprendre pour avancer) — carte : (nom exact d'une carte de la liste qui convient, sinon « aucune »)${livre ? ` — livre : (seulement pour l'option ${slotLivre})` : ""}
+1. (nom de l'étape) — (lieu) — (ce qui s'y passe et ce que le groupe doit y obtenir ou y apprendre pour avancer) — carte : (nom exact d'une carte de la liste qui convient, sinon « aucune »)${livre ? " — livre : (titre EXACT, en anglais, de la section du livre qui décrit cette étape)" : ""}
 2. …
-(4 à 6 étapes ; la dernière est la confrontation finale)
+(${choix.chapitre ? "4 à 7 étapes, une par grande partie de cette aventure, dans l'ordre" : livre ? "une étape par grand chapitre ou grand lieu du livre, dans l'ordre" : "4 à 6 étapes"} ; la dernière est la confrontation finale)
 Secrets : (2 ou 3 vérités cachées que le groupe peut découvrir)
 Rebondissements : (1 ou 2 retournements de situation prévus)
-[/PLAN]
+[/PLAN]`;
+  let texte;
+  if (livre) {
+    const chap = choix.chapitre ? (Livre.aventures(livre) || []).find(a => a.titre === choix.chapitre) : null;
+    const nivLivre = chap ? chap.niveau : Livre.niveauDepart(livre);
+    const nomAventure = chap ? `${chap.titre.replace(/^(chapter \d+|spelljammer academy)\s*:\s*/i, "")} » (une des aventures du livre « ${livre.titre} »` : `${livre.titre} »`;
+    texte = await demanderIA(`Tu es un Maître du Jeu de Donjons & Dragons. Le groupe a choisi de jouer l'aventure officielle « ${nomAventure}${chap ? ")" : ""}, tirée du livre du joueur.${chap ? " Le plan ne couvre QUE cette aventure, du début à sa conclusion : pas les autres aventures du livre." : ""}${choix.debut ? ` Le groupe a DÉJÀ joué le début : l'aventure REPREND à la partie « ${choix.debut} ». Le plan commence à cette partie (étape 1 = cette partie) et va jusqu'à la conclusion ; l'accroche résume en une phrase ce qui s'est passé avant, puis présente la situation à ce moment-là.` : ""}${Preparation.d.garderPersonnages && (Partie.d.souvenirs?.length || Partie.d.titre) ? " Le groupe a déjà vécu des aventures (voir plus bas) : si des PNJ ou des lieux reviennent, relie-les à ce qu'ils ont vécu." : ""}
+Présente-la comme UNE seule option. Son titre et son accroche reprennent le vrai début de cette aventure (en français, avec tes propres mots), et son [PLAN] suit les vrais chapitres et lieux du livre, dans l'ordre. Pour chaque étape, indique « livre : » suivi du titre EXACT (en anglais) de la section du livre qui décrit cette étape.
+${nivLivre !== niveauGroupe ? `Le livre est prévu pour des personnages de niveau ${nivLivre} ; le groupe est de niveau ${niveauGroupe} : adapte la difficulté des rencontres à son niveau.\n` : ""}
+${groupe}
+
+${chap ? `Présentation de l'aventure :
+${Livre.resumeAventure(livre, chap.titre)}
+Parties de l'aventure : ${Livre.partiesAventure(livre, chap.titre).join(" ; ")}` : `Présentation du livre :
+${Livre.resume(livre)}
+Chapitres du livre : ${Livre.chapitres(livre).join(" ; ")}`}
+Cartes de combat reliées à ce livre : ${Livre.cartesDuLivre(livre).join(" ; ") || "(aucune)"}
+
+FORMAT STRICT, sans gras ni astérisques :
+${formatOption(1)}
+
+Cartes de combat disponibles : ${cartes}`);
+    const o = analyserOption(decouperOptionsChapitres(texte)[1] || texte);
+    o.livre = livre.titre;
+    o.chapitre = chap ? chap.titre : "";
+    o.debut = choix.debut || "";
+    o.plan = Livre.corrigerPlan(o.plan, livre, o.chapitre);
+    o.titre ||= chap ? chap.titre : livre.titre;
+    o.ambiance = `📖 D'après « ${livre.titre} »${o.ambiance ? " — " + o.ambiance : ""}`;
+    Preparation.d.options = [o];
+  } else {
+    texte = await demanderIA(`${MJ.PROMPT_CHAPITRES}
+
+${groupe}
+
+Ce sont trois aventures INVENTÉES par toi (aucune ne vient d'un livre officiel), adaptées à ce groupe de niveau ${niveauGroupe}. Chaque option a une vraie histoire : sous l'accroche, écris son PLAN SECRET (que les joueurs ne verront jamais) dans un bloc [PLAN]. FORMAT STRICT pour chaque option, sans gras ni astérisques :
+${formatOption(1)}
 ### Option 2
 (même format)
 ### Option 3
 (même format)
 
 Cartes de combat disponibles : ${cartes}`);
-  const brut = decouperOptionsChapitres(texte);
-  Preparation.d.options = [1, 2, 3].map(k => analyserOption(brut[k] || ""));
-  if (livre && Preparation.d.options[slotLivre - 1]) {
-    const o = Preparation.d.options[slotLivre - 1];
-    o.livre = livre.titre;
-    o.ambiance = `📖 D'après « ${livre.titre} »${o.ambiance ? " — " + o.ambiance : ""}`;
+    const brut = decouperOptionsChapitres(texte);
+    Preparation.d.options = [1, 2, 3].map(k => analyserOption(brut[k] || ""));
   }
   Preparation.sauver();
   return { type: "choix", options: Preparation.d.options, segments: [], notifications: [] };
@@ -1403,15 +2121,31 @@ async function lancerAventure(num) {
   const opt = Preparation.d.options?.[num - 1];
   if (!opt) throw new Error("Aucune proposition en attente : dis « nouvelle campagne ».");
   const garder = !!Preparation.d.garderPersonnages;
+  // Même groupe : on garde la mémoire de l'aventure précédente (chronique à jour, résumé, PNJ et lieux connus)
+  let souvenirs = [], carnet = { quetes: [], pnj: [], lieux: [] };
+  if (garder) {
+    if (toursNonResumes() > 0) await mettreAJourChronique().catch(e => console.warn("Chronique :", e));
+    const a = Partie.d;
+    souvenirs = [...(a.souvenirs || [])];
+    if (a.titre && (a.chronique || a.finAventure?.resume))
+      souvenirs.push({ titre: a.titre, livre: (a.trame?.chapitre || a.trame?.livre || "").replace(/^(chapter \d+|spelljammer academy)\s*:\s*/i, ""),
+                       resume: a.finAventure?.resume || "", terminee: !!a.trame?.terminee, chronique: (a.chronique || "").slice(0, 1800) });
+    souvenirs = souvenirs.slice(-6);
+    carnet = { quetes: (a.carnet?.quetes || []).filter(q => !/accompli|termin|echou|échou|abandon/i.test(q.etat || "")),
+               pnj: [...(a.carnet?.pnj || [])], lieux: [...(a.carnet?.lieux || [])] };
+  }
   const groupe = garder
     ? { joueurs: Partie.d.joueurs || [], personnages: Partie.d.personnages, inventaire: Partie.d.inventaire }
     : { joueurs: Preparation.d.joueurs || [], personnages: "", inventaire: "" };
   // Fiches de départ : celles de l'assistant de création (le MJ les complète), ou celles de la campagne gardée
+  if (garder) groupe.niveauxEnAttente = [...(Partie.d.niveauxEnAttente || [])];
   groupe.fiches = garder ? JSON.parse(JSON.stringify(Partie.d.fiches || []))
     : (Preparation.d.persos || []).filter(Boolean).map(c => ficheDepuisChoix(c));
-  Partie.nouvelle({ titre: opt.titre || `Campagne du ${new Date().toLocaleDateString("fr-CA")}`, ...groupe,
-    trame: opt.plan ? { plan: opt.plan, etape: 1, livre: opt.livre || "" } : null });
+  Partie.nouvelle({ titre: opt.titre || `Campagne du ${new Date().toLocaleDateString("fr-CA")}`, ...groupe, souvenirs, carnet,
+    trame: opt.plan ? { plan: opt.plan, etape: 1, toursEtape: 0, livre: opt.livre || "", chapitre: opt.chapitre || "", debut: opt.debut || "" } : null });
   Preparation.d = { joueurs: [], garderPersonnages: false, options: [], persos: [] }; Preparation.sauver();
+  // Nouveau groupe : le magicien (et les autres lanceurs qui préparent) choisit ses sorts du jour dès le début (bouton 📖)
+  if (!garder) Partie.d.preparationsEnAttente = (Partie.d.fiches || []).filter(f => infoPreparation(f) && f.sortsPrepares && (f.sorts || []).filter(x => !/tour de magie|toujours préparé/i.test(x)).length > f.sortsPrepares.length).map(f => f.nom);
 
   const consignesFiches = garder
     ? "Les fiches de personnages existantes restent valables : ne les recrée pas."
@@ -1425,18 +2159,20 @@ Ambiance : ${opt.ambiance}
 Accroche : ${opt.description}${opt.plan ? "\n(Le plan secret de cette aventure est dans le bloc [TRAME SECRÈTE] plus haut : la première scène prépare l'étape 1.)" : ""}
 
 Consignes pour cette toute première scène :
-- Commence l'aventure à son TOUT DÉBUT, comme le premier chapitre d'un livre : présente le monde et le lieu, la situation de départ, et comment et pourquoi les personnages se retrouvent ensemble, AVANT les événements de l'accroche. L'accroche ci-dessus est un résumé : ne la reprends pas en cours de route et ne saute aucune étape.
+${opt.debut ? `- Le groupe a DÉJÀ joué le début de cette aventure : elle REPREND à la partie « ${opt.debut} » du livre. Résume en quelques phrases ce qui s'est passé avant (d'après le livre), puis pose la situation telle qu'elle est au début de cette partie.` : "- Commence l'aventure à son TOUT DÉBUT, comme le premier chapitre d'un livre : présente le monde et le lieu, la situation de départ, et comment et pourquoi les personnages se retrouvent ensemble, AVANT les événements de l'accroche. L'accroche ci-dessus est un résumé : ne la reprends pas en cours de route et ne saute aucune étape."}${garder && souvenirs.length ? "\n- Ce groupe a déjà vécu d'autres aventures (bloc [AVENTURES PRÉCÉDENTES]) : les personnages se connaissent ; fais le lien avec ce qu'ils ont vécu (PNJ qui les reconnaissent, réputation, conséquences)." : ""}
 - Prends le temps de poser l'ambiance, sans résumer ni abréger.
-- Présente chaque personnage joueur par son nom en une ou deux phrases, d'après sa description et son passé.
+- ${garder ? "Rappelle en une phrase où en est chaque personnage joueur (nom, ce qui le pousse dans cette nouvelle aventure)." : "Présente chaque personnage joueur par son nom en une ou deux phrases, d'après sa description et son passé."}
 - Termine en rendant la main aux joueurs (« Que faites-vous ? »), sans lancer de combat ni de jet de dé.
 - ${consignesFiches}`;
   return jouerTour(prompt, `Début de campagne : ${opt.titre || "option " + num}`);
 }
 
+const RE_FIN_AVENTURE = /(l'?aventure est (terminee|terminée|finie)|fin de l'?aventure|terminer l'?aventure|on termine l'?aventure)/;
+const RE_PAS_FINI = /(l'?aventure n'?est pas (finie|terminee|terminée)|annule(r)? la fin|ce n'?est pas fini)/;
 // Ces phrases sont des commandes de l'application (dés, répéter, nouvelle campagne…), pas des actions de personnage
 function estCommandeSpeciale(commande) {
   const t = normaliser(commande);
-  return /(répète|repete|répéter|encore une fois)/.test(t) || !!interpreterDes(t) || /nouvelle (campagne|aventure|partie)/.test(t) ||
+  return /(répète|repete|répéter|encore une fois)/.test(t) || !!interpreterDes(t) || /nouvelle (campagne|aventure|partie)/.test(t) || RE_FIN_AVENTURE.test(t) || RE_PAS_FINI.test(t) ||
          (!!interpreterOption(t) && (Preparation.d.options || []).length > 0);
 }
 const formulerAction = (texte, auteur) => auteur ? `Action de ${auteur} : ${texte}` : `Action du groupe : ${texte}`;
@@ -1455,7 +2191,14 @@ async function traiterCommande(commande, auteur = null) {
     return { type: "des", titre, total, detail: `Dés : [${lancers.join(", ")}]${des.mod ? `, modificateur ${des.mod > 0 ? "+" : ""}${des.mod}` : ""}` };
   }
 
-  if (/nouvelle (campagne|aventure|partie)/.test(t)) return { type: "preparation" };
+  // Fin de l'aventure à la demande, ou annulation d'une fin déclarée trop tôt
+  if (RE_FIN_AVENTURE.test(t) && Partie.d.trame?.plan && !Partie.d.trame.terminee) return terminerAventureDemandee();
+  if (RE_PAS_FINI.test(t) && annulerFinAventure())
+    return jouerTour(`${contexteJeu(commande)}\n\n[DEMANDE DE LA TABLE] L'aventure n'était pas terminée : elle reprend là où elle en était (bloc [TRAME SECRÈTE]). Reprends le récit à la situation actuelle et rends la main aux joueurs.`, "L'aventure n'est pas terminée");
+
+  // « Nouvelle aventure » : le même groupe, avec ses fiches, part dans une autre histoire ; « nouvelle campagne » : nouveau groupe
+  if (/nouvelle aventure/.test(t)) return { type: "nouvelleAventure" };
+  if (/nouvelle (campagne|partie)/.test(t)) return { type: "preparation" };
 
   const num = interpreterOption(t);
   if (num && (Preparation.d.options || []).length) return lancerAventure(num);

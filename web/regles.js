@@ -250,7 +250,7 @@ function resumePersonnage(choix) {
     `Caractéristiques (${methode}, bonus raciaux compris) : ${CARACS.map(c => `${c} ${caracs[c]} (${signe(modificateur(caracs[c]))})`).join(", ")}. ` +
     `Points de vie niveau 1 : ${pv} (dé de vie d${de}). Classe d'armure : ${f.ca}. Sauvegardes : ${f.sauvegardes.join(", ")}. Compétences : ${f.competences.join(", ")}. ` +
     `Langues : ${f.langues.join(", ")}. ${f.sorts.length ? `Sorts choisis par le joueur : ${f.sorts.map(x => x.split(" — ")[0]).join(", ")} (emplacements : ${f.emplacements}). ` : ""}` +
-    `${choix.don ? `Don : ${choix.don} (le joueur l'a choisi ; applique ses effets). ` : ""}Trait de caractère : ${choix.trait || "à définir"}. ${choix.passe ? `Son passé : ${choix.passe}. ` : ""}` +
+    `${choix.don ? `Don : ${choix.don} (le joueur l'a choisi ; applique ses effets). ` : ""}${choix.apparence ? `Apparence : ${choix.apparence}. ` : ""}Trait de caractère : ${choix.trait || "à définir"}. ${choix.passe ? `Son passé : ${choix.passe}. ` : ""}` +
     `Équipement de départ : ${[...equipementPersonnage(choix).classe, equipementPersonnage(choix).historique].filter(Boolean).join(" ; ")}.`;
 }
 
@@ -310,6 +310,7 @@ function ficheDepuisChoixBrute(choix) {
     inspiration: false,
     inventaire: [...eq.classe, (eq.historique || "").replace(/\s*et\s*\d+\s*po\s*$/, "")].filter(Boolean),
     po, trait: choix.trait || "", passe: choix.passe || "",
+    ...(choix.portrait ? { portrait: choix.portrait } : {}), ...(choix.apparence ? { apparence: choix.apparence } : {}),
   };
 }
 

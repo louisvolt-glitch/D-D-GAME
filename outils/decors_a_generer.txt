@@ -1,0 +1,502 @@
+DÉCORS GÉNÉRIQUES À CRÉER DANS L'APPLICATION GEMINI (gratuit)
+
+Pour chaque décor : copie le texte dans Gemini, télécharge l'image, renomme-la comme indiqué
+et mets-la dans le dossier assets/decors/ du projet (puis envoie ce dossier sur GitHub).
+Format : paysage 16:9 ; JPG, PNG ou WEBP acceptés (ex. route.jpg ou route.png). Sinon, mets-les dans Téléchargements et je les range pour toi.
+Garde la même conversation Gemini pour tous les décors : le style restera cohérent.
+
+Phrase à envoyer une seule fois au début de la conversation :
+« Je vais te demander une série d'illustrations de décors pour une partie de Donjons & Dragons. Pour toutes : peinture numérique de fantasy médiévale, plan large au format paysage 16:9, lumière dramatique, couleurs riches, même style d'une image à l'autre. Aucun texte, aucune lettre, aucune interface, aucun personnage au premier plan. »
+
+ 1. Route de campagne  →  fichier : route.jpg
+    Texte : « Décor : une route de terre qui serpente entre des champs et des haies, une borne de pierre, un ciel nuageux. »
+
+ 2. Forêt  →  fichier : foret.jpg
+    Texte : « Décor : un sentier dans une forêt de grands chênes, rayons de soleil à travers le feuillage, fougères et racines. »
+
+ 3. Forêt sombre  →  fichier : foret_sombre.jpg
+    Texte : « Décor : une forêt dense et sombre aux arbres tordus, brume au sol, lumière verdâtre et inquiétante. »
+
+ 4. Plaines et collines  →  fichier : plaine.jpg
+    Texte : « Décor : de vastes collines herbeuses balayées par le vent, quelques rochers et un arbre solitaire, horizon lointain. »
+
+ 5. Col de montagne  →  fichier : montagne.jpg
+    Texte : « Décor : un col de montagne rocailleux, sommets enneigés, un sentier étroit au bord d'un précipice. »
+
+ 6. Toundra enneigée  →  fichier : neige.jpg
+    Texte : « Décor : une toundra gelée sous la neige, vent glacial, aurore boréale pâle dans un ciel gris. »
+
+ 7. Désert  →  fichier : desert.jpg
+    Texte : « Décor : des dunes de sable doré sous un soleil écrasant, des ruines à moitié ensevelies au loin. »
+
+ 8. Marais  →  fichier : marais.jpg
+    Texte : « Décor : un marais brumeux aux eaux stagnantes, arbres morts couverts de mousse, roseaux et lucioles. »
+
+ 9. Rivière  →  fichier : riviere.jpg
+    Texte : « Décor : une rivière claire avec un gué de pierres et un vieux pont de bois, berges boisées. »
+
+10. Côte et plage  →  fichier : cote.jpg
+    Texte : « Décor : une côte rocheuse battue par les vagues, une plage de galets, des falaises et des mouettes. »
+
+11. Pont d'un navire  →  fichier : navire.jpg
+    Texte : « Décor : le pont d'un voilier en pleine mer, voiles gonflées, cordages, horizon océanique. »
+
+12. Port  →  fichier : port.jpg
+    Texte : « Décor : un port médiéval animé, quais de bois, navires amarrés, entrepôts et caisses. »
+
+13. Village  →  fichier : village.jpg
+    Texte : « Décor : un petit village de chaumières autour d'un puits, fumée des cheminées, palissade de bois. »
+
+14. Rue de ville  →  fichier : ville.jpg
+    Texte : « Décor : une rue pavée de grande ville médiévale, maisons à colombages serrées, enseignes suspendues, foule. »
+
+15. Place de marché  →  fichier : marche.jpg
+    Texte : « Décor : une place de marché pleine d'étals colorés, fontaine centrale, marchands et badauds. »
+
+16. Taverne  →  fichier : taverne.jpg
+    Texte : « Décor : l'intérieur chaleureux d'une taverne, cheminée, tables de bois, chopes, lanternes, comptoir. »
+
+17. Salle de château  →  fichier : chateau.jpg
+    Texte : « Décor : la grande salle d'un château, trône, bannières, hautes fenêtres, longue table de banquet. »
+
+18. Temple  →  fichier : temple.jpg
+    Texte : « Décor : l'intérieur d'un temple de pierre, colonnes, autel éclairé par des bougies, vitraux. »
+
+19. Ruines antiques  →  fichier : ruines.jpg
+    Texte : « Décor : des ruines antiques envahies par la végétation, colonnes brisées, statues effondrées. »
+
+20. Campement  →  fichier : camp.jpg
+    Texte : « Décor : un campement de voyageurs la nuit, feu de camp, tentes, chevaux attachés, ciel étoilé. »
+
+21. Grotte  →  fichier : grotte.jpg
+    Texte : « Décor : l'entrée d'une grotte sombre et humide, stalactites, faible lueur de torche. »
+
+22. Couloir de donjon  →  fichier : donjon.jpg
+    Texte : « Décor : un couloir de donjon en pierre, torches aux murs, toiles d'araignée, une lourde porte au fond. »
+
+23. Caverne géante  →  fichier : souterrain.jpg
+    Texte : « Décor : une immense caverne souterraine, champignons géants luminescents, lac noir, stalagmites. »
+
+
+══════════════════════════════════════════════
+LIEUX DES AVENTURES OFFICIELLES (sans carte)
+══════════════════════════════════════════════
+Même méthode et même dossier (assets/decors/), avec le nom de fichier indiqué.
+Pendant une partie, le MJ ne propose que les lieux de l'aventure en cours.
+Tant que l'image d'un lieu manque, l'application montre le décor générique indiqué entre crochets.
+Commence par les aventures que tu joues : inutile de tout faire d'un coup.
+
+── Phandelver and Below : The Shattered Obelisk (9 lieux) ──
+
+• Zorzula's Rest  →  fichier : pab_zorzulas_rest.jpg   [secours : montagne]
+  Texte : « Décor : une falaise de montagne où le gravier devient noir de cendre, air brûlant, une immense double porte d'obsidienne nue taillée dans la roche. »
+
+• Indigo Sanctum  →  fichier : pab_indigo_sanctum.jpg   [secours : temple]
+  Texte : « Décor : un immense sanctuaire nain en obsidienne, deux cascades de lave de chaque côté de l'entrée, statue géante et fissurée d'une naine au sourire bienveillant. »
+
+• Talhundereth  →  fichier : pab_talhundereth.jpg   [secours : grotte]
+  Texte : « Décor : une caverne qui se termine sur une colossale double porte de pierre gravée de montagnes au cœur de gemme, escalier sculpté de trésors descendant sous terre. »
+
+• Crypte des Talhund  →  fichier : pab_crypt_of_the_talhund.jpg   [secours : donjon]
+  Texte : « Décor : une crypte de prêtres nains taillée dans la pierre, sarcophages alignés, souillure psychique violacée qui suinte des murs. »
+
+• Gibbet Crossing  →  fichier : pab_gibbet_crossing.jpg   [secours : grotte]
+  Texte : « Décor : un vieil atelier nain souterrain, scories et pierres effondrées, établis et tours métalliques, silhouettes spectrales qui travaillent encore. »
+
+• Illithinoch  →  fichier : pab_illithinoch.jpg   [secours : grotte]
+  Texte : « Décor : une salle souterraine baignée de lumière verte, statue géante de flagelleur mental de pierre verdâtre tenant un cerveau dans chaque main, mucus qui goutte. »
+
+• Le Labyrinthe saumâtre  →  fichier : pab_briny_maze.jpg   [secours : grotte]
+  Texte : « Décor : des tunnels organiques ridés et rose-gris comme l'intérieur d'un cerveau, toiles d'araignée diaphanes, ambiance du Royaume lointain. »
+
+• Le Vide sans fin  →  fichier : pab_endless_void.jpg   [secours : souterrain]
+  Texte : « Décor : un îlot de roche flottant dans le néant, dôme de cristal noirci, passerelle de cristal, anneau de rivière d'eau noire autour. »
+
+• La Réfraction d'Ilvaash  →  fichier : pab_ilvaashs_refraction.jpg   [secours : souterrain]
+  Texte : « Décor : une vaste salle avec un bassin sans fond de fluide cérébral luisant, un énorme cerveau spectral flottant aux griffes pendantes. »
+
+── Dragon of Icespire Peak (3 lieux) ──
+
+• Fouilles naines  →  fichier : dip_dwarven_excavation.jpg   [secours : ruines]
+  Texte : « Décor : un canyon rocheux qui mène à un mur de pierre noire et une porte naine brisée, une colonie naine en ruine au pied d'une grande montagne. »
+
+• Pavillon de chasse de Falcon  →  fichier : dip_falcons_hunting_lodge.jpg   [secours : foret]
+  Texte : « Décor : un pavillon de chasse fortifié dans une clairière brumeuse au bord d'une rivière, palissade de rondins, maison de pierre et bois à pignons et tour crénelée. »
+
+• Gnomengarde  →  fichier : dip_gnomengarde.jpg   [secours : grotte]
+  Texte : « Décor : une cascade au pied d'une montagne tombant dans un bassin, deux îlots couverts de champignons rouges verts et violets, entrées de grottes de gnomes sur les corniches. »
+
+── Ghosts of Saltmarsh (8 lieux, images déjà faites) ──
+
+• Saltmarsh, vue d'ensemble  →  fichier : gos_saltmarsh.jpg   [secours : port]   ✔ fait
+
+• Approche du Sea Ghost en barque, de nuit  →  fichier : gos_sea_ghost_approche.jpg   [secours : navire]   ✔ fait
+  Texte : « Décor : vue depuis une barque sur une mer calme et noire, la nuit : un navire à deux mâts au mouillage au pied d'une falaise, une lanterne allumée sur son pont, une vieille maison à colombages au sommet de la falaise avec une fenêtre éclairée, lune voilée. »
+
+• Burle  →  fichier : gos_burle.jpg   [secours : village]   ✔ fait
+  Texte : « Décor : un avant-poste fortifié au bord d'une forêt sombre : un donjon de pierre sur une colline rocheuse, une palissade de pieux avec des tours de guet et une porte de bois, des maisons à colombages, des gardes avec des torches, ciel d'orage. »
+
+• Seaton  →  fichier : gos_seaton.jpg   [secours : port]   ✔ fait
+  Texte : « Décor : une grande ville portuaire en déclin vue d'en haut : maisons à colombages délabrées aux toits troués, remparts et château de pierre, quais de bois, quelques navires, un phare sur un rocher, mer grise sous un ciel couvert. »
+
+• Le phare de l'île  →  fichier : gos_phare.jpg   [secours : cote]   ✔ fait
+  Texte : « Décor : un vieux phare de pierre allumé sur une île battue par la tempête, la maison du gardien à son pied, des dunes de sable pâle semées d'ossements blanchis, mer déchaînée et ciel d'orage. »
+
+• La forteresse vue de la mer  →  fichier : gos_forteresse_mer.jpg   [secours : cote]   ✔ fait
+  Texte : « Décor : un château de pierre en ruine sur un îlot rocheux battu par les vagues, une grande arche sombre qui s'ouvre au ras de l'eau, des ailerons qui tournent dans l'écume, ciel d'orage. »
+
+• Village d'Uskarn  →  fichier : gos_uskarn.jpg   [secours : village]   ✔ fait
+  Texte : « Décor : un village de pêcheurs au bord d'une baie grise : chaumières de pierre, filets qui sèchent, barques sur la grève de galets, pontons de bois, et au large un monastère fortifié sur une île rocheuse. »
+
+• Les Styes  →  fichier : gos_styes.jpg   [secours : port]   ✔ fait
+  Texte : « Décor : un quartier portuaire pourri et brumeux : canaux d'eau verdâtre, maisons à colombages penchées sur pilotis, passerelles branlantes, barques, lanternes pâles, fumées vertes des ateliers d'alchimistes. »
+
+── Heroes of the Borderlands (9 lieux) ──
+
+• Le Fort des Frontières  →  fichier : hob_keep.jpg   [secours : chateau]
+  Texte : « Décor : une grande forteresse sur un plateau de pierre aux parois abruptes, route sinueuse dans les montagnes boisées, deux tours encadrant la porte. »
+
+• Auberge des voyageurs du Fort  →  fichier : hob_travelers_inn.jpg   [secours : taverne]
+  Texte : « Décor : le hall chaleureux d'une auberge de voyageurs, comptoir de bois laqué avec une sonnette brillante, odeur de lavande. »
+
+• Taverne du Fort  →  fichier : hob_tavern.jpg   [secours : taverne]
+  Texte : « Décor : une taverne animée dans une forteresse, soldats retraités et marchands, petite scène vide dans un coin, comptoir et viande rôtie. »
+
+• Temple du Fort  →  fichier : hob_temple.jpg   [secours : temple]
+  Texte : « Décor : l'intérieur majestueux d'un temple de pierre, rangées de bancs face à un autel, immense vitrail d'un lever de soleil. »
+
+• Forteresse du châtelain  →  fichier : hob_fortress.jpg   [secours : chateau]
+  Texte : « Décor : un donjon à étages flanqué de deux tours rondes à toits pointus, archers sur les parapets, portes de fer gardées. »
+
+• Le sentier des Frontières  →  fichier : hob_trail.jpg   [secours : route]
+  Texte : « Décor : un large sentier entre racines noueuses et gros rochers dans une région sauvage, un chariot abandonné sur le chemin. »
+
+• Les bois des Frontières  →  fichier : hob_woods.jpg   [secours : foret]
+  Texte : « Décor : une vieille forêt aux rayons de soleil tamisés, arbres abattus, champignons, une hutte d'écorce et de mousse d'où sort une fumée. »
+
+• Les marais des Frontières  →  fichier : hob_fens.jpg   [secours : marais]
+  Texte : « Décor : des marais stagnants, quenouilles, arbres tordus, moustiques, un ruisseau taché de sang dans la boue. »
+
+• Le bosquet de mélèzes  →  fichier : hob_tamarack_stand.jpg   [secours : foret]
+  Texte : « Décor : une forêt de conifères sur un sol tourbeux, gorge escarpée sans issue, fumée d'un incendie qui approche, toiles d'araignée géantes. »
+
+── Rime of the Frostmaiden (14 lieux) ──
+
+• Bryn Shander  →  fichier : idrf_bryn_shander.jpg   [secours : neige]
+  Texte : « Décor : une ville fortifiée sur une colline au milieu d'une toundra gelée, palissade de bois, cheminées fumantes, neige et ciel d'hiver sans soleil. »
+
+• Bremen  →  fichier : idrf_bremen.jpg   [secours : neige]
+  Texte : « Décor : un village de pêcheurs au bord d'un lac gelé, quais de bois grinçants, barques tirées sur la glace, maisons enneigées. »
+
+• Caer-Dineval  →  fichier : idrf_caer_dineval.jpg   [secours : neige]
+  Texte : « Décor : un château de pierre austère sur une falaise au-dessus d'une ville et d'un port gelé, quatre tours rondes, remparts glacés. »
+
+• Caer-Konig  →  fichier : idrf_caer_konig.jpg   [secours : neige]
+  Texte : « Décor : un petit village nordique au pied d'une montagne enneigée, maisons battues par la neige, habitants emmitouflés. »
+
+• Dougan's Hole  →  fichier : idrf_dougans_hole.jpg   [secours : neige]
+  Texte : « Décor : un hameau misérable de cabanes au bord d'un lac gelé, loups énormes rôdant dans la tempête de neige. »
+
+• Easthaven  →  fichier : idrf_easthaven.jpg   [secours : neige]
+  Texte : « Décor : une ville au bord d'un lac gelé, un bac pris dans la glace au bout d'un quai de bois, maisons fumantes. »
+
+• Good Mead  →  fichier : idrf_good_mead.jpg   [secours : neige]
+  Texte : « Décor : un village dans une forêt de pins enneigés, ruches et hydromellerie, neige fraîche et silence inquiétant. »
+
+• Lonelywood  →  fichier : idrf_lonelywood.jpg   [secours : neige]
+  Texte : « Décor : un village de bois au bord d'une forêt de pins enneigée et d'un lac gelé, maisons chaleureuses de halfelins. »
+
+• Targos  →  fichier : idrf_targos.jpg   [secours : neige]
+  Texte : « Décor : une ville fortifiée au bord d'un lac gelé, palissade, cheminées, chiens de traîneau dans la neige et le vent. »
+
+• Termalaine  →  fichier : idrf_termalaine.jpg   [secours : neige]
+  Texte : « Décor : un bourg minier au bord d'un lac gelé, entrée d'une mine de gemmes dans la colline, rues enneigées. »
+
+• La Mer de glace mouvante  →  fichier : idrf_sea_of_moving_ice.jpg   [secours : neige]
+  Texte : « Décor : une mer noire agitée parsemée d'icebergs titanesques qui s'entrechoquent, brume glaciale. »
+
+• L'île de Solstice  →  fichier : idrf_island_of_solstice.jpg   [secours : neige]
+  Texte : « Décor : des falaises de glace pure sortant du brouillard, mâts de navires engloutis, un quai brisé taillé dans la glace à l'échelle des géants. »
+
+• Forteresse de Sunblight (extérieur)  →  fichier : idrf_sunblight_exterior.jpg   [secours : chateau]
+  Texte : « Décor : une paroi de montagne glacée au-dessus des nuages, rangées de meurtrières éclairées taillées haut dans la roche, étroit escalier. »
+
+• Nécropole d'Ythryn  →  fichier : idrf_necropolis_ythryn.jpg   [secours : donjon]
+  Texte : « Décor : une immense grotte de glace contenant une cité magique ancienne aux flèches inclinées, lumières vertes et violettes sans chaleur, chaussée de givre. »
+
+── Shadow of the Dragon Queen (14 lieux) ──
+
+• Vogler  →  fichier : sdq_vogler.jpg   [secours : village]
+  Texte : « Décor : un village de pêcheurs sur une langue de terre dans une large rivière, falaises boisées, vieux donjon en ruine couvert de lierre, maisons de bois. »
+
+• Fête du Martin-pêcheur  →  fichier : sdq_kingfisher_festival.jpg   [secours : village]
+  Texte : « Décor : un village en fête au bord d'une rivière, bannières à l'oiseau martin-pêcheur, étals et lampions, habitants qui célèbrent. »
+
+• High Hill  →  fichier : sdq_high_hill.jpg   [secours : plaine]
+  Texte : « Décor : une colline herbeuse parsemée d'arbres et de murets écroulés, une troupe de mercenaires en armure alignée au pied. »
+
+• Kalaman  →  fichier : sdq_kalaman.jpg   [secours : port]
+  Texte : « Décor : une grande cité fortifiée sur la rive d'une baie, port gardé par deux phares géants, réfugiés campant sur la plage. »
+
+• Château de Kalaman  →  fichier : sdq_castle_kalaman.jpg   [secours : chateau]
+  Texte : « Décor : une forteresse ancienne au sommet de falaises dominant une cité fortifiée, tours et bannières. »
+
+• Avant-poste de Wheelwatch  →  fichier : sdq_wheelwatch_outpost.jpg   [secours : chateau]
+  Texte : « Décor : un fort de pierre trapu au milieu d'une lande rocailleuse, grandes portes de bois, tours de guet, lumière des torches. »
+
+• Steel Springs  →  fichier : sdq_steel_springs.jpg   [secours : foret]
+  Texte : « Décor : un ruisseau et une forêt d'où monte la fumée d'une bataille, soldats blessés qui fuient vers un gué étroit. »
+
+• Les catacombes pillées  →  fichier : sdq_raided_catacombs.jpg   [secours : donjon]
+  Texte : « Décor : une crypte de pierre envahie de flammes violettes, statues de chevaliers dans le feu, alcôves de corps embaumés. »
+
+• Les Terres désolées du Nord  →  fichier : sdq_northern_wastes.jpg   [secours : ruines]
+  Texte : « Décor : des terres désolées marquées par un cataclysme ancien, cratères, roches brisées, ciel lourd, rares ruines. »
+
+• La Cité des Noms perdus  →  fichier : sdq_city_of_lost_names.jpg   [secours : ville]
+  Texte : « Décor : une cité scintillante de dômes brisés et de tours dans un immense cratère, bâtiments et rochers qui flottent dans les airs. »
+
+• Le Bastion de Takhisis  →  fichier : sdq_bastion_of_takhisis.jpg   [secours : temple]
+  Texte : « Décor : un temple sombre à moitié effondré, coquille vide aux murs nus et menaçants, aura de mort. »
+
+• Le Temple de Paladine  →  fichier : sdq_temple_of_paladine.jpg   [secours : temple]
+  Texte : « Décor : un temple à moitié englouti au milieu d'un étang, arbres aux feuilles violettes, triangle de platine sur un clocher penché. »
+
+• Le Seuil des Cieux  →  fichier : sdq_threshold_of_heavens.jpg   [secours : ruines]
+  Texte : « Décor : une île flottante portant un fin obélisque gris de deux cents pieds à arcs-boutants, fenêtres de cristal, cavaliers de dragons autour. »
+
+• La Citadelle volante  →  fichier : sdq_flying_citadel.jpg   [secours : chateau]
+  Texte : « Décor : une citadelle de pierre arrachée du sol et volant dans le ciel, fondations rocheuses, dragons autour. »
+
+── Call of the Netherdeep (10 lieux) ──
+
+• Jigow  →  fichier : cotn_jigow.jpg   [secours : village]
+  Texte : « Décor : une ville côtière peuplée de gobelins et d'orques, maisons basses, bannières de fête, mer au loin. »
+
+• La Grotte d'Émeraude  →  fichier : cotn_emerald_grotto.jpg   [secours : grotte]
+  Texte : « Décor : l'entrée d'une grotte côtière aux reflets émeraude, foule de spectateurs pour une épreuve de festival. »
+
+• Halte de caravane d'Emerald Loop  →  fichier : cotn_emerald_loop.jpg   [secours : camp]
+  Texte : « Décor : un bosquet de grands chênes au milieu d'un désert, chemin creusé d'ornières de chariots, fumée d'un feu de camp de caravane. »
+
+• Bazzoxan  →  fichier : cotn_bazzoxan.jpg   [secours : ville]
+  Texte : « Décor : une ville militaire austère sous un ciel gris et froid, bâtiments de pierre, fumées âcres, lande stérile. »
+
+• Ank'Harel  →  fichier : cotn_ank_harel.jpg   [secours : desert]
+  Texte : « Décor : une cité désertique resplendissante sous un ciel bleu éclatant, toits, bazar animé, tours et dômes. »
+
+• Cael Morrow, la cité engloutie  →  fichier : cotn_cael_morrow.jpg   [secours : ruines]
+  Texte : « Décor : une cité engloutie sous une ville du désert, ruines éclairées de lumières magiques dans les ténèbres. »
+
+• Les Grottes du regret  →  fichier : cotn_grottoes_of_regret.jpg   [secours : grotte]
+  Texte : « Décor : une grotte sous-marine obscure, deux statues géantes sans tête penchées sur le fond, faille lumineuse. »
+
+• Les Évents de la fureur  →  fichier : cotn_vents_of_fury.jpg   [secours : grotte]
+  Texte : « Décor : une caverne sous-marine qui respire comme un poumon, fissures crachant vapeur et bulles, lueur rouge. »
+
+• Le Gouffre du désir  →  fichier : cotn_chasm_of_yearning.jpg   [secours : grotte]
+  Texte : « Décor : une étroite caverne tapissée d'une épaisse moquette ondulante de bras pâles aux longs doigts, ambiance cauchemardesque. »
+
+• Le Cœur du désespoir  →  fichier : cotn_heart_of_despair.jpg   [secours : ruines]
+  Texte : « Décor : un lac de verre solide sous un ciel clair, trois îles rocheuses avec des sanctuaires en ruine, cascades qui tombent du ciel, brume argentée. »
+
+── Keys from the Golden Vault (14 lieux) ──
+
+• Musée de Varkenbluff  →  fichier : kgv_varkenbluff_museum.jpg   [secours : chateau]
+  Texte : « Décor : le hall d'un musée d'histoire naturelle, statues de femmes en robe, colonne de marbre centrale, grand escalier tapissé. »
+
+• Afterlife Casino  →  fichier : kgv_afterlife_casino.jpg   [secours : grotte]
+  Texte : « Décor : un casino dans une immense caverne, rivière souterraine sous des ponts de pierre arqués, lumières dansantes entre les stalactites. »
+
+• Le camp d'Elra  →  fichier : kgv_elras_camp.jpg   [secours : camp]
+  Texte : « Décor : un petit campement sur une butte avec vue sur un manoir isolé, sacs et cartes étalés. »
+
+• Manoir Delphi  →  fichier : kgv_delphi_mansion.jpg   [secours : chateau]
+  Texte : « Décor : un manoir blanc de trois étages seul dans une clairière, silence inquiétant, odeur douceâtre. »
+
+• Little Lockford  →  fichier : kgv_little_lockford.jpg   [secours : grotte]
+  Texte : « Décor : une ville de gnomes des profondeurs dans une vaste caverne rougeoyante, canaux de magma séparant les quartiers fortifiés. »
+
+• Maison de la guilde Agile Hand  →  fichier : kgv_agile_hand_guildhouse.jpg   [secours : village]
+  Texte : « Décor : une grande maison de guilde de voleurs à la campagne, long porche avec panneaux « Propriété privée », guetteur sur un balcon, écuries. »
+
+• Conservatoire Skalderang  →  fichier : kgv_skalderang_conservatory.jpg   [secours : chateau]
+  Texte : « Décor : un donjon sombre entouré de rangées d'oliviers morts, longue allée pavée abîmée qui forme une boucle devant l'entrée. »
+
+• Le coffre de Vidorant  →  fichier : kgv_vidorants_vault.jpg   [secours : chateau]
+  Texte : « Décor : le hall luxueux d'une banque-coffre, sol de pierre poli comme un miroir, statue d'une archère, portes blindées. »
+
+• Oztocan  →  fichier : kgv_oztocan.jpg   [secours : ruines]
+  Texte : « Décor : une petite ville sur un plateau entre deux montagnes rocheuses, nichée dans les ruines en croissant d'une immense citadelle. »
+
+• Le tombeau de Xeluan  →  fichier : kgv_xeluans_tomb.jpg   [secours : donjon]
+  Texte : « Décor : une caverne de calcaire humide, marches usées menant à deux immenses portes de fer noir formant un visage de douleur. »
+
+• Castle Cinis  →  fichier : kgv_castle_cinis.jpg   [secours : chateau]
+  Texte : « Décor : un château en ruine dont des morceaux flottent dans les airs, aspirés par une sphère noire de néant au-dessus, gardes faits de cendre. »
+
+• Le Concordant Express  →  fichier : kgv_concordant_express.jpg   [secours : navire]
+  Texte : « Décor : une locomotive magique filant à travers une plaine herbeuse, colonne de fumée, immense pic rocheux à l'horizon. »
+
+• Paliset Hall  →  fichier : kgv_paliset_hall.jpg   [secours : chateau]
+  Texte : « Décor : un palais blanc comme la neige au crépuscule, toit aux couleurs d'aurore boréale, fontaine illusoire et globes de lumière colorés. »
+
+• Brimstone Hold  →  fichier : kgv_brimstone_hold.jpg   [secours : chateau]
+  Texte : « Décor : une forteresse de pierre noire au-delà d'une rivière de feu, large pont de pierre éclairé par en dessous, bannières orange. »
+
+── Light of Xaryxis (10 lieux) ──
+
+• Pluie astrale sur la ville  →  fichier : lox_astral_rain.jpg   [secours : port]
+  Texte : « Décor : un port côtier la nuit sous une pluie d'étoiles filantes, bateaux de pêche et navires marchands dans la baie. »
+
+• Le Papillon stellaire  →  fichier : lox_star_moth.jpg   [secours : navire]
+  Texte : « Décor : un galion volant dans l'espace sauvage, d'immenses vignes de cristal jaillissant d'une planète en contrebas, vaisseau papillon elfique. »
+
+• Épave à récupérer  →  fichier : lox_treacherous_salvage.jpg   [secours : navire]
+  Texte : « Décor : un champ d'astéroïdes dans l'espace sauvage où se cache un vaisseau de flagelleurs mentaux en forme de nautile. »
+
+• Au bord du monde  →  fichier : lox_living_on_the_edge.jpg   [secours : navire]
+  Texte : « Décor : une tour de magicien isolée aux confins de l'espace sauvage, étoiles et nébuleuses. »
+
+• L'alliance funèbre  →  fichier : lox_grave_alliance.jpg   [secours : navire]
+  Texte : « Décor : un vaisseau pirate de vampires dans une tempête cosmique, voiles déchirées, éclairs violets. »
+
+• Doomspace  →  fichier : lox_doomspace.jpg   [secours : navire]
+  Texte : « Décor : un système stellaire en perdition, planètes et lunes spiralant vers un vortex sombre à la place du soleil, sphère de cristal. »
+
+• L'Arène de sang  →  fichier : lox_arena_of_blood.jpg   [secours : ruines]
+  Texte : « Décor : une arène de gladiateurs sur une planète de l'espace sauvage, gradins pleins, ciel étrange. »
+
+• Xaryxispace  →  fichier : lox_xaryxispace.jpg   [secours : navire]
+  Texte : « Décor : une étoile blanche éclatante entourée de vaisseaux elfes astraux et de dragons solaires, citadelle impériale en orbite. »
+
+• Le couronnement  →  fichier : lox_crowning_moment.jpg   [secours : navire]
+  Texte : « Décor : une magnifique citadelle elfique en orbite d'une étoile, armada de vaisseaux et dragons solaires qui la gardent. »
+
+• La Lumière de Xaryxis  →  fichier : lox_light_of_xaryxis.jpg   [secours : navire]
+  Texte : « Décor : une salle du trône cosmique baignée de la lumière d'une étoile, cristaux et voûtes elfiques. »
+
+── Quests from the Infinite Staircase (16 lieux) ──
+
+• Nafas et l'Escalier infini  →  fichier : qis_nafas.jpg   [secours : temple]
+  Texte : « Décor : un escalier infini de pierre flottant dans un ciel cosmique, portes vers d'autres mondes, un noble génie fait de vents. »
+
+• La Ziggourat ensevelie  →  fichier : qis_buried_ziggurat.jpg   [secours : desert]
+  Texte : « Décor : une cité perdue ensevelie sous le sable du désert, une ziggourat à cinq gradins érodée par le vent. »
+
+• Les monts Tegefed  →  fichier : qis_tegefed_mountains.jpg   [secours : montagne]
+  Texte : « Décor : des montagnes escarpées aux sommets enneigés, landes et collines aux arbres épars, rares villages. »
+
+• La tanière des derros  →  fichier : qis_derro_lair.jpg   [secours : foret]
+  Texte : « Décor : un cratère d'impact d'étoile sur une colline, arbres calcinés et pliés, gravats et fossé fraîchement creusé. »
+
+• Le lac Therno  →  fichier : qis_therno_lake.jpg   [secours : montagne]
+  Texte : « Décor : un lac de montagne en forme de V derrière un barrage de boue et de rondins, petits bateaux de chasse. »
+
+• La Tour des Cieux  →  fichier : qis_tower_of_the_heavens.jpg   [secours : chateau]
+  Texte : « Décor : une grande tour de pierre sur une île dans une rivière tumultueuse, pont vers une petite île, cabane au toit de chaume. »
+
+• La forge des Kagu-Svirfneblin  →  fichier : qis_kagu_forge.jpg   [secours : foret]
+  Texte : « Décor : une forêt aux taches brûlées, cadavre calciné d'un gnome des profondeurs, cris inquiétants au loin. »
+
+• Sybar  →  fichier : qis_sybar.jpg   [secours : port]
+  Texte : « Décor : le bureau d'un gouverneur dans une ville portuaire, décor marin, cheminée, femme aux cheveux gris. »
+
+• La Grotte des échos  →  fichier : qis_cave_of_echoes.jpg   [secours : grotte]
+  Texte : « Décor : une caverne voûtée au sol boueux, murs gravés de noms et d'initiales, tunnels qui s'enfoncent dans le noir. »
+
+• Le Jardin éternel  →  fichier : qis_eternal_garden.jpg   [secours : foret]
+  Texte : « Décor : une clairière féerique, cercle de champignons de toutes tailles, herbe verte et fleurs sauvages. »
+
+• Le Palais des flèches  →  fichier : qis_palace_of_spires.jpg   [secours : chateau]
+  Texte : « Décor : un jardin clos de hauts murs de porphyre pourpre, bassin miroir sous un ciel crépusculaire, flèches d'un palais. »
+
+• Le Désert de la désolation  →  fichier : qis_desert_of_desolation.jpg   [secours : desert]
+  Texte : « Décor : un désert de cendre grise sans fin, aucune pierre ni insecte, soleil écrasant, silence oppressant. »
+
+• La Pyramide d'Amun Sa  →  fichier : qis_pyramid_of_amun_sa.jpg   [secours : desert]
+  Texte : « Décor : une grande pyramide intacte au milieu du désert, escalier montant vers une ouverture, immense bassin vide à sa base. »
+
+• Les monts Yatil  →  fichier : qis_yatil_mountains.jpg   [secours : montagne]
+  Texte : « Décor : une chaîne de montagnes sauvage et dangereuse, un pic au sommet crochu qui domine les autres. »
+
+• Les Cavernes perdues de Tsojcanth  →  fichier : qis_lost_caverns.jpg   [secours : grotte]
+  Texte : « Décor : une vaste salle souterraine bordée de tunnels, chacun flanqué d'un visage grotesque sculpté dans la pierre. »
+
+• Le vaisseau des Barrier Peaks  →  fichier : qis_spaceship.jpg   [secours : navire]
+  Texte : « Décor : une entrée métallique lisse dans un vallon boisé de haute montagne, dégagée par un éboulement. »
+
+── The Wild Beyond the Witchlight (6 lieux) ──
+
+• La Fête foraine de Witchlight  →  fichier : wbw_witchlight_carnival.jpg   [secours : marche]
+  Texte : « Décor : une fête foraine féerique au coucher du soleil abricot, libellules géantes, arche fleurie, échassiers elfes, bulles et poussière de fée. »
+
+• Hither, les marais  →  fichier : wbw_hither.jpg   [secours : marais]
+  Texte : « Décor : une chaussée de pierres pâles luminescentes et brisée au-dessus d'un marais brumeux sous un ciel crépusculaire. »
+
+• La Cour détrempée  →  fichier : wbw_soggy_court.jpg   [secours : marais]
+  Texte : « Décor : une cour royale de bullywugs dans un marais, trône de boue, pompe ridicule et prétentieuse. »
+
+• Thither, la forêt  →  fichier : wbw_thither.jpg   [secours : foret]
+  Texte : « Décor : une forêt primitive féerique aux arbres immenses, pollen dansant dans les rayons de soleil, un chêne géant malade aux feuilles dorées. »
+
+• Yon, les montagnes  →  fichier : wbw_yon.jpg   [secours : montagne]
+  Texte : « Décor : un sentier entre des pics rocheux sous un ciel d'orage, éclairs révélant un château sinistre taillé dans une aiguille de roche. »
+
+• Arrivée au Palais du Désir du cœur  →  fichier : wbw_palace_arrival.jpg   [secours : chateau]
+  Texte : « Décor : un palais crépusculaire émergeant des nuages, tour de marbre entourée de flèches, une tour arrachée soutenue par un haricot géant. »
+
+── Vecna : Eve of Ruin (16 lieux) ──
+
+• Le cimetière de Neverdeath  →  fichier : ver_neverdeath_graveyard.jpg   [secours : ruines]
+  Texte : « Décor : un vaste cimetière urbain la nuit, grands mausolées de pierre, mur séparant le cimetière des pauvres, brume. »
+
+• La tombe Dolindar  →  fichier : ver_dolindar_tomb.jpg   [secours : donjon]
+  Texte : « Décor : un tombeau de pierre au toit soutenu par des piliers dans une cour envahie d'herbes, nom gravé au-dessus de la porte. »
+
+• Le Sanctum de Sigil  →  fichier : ver_sigil_sanctum.jpg   [secours : chateau]
+  Texte : « Décor : une bibliothèque de magiciens luxueuse, étagères du sol au plafond, piliers de marbre, escaliers en colimaçon, jardin intérieur. »
+
+• Web's Edge  →  fichier : ver_webs_edge.jpg   [secours : donjon]
+  Texte : « Décor : un grand vestibule de pierre aux chariots brisés et moisis, squelettes en armure rouillée, toiles d'araignée. »
+
+• L'épave du Lambent Zenith  →  fichier : ver_lambent_zenith.jpg   [secours : navire]
+  Texte : « Décor : la carcasse rocheuse d'une créature colossale flottant dans la mer astrale, côtes brisées, épave d'un galion coincée entre les os. »
+
+• Le Mont Ironrot  →  fichier : ver_mount_ironrot.jpg   [secours : marais]
+  Texte : « Décor : un paysage brumeux et boueux, les restes d'une immense machine de guerre de pierre, de métal et de bois, un grand miroir ovale noir. »
+
+• La Maison de la Mort  →  fichier : ver_death_house.jpg   [secours : chateau]
+  Texte : « Décor : l'intérieur d'une maison hantée gothique, meubles brisés, armes éparses, encens, ambiance de Barovie. »
+
+• Le marais de Bittergrass  →  fichier : ver_bittergrass_fen.jpg   [secours : marais]
+  Texte : « Décor : un marais avec deux rangées de menhirs géants surmontés de rochers flottants, ruisseau rapide, falaise rocheuse. »
+
+• La Chambre des Trois Lunes  →  fichier : ver_three_moons_vault.jpg   [secours : montagne]
+  Texte : « Décor : un chemin de chèvres menant à une double porte de pierre entre trois falaises, statues d'argent de chaque côté. »
+
+• Le Tombeau des âmes errantes  →  fichier : ver_tomb_of_wayward_souls.jpg   [secours : donjon]
+  Texte : « Décor : un large couloir de tombeau piégé, portes de pierre et symboles de danger, murs grêlés. »
+
+• Le Belvédère Rouge  →  fichier : ver_red_belvedere.jpg   [secours : chateau]
+  Texte : « Décor : un palais-casino d'argent et d'or dans des montagnes infernales, dôme de vitrail rouge, lumière rosée. »
+
+• Pandesmos  →  fichier : ver_pandesmos.jpg   [secours : grotte]
+  Texte : « Décor : un poste avancé sur le plan de Pandémonium, vents hurlants, roche noire et tunnels. »
+
+• Carapace Ridge  →  fichier : ver_carapace_ridge.jpg   [secours : cote]
+  Texte : « Décor : une falaise au-dessus d'une plage et d'une mer de nuages kaléidoscopiques, fortin à moitié englouti, tour au sommet. »
+
+• Hurricane Tower  →  fichier : ver_hurricane_tower.jpg   [secours : montagne]
+  Texte : « Décor : une tour penchée au bord d'une falaise retenue par d'énormes câbles de toile d'araignée, vents hurlants. »
+
+• La Citadelle en ruine  →  fichier : ver_ruinous_citadel.jpg   [secours : ruines]
+  Texte : « Décor : une citadelle en ruine sur du sable noir, araignées à tête de loup, gravures d'êtres à tentacules. »
+
+• La Grotte du reflet brisé  →  fichier : ver_cave_of_shattered_reflection.jpg   [secours : grotte]
+  Texte : « Décor : une caverne d'obsidienne coupée par un mur de cristal violet, fosse d'où montent des volutes de lumière verte. »
+
+── Vecna : Nest of the Eldritch Eye (1 lieux) ──
+
+• Les catacombes de Neverwinter  →  fichier : vne_neverwinter_catacombs.jpg   [secours : donjon]
+  Texte : « Décor : une ruelle jonchée de gravats menant à un tunnel sombre sous une ville, salle souterraine inondée, débris. »

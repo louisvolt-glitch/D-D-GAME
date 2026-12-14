@@ -18,10 +18,12 @@ Une table de **Donjons et Dragons** (5e édition) sur la télévision : un Maît
 
 - **🏠 Menu d'accueil** : continuer la dernière campagne, en charger une autre, en commencer une nouvelle, ouvrir l'aide ou les réglages.
 - **🛡️ Création de personnages pas à pas**, selon les règles officielles :
+  - d'abord son physique (homme ou femme, âge, carrure, cheveux, coiffure, signe distinctif ; « Peu importe » laisse le hasard choisir) ;
   - le peuple et la sous-race, la classe, l'historique, l'équipement de départ, l'alignement, le nom, le trait de caractère et le passé ;
   - des ⭐ sur les choix les plus cohérents ;
   - les caractéristiques (répartition conseillée, placées soi-même ou aux dés 4d6), les compétences, la sous-classe du niveau 1, les sorts de départ et les langues ;
-  - un récapitulatif avec la fiche calculée : points de vie, classe d'armure, sauvegardes, compétences.
+  - un récapitulatif avec la fiche calculée : points de vie, classe d'armure, sauvegardes, compétences ;
+  - **un portrait unique peint par Gemini** (physique + peuple + tenue de sa classe, avec une pose, une expression, une lumière et un fond tirés au hasard ; « 🎨 Autre portrait » en peint un nouveau). Il est gardé sur l'appareil et s'affiche dans le panneau de combat et les cartes du groupe. Le modèle d'images se règle dans ⚙️ Réglages ; il demande une clé Gemini avec facturation.
 - **📜 Choix de l'aventure** : trois chapitres adaptés au groupe, affichés en entier. L'histoire commence au tout début.
 - **🎙️ Jeu à la voix** : on parle dans la manette et le MJ répond à voix haute. Le texte affiché **suit la voix**, et les cartes, les pions et l'ambiance sonore changent selon les lieux.
 - **🎯 Aides de jeu** :
@@ -164,6 +166,7 @@ Pour une vraie sécurité, copie aussi ces fichiers hors de la TV de temps en te
 | Ce qui change | Quoi faire |
 |---|---|
 | La page (`index.html`, `web/…`), les cartes, les sons | Envoyer sur GitHub. La table se met à jour seule en 1 à 2 minutes, **sans réinstaller** |
+| Un fichier de `web/` modifié à la main | Lancer d'abord `python python/versionner_scripts.py` : il change le numéro du fichier dans `index.html` pour que la TV recharge la nouvelle version au lieu de garder l'ancienne en cache |
 | Le dossier `android/` | Envoyer sur GitHub. Un nouvel APK est fabriqué (onglet Actions), puis réinstalle-le **par-dessus** avec Downloader |
 
 **Numéro de version :** il suit le numéro de fabrication sur GitHub. **apk-3** dans Releases donne la version **1.3** sur la TV, à vérifier dans **Paramètres → Applications → Table D&D**. Un lancement de la tâche qui n'a rien produit compte quand même : il peut donc manquer des numéros.
@@ -185,6 +188,7 @@ Pour une vraie sécurité, copie aussi ces fichiers hors de la TV de temps en te
 │   ├── moteur.js              Moteur : Gemini, voix, carte, sauvegardes, fiches, chronique
 │   ├── regles.js              Règles de création de personnage (peuples, classes, équipement…)
 │   ├── combat.js              Monstres en jeu : PV, CA, attaques, sauvegardes ; sorts des personnages
+│   ├── journal.js             Journal de combat round par round et bilan de fin de combat
 │   ├── grille.js              Échelle des cartes, distances, déplacements, portées, attaques d'opportunité
 │   ├── sorts.js               Les 317 sorts du SRD 5.1 (généré par python/extraire_sorts.py)
 │   ├── capacites.js           Capacités de classe du SRD 5.1 (généré par python/extraire_capacites.py)
@@ -258,6 +262,14 @@ Ce travail comprend la documentation tirée du Document de Référence du Systè
 Toutes les cartes de `assets/cartes/` sont de Tessa Presents Maps (cartes Universal VTT de son Google Drive).
 
 Les profils de monstres (`web/monstres.js`) sont extraits du PDF officiel en français par `python/extraire_monstres.py`.
+
+Les cartes de la Maison hantée de *Ghosts of Saltmarsh* (`assets/cartes/gos_haunted_house_*.jpg`) sont de [Franz Warm](https://franzwarm.itch.io/haunted-mansion-map), sous licence [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (usage non commercial) ; elles ont été redimensionnées et les zones, murs et portes ajoutés pour l'application.
+
+Les cartes du *Sea Ghost*, le navire des contrebandiers de *Ghosts of Saltmarsh* (`assets/cartes/gos_sea_ghost_*.jpg` : pont, gaillards, entrepont et cale, sentine, nid-de-pie), sont de [Franz Warm](https://franzwarm.itch.io/sea-ghost-map-pack), sous licence [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) (usage non commercial) ; elles ont été redimensionnées, posées sur un fond de mer de nuit, et les zones, murs, portes, pièges et trésors ajoutés pour l'application.
+
+Les cartes du comptoir des *Faithful Quartermasters of Iuz* (`assets/cartes/gos_iuz_*.jpg`) de la maison d'*Ingo the Drover* (`assets/cartes/gos_ingo_*.jpg`, version publique gratuite) du siège de la compagnie minière (`assets/cartes/gos_mining_hq_*.jpg`) et de la maison d'Eliander (`assets/cartes/gos_eliander_*.jpg`) sont de [DM_Andy](https://www.patreon.com/DM_Andy) ; la carte de la forge *The Dwarven Anvil* (`assets/cartes/gos_dwarven_anvil.jpg`) celles de *Crabber's Cove* (`assets/cartes/gos_crabbers_cove*.jpg`), du hall du conseil (`assets/cartes/gos_council_hall.jpg`) et du manoir Solmor (`assets/cartes/gos_solmor_*.jpg`) de la tour de Keledek (`assets/cartes/gos_keledek_*.jpg`, découpées dans une seule image) de la caserne (`assets/cartes/gos_barracks_*.jpg`) du Wicker Goat (`assets/cartes/gos_wicker_goat_*.jpg`) des quais (`assets/cartes/gos_docks.jpg`) du temple de Procan (`assets/cartes/gos_procan_*.jpg`) de la tour de Hoolwatch (`assets/cartes/gos_hoolwatch_*.jpg`) et des pierres levées (`assets/cartes/gos_pierres_levees.jpg`) viennent d'auteurs non identifiés. La carte du bosquet d'Obad-Hai (`assets/cartes/gos_bosquet_obad_hai.jpg`) est de [Dungeon Master Erik](https://www.patreon.com/dungeonmastererik). Les cartes du cimetière (`assets/cartes/gos_cimetiere.jpg`) et du Leap (`assets/cartes/gos_the_leap.jpg`) ont été générées par l'utilisateur avec Gemini. Les cartes de la porte de la ville (`assets/cartes/gos_porte_ville.jpg`), du pont Sharkfin (`assets/cartes/gos_pont_sharkfin*.jpg`), du marché vert (`assets/cartes/gos_marche_vert.jpg`), du marché hebdomadaire (`assets/cartes/gos_marche_hebdo.jpg`), de la maroquinerie de Kester (`assets/cartes/gos_kester.jpg`), des poissonneries (`assets/cartes/gos_poissonnerie_*.jpg`), des guildes des marins (`assets/cartes/gos_guilde_marins_*.jpg`) et des charpentiers (`assets/cartes/gos_guilde_charpentiers_*.jpg`) et de la boutique de Winston (`assets/cartes/gos_winston.jpg`) viennent d'auteurs non identifiés (certaines agrandies par l'utilisateur avec Gemini). Le décor `assets/decors/gos_saltmarsh.jpg` (vue d'ensemble de Saltmarsh) est la carte officielle de la ville du livre *Ghosts of Saltmarsh* (Wizards of the Coast), redessinée avec Gemini. Les portraits de combat (`assets/portraits/`, liste et textes dans `outils/portraits_a_generer.txt`) sont générés par l'utilisateur avec Gemini ; tant qu'un portrait manque, le panneau de combat garde son dessin vectoriel. La carte de la mine naine (`assets/cartes/gos_mine_naine.jpg`) est d'[Inspirasean86](https://www.patreon.com/inspirasean86). La carte de la maison Oweland (`assets/cartes/gos_oweland_house.jpg`) est de [PomPomGalli](https://www.patreon.com/PomPomGalli). La carte du Snapping Line (`assets/cartes/gos_snapping_line.jpg`) est de *Tendrils of Saltmarsh* (signature sur la carte). Les cartes du manoir Primewater (`assets/cartes/gos_primewater_*.jpg`) sont de [Roland_Kritz](https://www.reddit.com/user/Roland_Kritz/). Leurs licences n'ont pas été vérifiées : elles sont créditées ici et seront retirées à la demande de leurs auteurs.
+
+Les dés 3D animés (`assets/des/`) viennent du modèle « [Dungeons And Dragons Dice Set](https://sketchfab.com/3d-models/dungeons-and-dragons-dice-set-163950cff9694fe1a686d22fe7737236) » de [JayDesigns3D](https://sketchfab.com/JayDesigns), sous licence [CC-BY-4.0](http://creativecommons.org/licenses/by/4.0/) ; les dés ont été séparés et convertis dans un format compact pour l'application.
 
 ---
 

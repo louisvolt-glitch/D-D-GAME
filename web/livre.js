@@ -162,6 +162,84 @@ const Livre = {
     const noms = t.map(s => /^(adventure )?(background|hooks?|summary|overview)$/i.test(s.titre) ? s.parents.at(-1) || "" : s.titre);
     return [...new Set(noms.filter(Boolean))].slice(0, 30);
   },
+  // Anthologies : livres faits de plusieurs aventures indépendantes. On joue une aventure à la fois.
+  // [titre de la section dans le livre, niveau de départ conseillé]
+  ANTHOLOGIES: {
+    ghostsofsaltmarsh: [["Chapter 2: The Sinister Secret of Saltmarsh", 1], ["Chapter 3: Danger at Dunwater", 3], ["Chapter 4: Salvage Operation", 5],
+      ["Chapter 5: Isle of the Abbey", 7], ["Chapter 6: The Final Enemy", 9], ["Chapter 7: Tammeraut's Fate", 9], ["Chapter 8: The Styes", 11]],
+    keysfromthegoldenvault: [["The Murkmire Malevolence", 1], ["The Stygian Gambit", 2], ["Reach for the Stars", 3], ["Prisoner 13", 3],
+      ["Tockworth's Clockworks", 4], ["Masterpiece Imbroglio", 5], ["Axe from the Grave", 6], ["Vidorant's Vault", 7], ["Shard of the Accursed", 8],
+      ["Heart of Ashes", 8], ["Affair on the Concordant Express", 9], ["Party at Paliset Hall", 10], ["Fire and Darkness", 11]],
+    questsfromtheinfinitestaircase: [["Chapter 2: The Lost City", 1], ["Chapter 3: When a Star Falls", 3], ["Chapter 4: Beyond the Crystal Cave", 4],
+      ["Chapter 5: Pharaoh", 6], ["Chapter 6: The Lost Caverns of Tsojcanth", 8], ["Chapter 7: Expedition to the Barrier Peaks", 9]],
+    spelljammeracademy: [["Spelljammer Academy: Orientation", 1], ["Spelljammer Academy: Trial By Fire", 2],
+      ["Spelljammer Academy: Realmspace Sortie!", 3], ["Spelljammer Academy: Behold H'Catha", 4]],
+  },
+  // Aventures d'une anthologie présentes dans le livre : [{ titre, niveau }] ; null pour un livre d'une seule aventure
+  aventures(livre) {
+    const cle = t => (t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const k = Object.keys(this.ANTHOLOGIES).find(k => cle(livre.titre).includes(k));
+    if (!k) return null;
+    const liste = this.ANTHOLOGIES[k].filter(([t]) => livre.sections.some(s => cle(s.titre) === cle(t))).map(([titre, niveau]) => ({ titre, niveau }));
+    return liste.length ? liste : null;
+  },
+  // Section d'une aventure (chapitre) d'un livre
+  sectionAventure(livre, titre) {
+    const cle = t => (t || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    return livre.sections.find(s => cle(s.titre) === cle(titre)) || null;
+  },
+  // Présentation d'une aventure d'anthologie : début du chapitre (présentation, contexte, accroches)
+  resumeAventure(livre, titre) {
+    const s = this.sectionAventure(livre, titre);
+    if (!s) return this.resume(livre);
+    let t = s.texte ? this.couper(s.texte, 1500) + "\n\n" : "";
+    for (const e of s.enfants) {
+      if (t.length > 4500) break;
+      if (/creature|statistic|credit|appendix/i.test(e.titre)) continue;
+      t += `## ${e.titre}\n${this.couper(this.texteComplet(e), /overview|summary|background|synopsis|hook|running|introduction|adventure/i.test(e.titre) ? 1500 : 400)}\n\n`;
+    }
+    return this.couper(t, 5000);
+  },
+  // Grandes parties d'une aventure d'anthologie (sous-sections du chapitre)
+  partiesAventure(livre, titre) {
+    const s = this.sectionAventure(livre, titre);
+    return s ? s.enfants.map(e => e.titre).filter(t => !/creature|statistic|credit|appendix/i.test(t)).slice(0, 30) : [];
+  },
+
+  // Parties où l'on peut reprendre une aventure en cours de route (sans présentation, accroches ni annexes)
+  partiesReprise(livre, chapitre = "") {
+    const noms = chapitre ? this.partiesAventure(livre, chapitre) : this.chapitres(livre);
+    return noms.filter(t => !/^(introduction|background|adventure (summary|background|hooks?|flow|start)|summary|overview|hooks?|running the adventure|welcome|using the|conclusion|concluding|ending the adventure|extending|character creation|chapter 1: character creation|beginning the adventure|epilogue)\b/i.test(t.replace(/^(chapter \d+|part \d+)\s*:\s*/i, "")) && !/creature|statistic|appendix|^bandit$|neogi|hatchling/i.test(t));
+  },
+  // Section du livre la plus proche d'un titre approximatif (« The haunted house » → « The Haunted House »), dans une aventure si on la donne
+  approx(livre, ref, chapitre = "") {
+    const norm = t => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "'");
+    const mots = t => new Set(norm(t).replace(/^(chapter|part)\s*\d+\s*:/, "").split(/[^a-z0-9']+/).filter(m => m.length > 2 && !["the", "and", "of", "les", "des", "une"].includes(m)));
+    const racine = chapitre && this.sectionAventure(livre, chapitre);
+    const tous = []; const descendre = e => { tous.push(e); e.enfants.forEach(descendre); };
+    if (racine) racine.enfants.forEach(descendre); else tous.push(...livre.sections.filter(s => s.niveau <= 4));
+    const r = mots(ref), nr = norm(ref).trim();
+    let best = null, score = 0;
+    for (const s of tous) {
+      const t = mots(s.titre), nt = norm(s.titre);
+      if (!t.size || !r.size) continue;
+      let k = [...r].filter(m => t.has(m)).length / Math.max(r.size, t.size);
+      const nc = nt.replace(/^[a-z]{0,3}\d+[a-z]?[.:]\s*/, "").trim();
+      if (nc.length >= 6 && (` ${nr} `.includes(` ${nc} `) || ` ${nc} `.includes(` ${nr} `))) k = Math.max(k, .8);
+      if (k > score) { score = k; best = s; }
+    }
+    return score >= .5 ? best : null;
+  },
+  // Vérifie les « livre : … » du plan : chaque étape doit renvoyer à une vraie section du livre (sinon on prend la plus proche)
+  corrigerPlan(plan, livre, chapitre = "") {
+    return (plan || "").split("\n").map(l => l.replace(/(livre\s*:\s*)([^—\n]+)/i, (tout, debut, ref) => {
+      const r = ref.trim();
+      if (!r || /^aucune?$/i.test(r) || this.trouver(`${livre.titre} :: ${r}`)) return tout;
+      const s = chapitre ? this.approx(livre, r, chapitre) : this.approx(livre, r);
+      return s ? `${debut}${[...s.parents.slice(-1), s.titre].join(" > ")} ` : tout;
+    })).join("\n");
+  },
+
   // Cartes de l'application reliées à ce livre
   cartesDuLivre(livre) {
     if (typeof TERRAINS_CARTES === "undefined") return [];
@@ -173,7 +251,8 @@ const Livre = {
     if (!trame?.livre || !this.livres.length) return "";
     const ligne = (trame.plan || "").split("\n").find(l => new RegExp(`^\\s*${trame.etape || 1}[.)]\\s`).test(l)) || "";
     const ref = (ligne.match(/livre\s*:\s*([^—\n]+)/i) || [])[1];
-    const s = ref && this.trouver(`${trame.livre} :: ${ref.trim()}`);
+    const livre = this.livres.find(l => l.titre === trame.livre);
+    const s = ref && (this.trouver(`${trame.livre} :: ${ref.trim()}`) || (livre && (trame.chapitre ? this.approx(livre, ref.trim(), trame.chapitre) : this.approx(livre, ref.trim()))));
     return s ? `[LIVRE — section de l'étape en cours : ${s.titre}]\n${this.couper(this.texteComplet(s), 3000)}` : "";
   },
 

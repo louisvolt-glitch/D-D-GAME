@@ -15,10 +15,16 @@ donnees = {
     "VOIX_DEFAUT": mj.VOIX_DEFAUT,
     "AMBIANCES_CONFIG": mj.AMBIANCES_CONFIG,
     "AMBIANCE_DEFAUT": mj.AMBIANCE_DEFAUT,
+    "AMBIANCE_COMBAT": mj.AMBIANCE_COMBAT,
+    "AMBIANCES_DECORS": mj.AMBIANCES_DECORS,
+    "AMBIANCES_MJ": mj.AMBIANCES_MJ,
     "SFX_CONTEXTUELS": mj.SFX_CONTEXTUELS,
     "PROMPT_BASE": mj.PROMPT_BASE,
     "PROMPT_CHAPITRES": mj.PROMPT_CHAPITRES,
     "GEMINI_MODEL_DEFAUT": "gemini-3.6-flash",
+    "GEMINI_IMAGE_DEFAUT": "gemini-nano-banana-2.1",
+    "DECORS_GENERIQUES": mj.DECORS_GENERIQUES,
+    "DECORS_LIEUX": mj.DECORS_LIEUX,
 }
 
 lignes = ["// Fichier généré par generer_constantes_js.py — ne pas modifier à la main.", "const MJ = {"]

@@ -1,0 +1,4 @@
+Modèle 3D : « Dungeons And Dragons Dice Set » par JayDesigns3D (https://sketchfab.com/JayDesigns)
+Source : https://sketchfab.com/3d-models/dungeons-and-dragons-dice-set-163950cff9694fe1a686d22fe7737236
+Licence : CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+Modifications : dés séparés, recentrés et convertis dans un format binaire compact pour l'application.

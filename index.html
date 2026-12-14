@@ -67,8 +67,14 @@
   .carte-choix .conseil { position:absolute; top:.7vw; right:.9vw; color:var(--or); font-size:1.1em; }
   .carte-choix.recommande { border-color:#8a6d2e; }
   .reglages .boite { max-height:96vh; overflow-y:auto; }
-  .fiche { display:grid; grid-template-columns:1.2fr 1fr; gap:2vw; flex:1; min-height:0; }
+  .fiche { display:grid; grid-template-columns:1.2fr 1fr; grid-template-rows:minmax(0, 1fr); gap:2vw; flex:1; min-height:0; }
+  .fiche > div { min-height:0; }
+  .fiche .colonne-droite { overflow-y:auto; }
   .fiche .identite { font-size:1.25vw; line-height:1.45; overflow-y:auto; }
+  .fiche.avec-portrait { grid-template-columns:auto 1.2fr 1fr; }
+  .portrait-perso { height:100%; aspect-ratio:2 / 3; max-height:34vw; border-radius:1vw; overflow:hidden; background:radial-gradient(ellipse at 50% 40%, #3a2c1c, #120c06); border:2px solid var(--bord); display:flex; align-items:center; justify-content:center; }
+  .portrait-perso img { width:100%; height:100%; object-fit:cover; display:block; }
+  .portrait-perso .attente { padding:1.5vw; text-align:center; font-size:1.1vw; color:var(--doux); line-height:1.5; }
   .fiche .identite b { color:var(--or); font-weight:normal; }
   .caracs { display:grid; grid-template-columns:repeat(3, 1fr); gap:1vw; align-content:start; }
   .carac { background:var(--panneau); border:2px solid var(--bord); border-radius:.8vw; text-align:center; padding:.8vw; }
@@ -79,10 +85,11 @@
   .equipement b { color:var(--or); font-weight:normal; }
   .equipement ul { margin:.4vw 0 0; padding-left:1.3vw; }
   .accueil { align-items:center; justify-content:center; text-align:center; background:radial-gradient(ellipse at center, #2a2016 0%, var(--fond) 70%); }
-  .accueil h1 { font-size:3.6vw; margin-bottom:.2em; }
-  .accueil .sous-titre { font-size:1.5vw; }
-  .menu { display:flex; flex-direction:column; gap:1.1vw; width:min(52vw,900px); margin-top:1.5vw; }
-  .menu button { font-size:1.9vw; padding:1.1vw 2vw; text-align:left; white-space:normal; }
+  .accueil h1 { font-size:min(3.6vw,5.6vh); margin-bottom:.2em; }
+  .accueil .sous-titre { font-size:min(1.5vw,2.7vh); }
+  /* Tailles limitées aussi par la hauteur : le menu tient à l'écran même avec un bouton de plus (rappel de sauvegarde) */
+  .menu { display:flex; flex-direction:column; gap:min(1.1vw,1.3vh); width:min(52vw,900px); margin-top:min(1.5vw,1.8vh); }
+  .menu button { font-size:min(1.9vw,2.6vh); padding:min(1.1vw,1.2vh) 2vw; text-align:left; white-space:normal; }
   .menu button small { display:block; font-size:.62em; color:var(--doux); margin-top:.25em; }
   .liste-campagnes { flex:1; min-height:0; overflow-y:auto; display:flex; flex-direction:column; gap:.9vw; padding:.4vw; }
   .ligne-campagne { display:flex; gap:1vw; }
@@ -98,6 +105,7 @@
   .guide .tour { color:var(--or); font-size:1.35em; font-weight:bold; }
   .guide .initiative { color:var(--doux); font-size:.9em; }
   .guide .initiative .actif { color:#fff3dc; font-weight:bold; text-decoration:underline; }
+  .guide .economie { color:var(--doux); font-size:.85em; } .guide .economie b { color:#fff3dc; } .guide .economie s { opacity:.6; }
   .guide button { font-size:1em; padding:.6vw 1.1vw; white-space:normal; text-align:left; max-width:30vw; }
   .guide .jet { background:#3b1f14; border-color:#b0603a; font-weight:bold; }
   .guide .jet.fait { background:#1f2b1a; border-color:#5d8a4a; font-weight:normal; }
@@ -132,6 +140,22 @@
   .resultats-combat { border:2px solid #5a2a22; border-radius:.8vw; padding:.6vw 1vw; margin:.6vw 0 1vw; background:#24140f; font-size:1.05vw; }
   .resultats-combat .titre { color:#ff9b8a; letter-spacing:.08em; text-transform:uppercase; font-size:.95vw; margin-bottom:.3vw; }
   .resultats-combat div { margin:.2vw 0; }
+  .bilan-combat { border:2px solid #8a6a2a; border-radius:.8vw; padding:.7vw 1.1vw; margin:.6vw 0 1vw; background:#211a0c; font-size:1.1vw; line-height:1.5; }
+  .bilan-combat .titre { color:var(--or); letter-spacing:.08em; text-transform:uppercase; font-size:1.05vw; margin-bottom:.3vw; }
+  .bilan-combat b { color:#fff3dc; }
+  .ligne-journal { margin:.25em 0; font-size:1.15vw; }
+  /* Qui a la parole (plusieurs joueurs sur la même TV) */
+  .micro { display:inline-flex; align-items:center; gap:.6vw; font-size:1.35vw; padding:.45vw 1.2vw .45vw .5vw; border-radius:3vw; border:.2vw solid var(--c, var(--or));
+    background:#241a10; background:color-mix(in srgb, var(--c, #d8b25a) 22%, #120d08); color:#fff3dc; white-space:nowrap; }
+  .micro .pastille { width:2.2vw; height:2.2vw; border-radius:50%; overflow:hidden; background:var(--c, var(--or)); color:#120d08; font-weight:bold; display:flex; align-items:center; justify-content:center; font-size:1.2vw; }
+  .micro .attention { color:#ffb38a; font-size:.85em; }
+  .micro.change { animation:microChange 1.6s ease-out; }
+  @keyframes microChange { 0% { transform:scale(1.18); box-shadow:0 0 1.6vw var(--c, #d8b25a); } 100% { transform:none; box-shadow:none; } }
+  .entendu .qui-parle { font-weight:bold; color:var(--c, var(--doux)); }
+  button.confirmer { background:#7a2a1a !important; border-color:#ffb38a !important; }
+  .precedent { opacity:.72; }
+  .precedent .seg { font-size:.9em; }
+  .suite-mj { margin:.8vw 0 .6vw; padding-top:.5vw; border-top:1px solid rgba(201,162,39,.45); color:#c9a227; letter-spacing:.08em; font-size:.85vw; text-transform:uppercase; }
   .pv-ligne { display:grid; grid-template-columns:1fr auto; gap:.15vw .6vw; align-items:center; font-size:1.05vw; }
   .pv-ligne .nom { color:#fff3dc; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:12vw; }
   .pv-ligne .val { color:var(--doux); font-size:.9em; }
@@ -167,6 +191,30 @@
   .chargement { flex:1; display:flex; align-items:center; justify-content:center; font-size:2vw; color:var(--or); text-align:center; }
 
   /* Réglages */
+  /* Dés 3D animés */
+  .des3d { position:fixed; inset:0; pointer-events:none; z-index:24; display:none; }
+  .des3d.visible { display:block; }
+  .des3d canvas { position:absolute; inset:0; width:100%; height:100%; }
+  .des3d-badges { position:absolute; inset:0; }
+  .des3d-valeur { position:absolute; transform:translate(-50%,-50%); font:bold 2.6vw Georgia, serif; color:#ffd77a; text-shadow:0 0 .6vw #000, 0 0 1.2vw rgba(255,140,40,.8);
+    animation:des3dPop .35s ease-out; }
+  .des3d-valeur.critique { color:#7dff9a; text-shadow:0 0 .6vw #000, 0 0 1.4vw rgba(80,255,130,.9); }
+  .des3d-valeur.echec { color:#ff7a6a; text-shadow:0 0 .6vw #000, 0 0 1.4vw rgba(255,60,40,.9); }
+  @keyframes des3dPop { from { transform:translate(-50%,-50%) scale(.3); opacity:0; } to { transform:translate(-50%,-50%) scale(1); opacity:1; } }
+  /* Dés physiques : le joueur entre la valeur de son vrai dé */
+  .zone-des { position:fixed; inset:0; background:rgba(0,0,0,.72); display:none; align-items:center; justify-content:center; z-index:25; }
+  .zone-des.ouvert { display:flex; }
+  .zone-des .boite { background:#1d1712; border:3px solid var(--or); border-radius:1.2vw; padding:1.8vw 2.6vw; width:min(66vw,1100px); text-align:center; }
+  .zone-des h2 { color:var(--or); font-size:2vw; margin:0 0 .4vw; }
+  .zone-des p { font-size:1.35vw; margin:.3vw 0; color:var(--texte, #eee); }
+  .zone-des .lu { color:var(--or); font-size:1.4vw; min-height:1.6vw; }
+  .grille-des { display:grid; grid-template-columns:repeat(10, 1fr); gap:.55vw; margin:1.1vw 0; }
+  .grille-des button { font-size:1.7vw; padding:.55vw 0; text-align:center; }
+  .grille-des button.max { border-color:#5fbf6a; } .grille-des button.min { border-color:#c0503c; }
+  .des-saisie { display:flex; gap:.8vw; justify-content:center; margin:1vw 0; }
+  .des-saisie[hidden], .grille-des[hidden] { display:none; }
+  .des-saisie input { width:12vw; font-size:1.8vw; text-align:center; }
+  .zone-des .auto { margin-top:.6vw; font-size:1.15vw; opacity:.85; }
   .reglages { position:fixed; inset:0; background:rgba(8,6,4,.97); display:none; align-items:center; justify-content:center; z-index:20; }
   .reglages.ouvert { display:flex; }
   .boite { width:min(78vw,1350px); background:var(--panneau); border:3px solid var(--bord); border-radius:1vw; padding:2vw 2.4vw; }
@@ -195,6 +243,7 @@
   .editeur .boite { width:min(86vw,1500px); }
   .editeur input { width:100%; font-size:1.8vw; padding:.7vw 1vw; }
 </style>
+<link rel="stylesheet" href="web/habillage.css?v=22eda95a">
 </head>
 <body>
 <div class="grille">
@@ -203,7 +252,9 @@
     <h1>Le Maître du Jeu</h1>
     <p class="seg narrateur">Appuyez sur OK pour parler. Les flèches ▲▼ font défiler le récit.</p>
     <ul class="aide-liste">
-      <li><b>« Nouvelle campagne »</b> — préparer le groupe et choisir un chapitre</li>
+      <li><b>« Nouvelle campagne »</b> — créer un nouveau groupe et choisir une aventure</li>
+      <li><b>« Nouvelle aventure »</b> — garder le même groupe (mêmes fiches) et choisir une autre aventure</li>
+      <li><b>« Fin de l'aventure »</b> — le MJ raconte l'épilogue et termine l'aventure ; <b>« L'aventure n'est pas finie »</b> annule une fin déclarée trop tôt</li>
       <li><b>« Lance un d20 plus 5 »</b> — jet de dés</li>
       <li><b>« Répète »</b> — réécouter la dernière narration</li>
       <li><b>« Réglages »</b> — clés et sauvegarde</li>
@@ -211,8 +262,10 @@
   </div>
   <div class="guide" id="guide" hidden></div>
   <div class="barre">
+    <button type="button" id="micro" class="micro" hidden title="Qui a la parole ? (appuie pour passer au personnage suivant)"></button>
     <button type="button" id="parler" class="principal">🎙️ Parler</button>
     <button type="button" id="rejouer" title="Réécouter">🔊 Répéter</button>
+    <button type="button" id="annuler" title="Annuler la dernière réponse du MJ" hidden>↩️</button>
     <button type="button" id="ecrire" title="Écrire au clavier">⌨️</button>
     <button type="button" id="ouvrirFiches" title="Fiches des personnages">📜</button>
     <button type="button" id="ouvrirCarnet" title="Carnet de quête">📓</button>
@@ -224,6 +277,17 @@
 </div>
 
 <div class="toast-de" id="toastDe"></div>
+<div class="zone-des" id="desPhysiques" role="dialog" aria-modal="true">
+  <div class="boite">
+    <h2 id="desTitre"></h2>
+    <p id="desConsigne"></p>
+    <p class="lu" id="desLu"></p>
+    <div class="grille-des" id="desGrille"></div>
+    <div class="des-saisie" id="desSaisieBloc"><input type="number" id="desSaisie" inputmode="numeric"><button type="button" id="desOk">✔ Valider</button></div>
+    <button type="button" class="auto" id="desVoix">🎙️ Dire le chiffre</button>
+    <button type="button" class="auto" id="desAuto">🎲 Laisser l'application lancer ce jet</button>
+  </div>
+</div>
 
 <!-- Accueil -->
 <div class="ecran accueil" id="ecranAccueil">
@@ -231,6 +295,13 @@
   <p class="sous-titre">Le Maître du Jeu vous attend.</p>
   <div class="menu" id="menuAccueil"></div>
   <div class="statut-ecran"></div>
+</div>
+
+<!-- Fin d'une aventure -->
+<div class="ecran accueil" id="ecranFin">
+  <h1 id="titreFin">🏁 Aventure terminée</h1>
+  <p class="sous-titre" id="resumeFin"></p>
+  <div class="menu" id="menuFin"></div>
 </div>
 
 <!-- Fiches des personnages -->
@@ -282,8 +353,8 @@
 
 <!-- Choix du chapitre -->
 <div class="ecran" id="ecranOptions">
-  <h1>📜 Choisissez votre chapitre</h1>
-  <p class="sous-titre">Flèches pour parcourir, OK pour commencer l'aventure.</p>
+  <h1 id="titreOptions">📜 Choisissez votre aventure</h1>
+  <p class="sous-titre" id="aideOptions">Flèches pour parcourir, OK pour choisir.</p>
   <div class="options" id="listeOptions"></div>
   <div class="ligne">
     <button type="button" id="autresOptions">🔄 Autres propositions</button>
@@ -300,6 +371,7 @@
       <nav class="reglages-menu">
         <button type="button" class="onglet" data-panneau="pJeu">🎲 Options de jeu</button>
         <button type="button" class="onglet" data-panneau="pRegles">📜 Règles optionnelles</button>
+        <button type="button" class="onglet" data-panneau="pAide">📖 Règles du jeu</button>
         <button type="button" class="onglet" data-panneau="pAudio">🔊 Audio</button>
         <button type="button" class="onglet" data-panneau="pCles">🔑 Clés API</button>
         <button type="button" class="onglet" data-panneau="pSauvegardes">💾 Sauvegardes et livres</button>
@@ -314,9 +386,14 @@
           <p>Comment se déroule la partie autour de la table. Appuie sur OK pour changer une option ; elle est enregistrée tout de suite.</p>
           <button type="button" class="champ" id="optTourDeTable"></button>
           <button type="button" class="champ" id="optCritiques"></button>
+          <button type="button" class="champ" id="optDD"></button>
           <button type="button" class="champ" id="optMonstres"></button>
           <button type="button" class="champ" id="optMoral"></button>
           <button type="button" class="champ" id="optBrume"></button>
+          <button type="button" class="champ" id="optPortees"></button>
+          <button type="button" class="champ" id="optDes"></button>
+          <button type="button" class="champ" id="optDes3D"></button>
+          <button type="button" class="champ" id="optImagesGemini"></button>
         </section>
         <section class="panneau" id="pRegles">
           <h2>📜 Règles optionnelles du Manuel des joueurs</h2>
@@ -326,10 +403,16 @@
           <button type="button" class="champ" id="optMulti"></button>
           <button type="button" class="champ" id="optXP"></button>
         </section>
+        <section class="panneau" id="pAide">
+          <h2>📖 Règles du jeu</h2>
+          <p>Toutes les règles de D&amp;D 5e appliquées par la table, et ce que fait l'application pour chacune. Appuie sur OK sur un sujet pour le lire (◀ ou Retour pour revenir au jeu).</p>
+          <div id="reglesAide"></div>
+        </section>
         <section class="panneau" id="pAudio">
           <h2>🔊 Audio</h2>
           <p>Appuie sur OK pour changer une option. Les volumes vont de 0 à 100 % par paliers de 25 %.</p>
           <button type="button" class="champ" id="optNarration"></button>
+          <button type="button" class="champ" id="optModeleVoix"></button>
           <button type="button" class="champ" id="optVolVoix"></button>
           <button type="button" class="champ" id="optVolFond"></button>
           <button type="button" class="champ" id="optVolEffets"></button>
@@ -346,6 +429,8 @@
           <button type="button" class="champ mono" id="cleEleven" data-titre="Clé ElevenLabs"></button>
           <label>Modèle Gemini</label>
           <button type="button" class="champ mono" id="modele" data-titre="Modèle Gemini"></button>
+          <label>Modèle d'images Gemini <span class="vide">(portraits des personnages, et décors des lieux sans carte si l'option est activée)</span></label>
+          <button type="button" class="champ mono" id="modeleImage" data-titre="Modèle d'images Gemini"></button>
           <div class="ligne"><button type="button" id="tester">✅ Enregistrer et tester</button></div>
         </section>
         <section class="panneau" id="pSauvegardes">
@@ -355,6 +440,12 @@
             <button type="button" id="exporter">📤 Exporter la partie</button>
             <button type="button" id="importer">📥 Importer une partie</button>
           </div>
+          <label>Mémoire de l'appareil</label>
+          <p class="vide" id="etatStockage"></p>
+          <div class="ligne">
+            <button type="button" id="archiver">🧹 Archiver les aventures terminées</button>
+          </div>
+          <p class="vide" id="listeStockage"></p>
           <label>Livres d'aventure</label>
           <div class="ligne">
             <button type="button" id="importerLivre">📖 Importer des livres d'aventure</button>
@@ -383,23 +474,27 @@
   </form>
 </div>
 
-<script src="web/constantes.js"></script>
-<script src="web/monstres.js"></script>
-<script src="web/bestiaire.js"></script>
-<script src="web/sorts.js"></script>
-<script src="web/capacites.js"></script>
-<script src="web/moteur.js"></script>
-<script src="web/regles.js"></script>
-<script src="web/combat.js"></script>
-<script src="web/grille.js"></script>
-<script src="web/livre.js"></script>
-<script src="web/aide.js"></script>
+<script src="web/constantes.js?v=fbc0af8a"></script>
+<script src="web/monstres.js?v=4fdeb775"></script>
+<script src="web/bestiaire.js?v=0d04feb9"></script>
+<script src="web/sorts.js?v=d6539444"></script>
+<script src="web/capacites.js?v=6123647f"></script>
+<script src="web/moteur.js?v=b35be3d2"></script>
+<script src="web/regles.js?v=9a1368cb"></script>
+<script src="web/combat.js?v=b2932301"></script>
+<script src="web/journal.js?v=08e91724"></script>
+<script src="web/grille.js?v=c2daa7d6"></script>
+<script src="web/des3d.js?v=6b801f9e"></script>
+<script src="web/decors.js?v=28c31a3d"></script>
+<script src="web/livre.js?v=443b5a65"></script>
+<script src="web/visuels.js?v=ccebc5c5"></script>
+<script src="web/aide.js?v=82051767"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
 // Partie en pause : le menu a été ouvert pendant le jeu (le MJ se tait jusqu'à « Continuer »)
 let enPause = false;
-let suiteAuto = null, enchainements = 0;
+let suiteAuto = null, enchainements = 0, minuterieSuite = null;
 
 const echapper = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const formater = s => echapper(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*/g, "");
@@ -407,22 +502,32 @@ function statut(html) { document.querySelectorAll(".statut, .statut-ecran").forE
 const attenteHtml = t => `<span class="attente">${echapper(t)}</span>`;
 
 // ================= Affichage du jeu =================
-async function afficher(rep, entendu, qui = null) {
+async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
   if (rep.type === "preparation") { demarrerPreparation(); return; }
+  if (rep.type === "nouvelleAventure") { groupeExistant() ? demarrerNouvelleAventure() : demarrerPreparation(); return; }
   if (rep.type === "choix") { ouvrirOptions(rep.options); return; }
 
   let html = `<h1>Le Maître du Jeu</h1>`;
-  if (entendu) html += `<div class="entendu">${echapper(qui || "Vous")} : « ${echapper(entendu)} »</div>`;
+  if (entendu) html += `<div class="entendu"><span class="qui-parle" style="--c:${qui ? couleurJoueur(qui) : "var(--doux)"}">${echapper(qui || "Vous")}</span> : « ${echapper(entendu)} »</div>`;
   if (rep.type === "des") {
     html += `<div class="des"><div class="titre">🎲 ${echapper(rep.titre)}</div><div class="total">${rep.total}</div><div class="detail">${echapper(rep.detail)}</div></div>`;
   } else if (rep.type === "erreur") {
     html += `<p class="seg">⚠️ ${echapper(rep.message)}</p>`;
   } else {
     (rep.notifications || []).forEach(n => html += `<div class="notif">${echapper(n)}</div>`);
+    if (Partie.stockagePlein && !Partie.stockageSignale) { Partie.stockageSignale = true; html += `<div class="notif">⚠️ La mémoire de l'appareil est pleine : le début de l'historique a été raccourci. Archive les aventures terminées (Réglages › Sauvegardes).</div>`; }
     if (rep.resultatsCombat?.length) html += `<div class="resultats-combat"><div class="titre">🎲 Dés lancés par la table</div>${rep.resultatsCombat.map(x => `<div>${echapper(x)}</div>`).join("")}</div>`;
+    if (rep.bilanCombat) html += Journal.htmlBilan(rep.bilanCombat, echapper) + `<div class="notif">📜 Le détail du combat est dans le Carnet (onglet « Combats »).</div>`;
     html += htmlSegments(rep.segments);
   }
+  // Suite automatique (le MJ raconte les dés des monstres) : le passage précédent, avec ses dés, reste lisible au-dessus
+  const precedent = suite && rep.type === "narration" ? passagePrecedent() : "";
+  if (precedent) html = html.replace(/^<h1>[^<]*<\/h1>/, m => m + `<div class="precedent">${precedent}</div><div class="suite-mj">▼ La suite</div>`);
   $("recit").innerHTML = html; $("recit").scrollTop = 0;
+  if (precedent) {
+    const r = $("recit"), cible = r.querySelector(".precedent .resultats-combat") || r.querySelector(".suite-mj");
+    if (cible) r.scrollTop = Math.max(0, cible.getBoundingClientRect().top - r.getBoundingClientRect().top - 10);
+  }
 
   if (rep.type === "narration") {
     $("carteVide").hidden = true;
@@ -430,6 +535,7 @@ async function afficher(rep, entendu, qui = null) {
     afficherGroupe();
     annulerTdt(false);
     // Attaques ou sauvegardes des monstres résolues par l'application : le MJ les racontera ensuite
+    if (muet) { afficherGuide(rep.aides, false); statut(""); return; }
     if (rep.resultatsCombat?.length && rep.attendJets) {
       Partie.d.resultatsEnAttente = rep.resultatsCombat.join(" ; "); Partie.sauver();
       statut("🎲 Lancez vos jets de sauvegarde.");
@@ -445,16 +551,29 @@ async function afficher(rep, entendu, qui = null) {
     if (res.mode === "annule") return;
     statut(res.erreur ? `Voix de secours : ${echapper(res.erreur)}`
       : ($("recit").scrollHeight > $("recit").clientHeight + 10 ? "▲▼ pour faire défiler le récit" : ""));
+    if (Partie.d.finAventure && !Partie.d.finAventure.vue && !enPause) ouvrirFinAventure();
   }
 }
 
 // mode : "action" (parole ou clavier : peut être une commande), "suggestion" (action toute prête), "brut" (texte déjà formulé pour le MJ)
 async function envoyer(texte, mode = "action") {
   texte = (texte || "").trim();
+  // Dés physiques : le chiffre dit à voix haute remplit la fenêtre du dé
+  if (desEnCours && mode === "action") {
+    const n = nombreDit(texte);
+    if (/laisse|automatique|application/.test(sansAccents(texte))) desEnCours.auto();
+    else if (n != null) desEnCours.choisir(n);
+    else statut("🎲 Dis le chiffre du dé (par exemple « 17 »).");
+    return;
+  }
   if (!texte || occupe) return;
   Son.contexte();
+  // « Je finis mon tour » : le prochain [TOUR] qui le nomme sera un nouveau tour
+  if (Partie.d.tourPJ && /(fini[st]?|termine[sr]?|fin de) (mon|son|ton) tour|c.est tout pour (moi|ce tour)|je passe mon tour/.test(sansAccents(texte))) Partie.d.tourPJ.fini = true;
   if (mode === "action" && /^(réglages?|reglages?|paramètres?)\.?$/i.test(texte)) { ouvrirReglages(); return; }
   if (mode === "action" && /^(aide|les règles|règles?|regles?|comment (on )?joue(r)?)\s*\.?\??$/i.test(texte)) { ouvrirAide(); return; }
+  if (mode === "action" && /^(ouvre |montre |affiche )?(le |mon )?(journal( de combat| du combat)?|bilans?( du combat| des combats)?|historique du combat)\s*\.?$/i.test(sansAccents(texte))) { ouvrirCarnet("combats"); return; }
+  if (mode === "action" && /^(annule|annuler|reviens en arriere|retour en arriere)( la| sa)?( derniere)?( reponse| action)?( du mj| du maitre du jeu)?\s*[.!]?$/i.test(sansAccents(texte))) { annulerDerniere(true); return; }
   if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
   if (mode === "action") {
     // « Varga, je fouille le coffre » : c'est Varga qui parle
@@ -473,6 +592,11 @@ async function envoyer(texte, mode = "action") {
     // « Lance le dé » alors qu'un jet est demandé : on lance le prochain jet en attente
     const enAttente = guide.jets.findIndex(j => !j.resultat);
     if (enAttente >= 0 && /\b(lance|lancer|jette|jeter|roule|rouler)\b/.test(t) && !/\bd ?\d/.test(t)) { lancerJetGuide(enAttente); return; }
+    // Dés physiques : « j'ai fait 17 », « 14 » quand un jet est demandé
+    const nombreSeul = /^\d{1,3}\s*[.!]?$/.test(t) || MOTS_NOMBRES[t.replace(/\s*[.!]$/, "")] != null;
+    if (enAttente >= 0 && desPhysiques() && (nombreSeul || /^j'?ai (fait|eu|obtenu|roule|sorti)\b/.test(t)) && nombreDit(t) != null) {
+      guide.jets[enAttente].valeurDite = nombreDit(t); lancerJetGuide(enAttente); return;
+    }
     // « Suggestion deux », « action 3 »
     const m = t.match(/\b(suggestion|idee|action)\s*(?:numero\s*)?(1|2|3|un|une|deux|trois)\b/);
     if (m && guide.suggestions.length) {
@@ -488,8 +612,12 @@ async function envoyer(texte, mode = "action") {
   // Tour de table : chaque personnage annonce son action, puis tout part ensemble au MJ
   if (!special && !brut && tdt.actif) { collecterTdt(texte); return; }
   const auteur = special || brut ? null : orateur;
+  // « Annuler » : on garde l'état d'avant chaque message des joueurs (pas les suites automatiques, annulées avec lui)
+  const annulable = !special && mode !== "brut-auto";
+  if (annulable) memoriserAnnulation(texte, mode, auteur);
   enPause = false;
   occupe = true;
+  majAnnuler();
   cacherGuide();
   statut(attenteHtml("Le MJ réfléchit…"));
   try {
@@ -498,24 +626,35 @@ async function envoyer(texte, mode = "action") {
       : mode === "suggestion" ? await actionDirecte(texte, auteur)
       : await traiterCommande(texte, auteur);
     statut("");
-    await afficher(rep, mode === "brut-auto" ? "" : texte, auteur);
+    if (annulable && rep.type !== "narration") annulation.pile.pop();   // pas de réponse du MJ à annuler
+    relance = null;
+    await afficher(rep, mode === "brut-auto" ? "" : texte, auteur, mode === "brut-auto");
   } catch (e) {
     console.error(e);
+    if (annulable) annulation.pile.pop();
     statut("");
     afficher({ type: "erreur", message: e.message }, texte, auteur);
     afficherGuide(Partie.d.dernier?.aides);     // l'erreur ne fait pas perdre les aides précédentes
   } finally {
     occupe = false;
+    majAnnuler();
     if (!zoneOuverte()) (premierJetEnAttente() || $("parler")).focus();
     // Suite automatique (résultats des monstres) : au plus 6 d'affilée sans action des joueurs
     if (suiteAuto) {
       const m = suiteAuto; suiteAuto = null;
       if (enPause) { Partie.d.suiteEnAttente = m; Partie.sauver(); }
-      else if ((enchainements = mode === "brut-auto" ? enchainements + 1 : 1) <= 6) setTimeout(() => envoyer(m, "brut-auto"), 400);
+      else if ((enchainements = mode === "brut-auto" ? enchainements + 1 : 1) <= 6) minuterieSuite = setTimeout(() => { minuterieSuite = null; envoyer(m, "brut-auto"); }, 400);
     }
   }
 }
 
+// Récit affiché juste avant (sans son titre ni l'avant-dernier passage), pour le garder au-dessus de la suite
+function passagePrecedent() {
+  const copie = $("recit").cloneNode(true);
+  copie.querySelectorAll("h1, .precedent, .suite-mj").forEach(e => e.remove());
+  copie.querySelectorAll("[data-seg]").forEach(e => { e.removeAttribute("data-seg"); e.classList.remove("lecture"); });
+  return copie.innerHTML.trim();
+}
 function htmlSegments(segments, prefixe = "s") {
   return (segments || []).map((s, i) => {
     const nar = s.role === "narrateur";
@@ -544,13 +683,101 @@ function pjNoms() {
   if (!noms.length) (Partie.d.joueurs || []).forEach(j => { if (j.includes(" — ")) noms.push(j.split(" — ")[0].trim()); });
   return [...new Set(noms)];
 }
-function choisirOrateur(nom) { orateur = nom || null; majParler(); }
+function choisirOrateur(nom) {
+  const avant = orateur;
+  orateur = nom || null;
+  majParler();
+  // Le micro change de main : l'indicateur clignote pour que tout le monde le voie
+  if (orateur && avant && !memeNom(orateur, avant)) { const m = $("micro"); m.classList.remove("change"); void m.offsetWidth; m.classList.add("change"); }
+}
+// Une couleur par personnage joueur (indicateur de parole, récit, bordure du bouton Parler)
+const COULEURS_JOUEURS = ["#e8b04a", "#5fb7e8", "#e86a5f", "#7fd17a", "#c08ae8", "#e88fc4", "#5fe0cf", "#f0e07a"];
+function couleurJoueur(nom) {
+  const i = pjNoms().findIndex(n => memeNom(n, nom));
+  return i >= 0 ? COULEURS_JOUEURS[i % COULEURS_JOUEURS.length] : "#d8b25a";
+}
+// Personnage dont c'est le tour en combat (null hors combat ou au tour d'un ennemi)
+function tourPJEnCours() {
+  const t = Partie.d?.dernier?.aides?.tour || "";
+  return Combat.vivants().length ? pjNoms().find(n => memeNom(n, t)) || null : null;
+}
 function majParler() {
-  const b = $("parler");
+  const b = $("parler"), m = $("micro");
+  const plusieurs = pjNoms().length > 1;
+  // Indicateur « qui a la parole » : seulement à plusieurs joueurs
+  if (plusieurs && orateur) {
+    const c = couleurJoueur(orateur), tourDe = tourPJEnCours();
+    const pasSonTour = tourDe && !memeNom(tourDe, orateur);
+    m.style.setProperty("--c", c);
+    const visage = window.Habillage?.visage?.(orateur);
+    // Compact (la barre du bas est déjà chargée) : visage, prénom ; l'avertissement seulement si ce n'est pas son tour
+    m.innerHTML = `<span class="pastille">${visage ? `<img src="${visage}" alt="">` : echapper(orateur.trim()[0] || "?")}</span><span>🎙️ ${echapper(orateur.split(" ")[0])}</span>` +
+      (pasSonTour ? `<span class="attention">⚠️ tour de ${echapper(tourDe.split(" ")[0])}</span>` : "");
+    m.title = `${orateur} a la parole${pasSonTour ? ` — mais c'est le tour de ${tourDe}` : ""} (appuie pour passer au personnage suivant)`;
+    m.hidden = false;
+    b.style.borderColor = c;
+  } else { m.hidden = true; b.style.borderColor = ""; }
   if (b.classList.contains("ecoute")) return;
   b.textContent = orateur ? `🎙️ Parler — ${orateur}` : "🎙️ Parler";
-  b.title = pjNoms().length > 1 ? "◀ pour changer de personnage" : "";
+  b.title = plusieurs ? "◀ pour changer de personnage" : "";
 }
+function orateurSuivant() {
+  const pjs = pjNoms();
+  if (pjs.length < 2) return;
+  choisirOrateur(pjs[(pjs.findIndex(n => memeNom(n, orateur || "")) + 1) % pjs.length]);
+  if (tdt.actif) afficherGuide(Partie.d.dernier?.aides);
+  statut(`🎙️ ${echapper(orateur)} a la parole.`);
+}
+
+// ================= Annuler la dernière réponse du MJ =================
+// L'état complet de la partie juste avant chaque message des joueurs (5 au plus, gardés seulement pendant la séance)
+const annulation = { pile: [], confirmer: null };
+let relance = null;      // message à redemander au MJ après une annulation
+function memoriserAnnulation(texte, mode, auteur) {
+  annulation.pile.push({ d: JSON.stringify(Partie.d), id: Partie.id, texte, mode, auteur, orateur,
+    jets: guide.jets.map(j => ({ ...j })), sugg: guide.suggestions.slice() });
+  if (annulation.pile.length > 5) annulation.pile.shift();
+}
+function majAnnuler() {
+  const b = $("annuler");
+  if (!b) return;
+  annulation.pile = annulation.pile.filter(e => e.id === Partie.id);   // une autre campagne a été ouverte entre-temps
+  b.hidden = !annulation.pile.length || occupe;
+  if (b.hidden && document.activeElement === b) $("parler").focus();
+}
+function annulerDerniere(direct = false) {
+  const b = $("annuler");
+  if (occupe || desEnCours || !annulation.pile.length) { if (!annulation.pile.length) statut("Rien à annuler."); return; }
+  // Télécommande : un premier appui demande confirmation (évite un appui malheureux)
+  if (!direct && !annulation.confirmer) {
+    b.classList.add("confirmer"); b.textContent = "↩️ Confirmer ?";
+    statut("Appuie encore pour annuler la dernière réponse du MJ.");
+    annulation.confirmer = setTimeout(() => { annulation.confirmer = null; b.classList.remove("confirmer"); b.textContent = libelleAnnuler(); statut(""); }, 4000);
+    return;
+  }
+  clearTimeout(annulation.confirmer); annulation.confirmer = null; b.classList.remove("confirmer"); b.textContent = libelleAnnuler();
+  const e = annulation.pile.pop();
+  // On coupe tout ce qui suivait : voix du MJ, suite automatique des monstres, toast de dé
+  clearTimeout(minuterieSuite); minuterieSuite = null; suiteAuto = null;
+  Son.arreterVoix();
+  $("toastDe").classList.remove("visible");
+  Partie.d = JSON.parse(e.d);
+  Partie.sauver();
+  const rep = Partie.d.dernier;
+  if (rep) afficher(rep, "", null, false, true);
+  else { $("recit").innerHTML = `<h1>Le Maître du Jeu</h1>`; afficherGroupe(); }
+  // Les jets déjà lancés avant ce message restent faits ; on rend la parole au même personnage
+  guide.source = rep?.aides; guide.jets = e.jets; guide.suggestions = e.sugg;
+  orateur = e.orateur;
+  relance = e.texte ? { texte: e.texte, mode: e.mode, auteur: e.auteur } : null;
+  afficherGuide(rep?.aides);
+  majAnnuler();
+  statut(`↩️ Réponse du MJ annulée${e.auteur ? ` (${echapper(e.auteur)})` : ""}. Redis ton action, ou « 🔁 Redemander au MJ ».`);
+  ($("relancer") || $("parler")).focus();
+}
+const libelleAnnuler = () => document.body.classList.contains("habillage-3d") ? "Annuler" : "↩️";
+$("annuler").addEventListener("click", () => annulerDerniere());
+$("micro").addEventListener("click", orateurSuivant);
 // « Varga, je fouille… » → { nom: "Varga", reste: "je fouille…" }
 function prefixeOrateur(texte) {
   const t = sansAccents(texte).replace(/[,:;.!?]/g, " ").replace(/\s+/g, " ").trim();
@@ -573,10 +800,13 @@ const tdt = { actif: false, ordre: [], actions: {} };
 const tourDeTableActive = () => Reglages.lire().tourDeTable !== false;
 // Personnages qui peuvent agir (ni morts, ni inconscients)
 const pjActifs = () => pjNoms().filter(n => !((ficheParNom(Partie.d.fiches || [], n)?.etats) || []).some(e => /^(mort|inconscient|stable)$/i.test(e)));
+// Hors combat, sans jet en attente : chacun annonce son action avant l'envoi au MJ.
+// Si le MJ s'adresse à un personnage, c'est lui qui commence (choisi par afficherGuide), puis les autres.
 function tourDeTableApplicable(aides) {
-  const pjs = pjActifs(), tour = aides?.tour || "";
-  const auGroupe = !tour || /^(groupe|tous|tout le monde)$/i.test(tour) || !pjs.some(n => memeNom(n, tour));
-  return tourDeTableActive() && pjs.length >= 2 && !(aides?.initiative?.length) && !(aides?.jets?.length) && auGroupe;
+  const pjs = pjActifs();
+  // Seulement hors combat, quand le MJ s'adresse à tout le groupe
+  const groupe = !aides?.tour || /^(groupe|tous|tout le monde)$/i.test(aides.tour.trim());
+  return tourDeTableActive() && pjs.length >= 2 && groupe && !Combat.vivants().length && !(aides?.initiative?.length) && !(aides?.jets?.length);
 }
 function demarrerTdt() {
   const pjs = pjActifs(), k = Math.max(0, pjs.indexOf(orateur));
@@ -636,6 +866,8 @@ function afficherGroupe() {
 // ================= Aides de jeu : tour, initiative, jets, suggestions =================
 const guide = { jets: [], suggestions: [] };
 const sansEmoji = t => t.replace(/^[^\p{L}\p{N}«"]+/u, "").trim();
+// DD à atteindre, montré sur le bouton du jet seulement si l'option « Difficulté des tests » est activée
+const ddAffiche = j => Reglages.lire().ddVisible === true ? (j.dd || j.effet?.dd || null) : null;
 const premierJetEnAttente = () => $("guide").querySelector(".jet:not(.fait)");
 
 function cacherGuide() { $("guide").hidden = true; }
@@ -645,7 +877,8 @@ function afficherGuide(aides, focus = false) {
   if (aides !== guide.source) { guide.jets = (aides?.jets || []).map(j => ({ ...j })); guide.source = aides; }
   guide.suggestions = aides?.suggestions || [];
   const tour = aides?.tour || "";
-  const init = aides?.initiative || [];
+  // Ordre d'initiative : celui du MJ, sinon (s'il l'a oublié) celui calculé par l'application pendant un combat
+  const init = aides?.initiative?.length ? aides.initiative : Combat.vivants().length ? (Combat.ordreInitiative() || []).map(x => x.nom) : [];
   const niveaux = Partie.d.niveauxEnAttente || [], preparations = Partie.d.preparationsEnAttente || [];
   // Qui parle : le personnage à qui le MJ s'adresse ; tour de table si le MJ s'adresse à tout le groupe hors combat
   if (focus) {
@@ -653,15 +886,19 @@ function afficherGuide(aides, focus = false) {
     if (vise) choisirOrateur(vise);
     else if (!orateur || !pjNoms().includes(orateur)) choisirOrateur(pjNoms()[0] || null);
     if (tourDeTableApplicable(aides)) demarrerTdt();
+    else tdt.actif = false;
   }
   majParler();
-  if (!tour && !init.length && !guide.jets.length && !guide.suggestions.length && !niveaux.length && !preparations.length && !tdt.actif) { g.hidden = true; return; }
+  if (!tour && !init.length && !guide.jets.length && !guide.suggestions.length && !niveaux.length && !preparations.length && !tdt.actif && !relance) { g.hidden = true; return; }
   const groupe = !tour || /^(groupe|tous|tout le monde)$/i.test(tour);
   const actif = n => sansAccents(n) === sansAccents(tour);
+  // Tour d'un personnage en combat : ce qu'il lui reste (déplacement, action, action bonus) et un bouton pour finir son tour
+  const eco = init.length && !groupe ? Combat.resumeTour(tour) : null;
   g.innerHTML = `
     <div class="qui">
-      <span class="tour">🎯 ${groupe ? "À vous, aventuriers" : "À toi, " + echapper(tour)}</span>
+      <span class="tour">${groupe ? "🎯 À vous, aventuriers" : pjNoms().some(n => memeNom(n, tour)) ? "🎯 À toi, " + echapper(tour) : "⏳ Tour de " + echapper(tour)}</span>
       ${init.length ? `<span class="initiative">⚔️ ${init.map(n => `<span class="${actif(n) ? "actif" : ""}">${echapper(n)}</span>`).join(" › ")}</span>` : ""}
+      ${eco ? `<span class="economie">${eco.reste != null ? `🏃 <b>${String(eco.reste).replace(".", ",")} m</b>` : "🏃 déplacement"} · ${eco.action ? "⚔️ <b>action</b>" : eco.attaquesRestantes ? `⚔️ <b>${eco.attaquesRestantes} attaque${eco.attaquesRestantes > 1 ? "s" : ""}</b>` : "<s>⚔️ action</s>"} · ${eco.bonus ? "✨ <b>action bonus</b>" : "<s>✨ action bonus</s>"}</span>` : ""}
     </div>
     ${tdt.actif ? `<div class="tdt"><span class="titre">🔁 Tour de table : ${echapper(orateur)}, que fais-tu ?</span>
       <span class="ordre">${tdt.ordre.map(n => n in tdt.actions ? `<span class="fait">✔ ${echapper(n)}</span>` : n === orateur ? `<b>▶ ${echapper(n)}</b>` : echapper(n)).join(" · ")}</span></div>
@@ -670,9 +907,12 @@ function afficherGuide(aides, focus = false) {
     ${niveaux.map((n, i) => `<button type="button" class="niveau" data-niveau="${i}">⭐ ${echapper(n.nom)} : passer au niveau ${n.niveau}</button>`).join("")}
     ${preparations.map((n, i) => `<button type="button" class="niveau" data-prep="${i}">📖 ${echapper(n)} : sorts préparés</button>`).join("")}
     ${guide.jets.map((j, i) => j.resultat ? `<button type="button" class="jet fait" data-jet="${i}">✔ ${echapper(j.perso)} · ${echapper(j.nom)} : ${j.resultat.total}</button>`
-      : `<button type="button" class="jet" data-jet="${i}">🎲 ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})${j.cible ? ` → ${echapper(j.cible)}` : ""}</button>`).join("")}
+      : `<button type="button" class="jet" data-jet="${i}">🎲 ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})${j.cible ? ` → ${echapper(j.cible)}` : ""}${ddAffiche(j) ? ` · <b>DD ${ddAffiche(j)}</b>` : ""}</button>`).join("")}
     ${guide.jets.length ? `<button type="button" id="aideJet" title="Expliquer ce jet">❓</button>` : ""}
-    ${guide.suggestions.map((t, i) => `<button type="button" class="suggestion" data-sugg="${i}">${echapper(t)}</button>`).join("")}`;
+    ${guide.suggestions.map((t, i) => `<button type="button" class="suggestion" data-sugg="${i}">${echapper(t)}</button>`).join("")}
+    ${eco && !guide.jets.some(j => !j.resultat) ? `<button type="button" class="suggestion" id="finTour">⏭️ Finir mon tour</button>` : ""}
+    ${relance ? `<button type="button" class="suggestion" id="relancer" title="Renvoyer le même message au MJ">🔁 Redemander au MJ</button>` : ""}
+    ${Journal.actif() ? `<button type="button" id="voirJournal" title="Journal du combat, round par round">📜 Journal</button>` : ""}`;
   g.querySelectorAll("[data-jet]").forEach(b => b.addEventListener("click", () => lancerJetGuide(+b.dataset.jet)));
   g.querySelectorAll("[data-niveau]").forEach(b => b.addEventListener("click", () => ouvrirNiveau(niveaux[+b.dataset.niveau])));
   g.querySelectorAll("[data-prep]").forEach(b => b.addEventListener("click", () => ouvrirPreparation(preparations[+b.dataset.prep])));
@@ -683,6 +923,9 @@ function afficherGuide(aides, focus = false) {
     ouvrirAide(sectionPourJet(j.nom), j.nom);
   });
   g.querySelectorAll("[data-sugg]").forEach(b => b.addEventListener("click", () => envoyer(sansEmoji(guide.suggestions[+b.dataset.sugg]), "suggestion")));
+  $("finTour")?.addEventListener("click", () => envoyer(`${tour} finit son tour.`, "suggestion"));
+  $("relancer")?.addEventListener("click", () => { const r = relance; relance = null; if (r) { if (r.auteur) choisirOrateur(r.auteur); envoyer(r.texte, r.mode); } });
+  $("voirJournal")?.addEventListener("click", () => ouvrirCarnet("combats"));
   g.hidden = false;
   if (focus && !zoneOuverte()) (premierJetEnAttente() || g.querySelector(".niveau") || $("parler")).focus();
 }
@@ -719,9 +962,79 @@ function verdictJet(type, res) {
   return { bon: n === 20, texte: n === 20 ? "20 naturel ! Seul le total compte" : "1 naturel… Seul le total compte", pourMJ: `${n} naturel, hors attaque : seul le total compte` };
 }
 
-function lancerJetGuide(i) {
+// ================= Dés physiques =================
+const desPhysiques = () => Reglages.lire().desPhysiques === true;
+const MOTS_NOMBRES = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13,
+  quatorze: 14, quinze: 15, seize: 16, "dix-sept": 17, "dix sept": 17, "dix-huit": 18, "dix huit": 18, "dix-neuf": 19, "dix neuf": 19, vingt: 20 };
+function nombreDit(texte) {
+  const t = sansAccents(texte || "");
+  const c = t.match(/\b(\d{1,3})\b/);
+  if (c) return +c[1];
+  const mots = Object.keys(MOTS_NOMBRES).sort((a, b) => b.length - a.length);
+  for (const m of mots) if (new RegExp(`(^|[^a-z-])${m}($|[^a-z-])`).test(t)) return MOTS_NOMBRES[m];
+  return null;
+}
+// Ce qu'il faut lancer pour ce jet : un d20 (deux avec avantage ou désavantage) ou les dés de dégâts
+function infoDes(j, doubler, av) {
+  const expr = j.expr.replace(/\s+/g, "").replace(/^\(|\)$/g, "").toLowerCase().replace(/dé/g, "d");
+  const termes = (expr.match(/[+-]?[^+-]+/g) || []).map(t => {
+    const d = t.match(/^([+-]?)(\d*)d(\d+)$/);
+    return d ? { signe: d[1] === "-" ? -1 : 1, n: +d[2] || 1, f: +d[3] } : { valeur: +t || 0 };
+  });
+  const des = termes.filter(t => t.f), mod = termes.filter(t => !t.f).reduce((a, t) => a + t.valeur, 0);
+  if (des.length && !(des.length === 1 && des[0].f === 20 && des[0].n === 1)) {
+    const n = des.map(t => ({ ...t, n: doubler ? t.n * 2 : t.n }));
+    return { d20: false, mod, texte: n.map(t => `${t.signe < 0 ? "−" : ""}${t.n}d${t.f}`).join(" + "),
+      min: n.reduce((a, t) => a + (t.signe > 0 ? t.n : -t.n * t.f), 0), max: n.reduce((a, t) => a + (t.signe > 0 ? t.n * t.f : -t.n), 0) };
+  }
+  const avNom = /d[ée]savantage/i.test(j.nom) && !/sans d[ée]savantage/i.test(j.nom) ? -1 : /avantage/i.test(j.nom) && !/sans avantage/i.test(j.nom) ? 1 : 0;
+  const sources = [avNom, av].filter(Boolean);
+  const avantage = sources.includes(1) && sources.includes(-1) ? 0 : (sources[0] || 0);
+  return { d20: true, mod, avantage, nb: avantage ? 2 : 1, min: 1, max: 20 };
+}
+let desEnCours = null;
+// Fenêtre « Lance ton dé » : renvoie les valeurs lues (tableau) ou null si l'application doit lancer elle-même
+function demanderDes(j, doubler, av) {
+  const info = infoDes(j, doubler, av);
+  // Chiffre déjà dit à voix haute (« j'ai fait 17 ») pour un jet à un seul dé
+  if (j.valeurDite != null && (!info.d20 || info.nb === 1)) { const v = j.valeurDite; delete j.valeurDite; if (v >= info.min && v <= info.max) return Promise.resolve([v]); }
+  return new Promise(resolve => {
+    const lus = [], modTxt = info.mod ? ` (l'application ajoute ${info.mod > 0 ? "+" : "−"}${Math.abs(info.mod)})` : "";
+    $("desTitre").textContent = `🎲 ${j.perso} — ${j.nom}`;
+    $("desConsigne").innerHTML = info.d20
+      ? (info.avantage ? `Lance <b>deux d20</b> (${info.avantage > 0 ? "avantage : le plus haut compte" : "désavantage : le plus bas compte"}) et entre les deux dés${echapper(modTxt)}.`
+        : `Lance <b>un d20</b> et entre le chiffre du dé${echapper(modTxt)}.`)
+      : `Lance <b>${echapper(info.texte)}</b>${doubler ? " (coup critique : dés doublés)" : ""} et entre le <b>total des dés</b>${echapper(modTxt)}.`;
+    const grille = $("desGrille"), saisie = $("desSaisie"), bloc = $("desSaisieBloc");
+    const parGrille = info.max - info.min + 1 <= 40 && info.min >= 1;
+    grille.hidden = !parGrille; bloc.hidden = parGrille;
+    grille.innerHTML = parGrille ? Array.from({ length: info.max - info.min + 1 }, (_, k) => {
+      const v = info.min + k; return `<button type="button" data-de="${v}" class="${v === info.max ? "max" : v === info.min ? "min" : ""}">${v}</button>`; }).join("") : "";
+    saisie.min = info.min; saisie.max = info.max; saisie.value = "";
+    const majLu = () => $("desLu").textContent = info.nb === 2 ? (lus.length ? `1er dé : ${lus[0]} — entre le 2e dé` : "Entre le 1er dé") : (parGrille ? "" : `Entre un nombre de ${info.min} à ${info.max}`);
+    const fermer = v => { $("desPhysiques").classList.remove("ouvert"); desEnCours = null; resolve(v); };
+    const choisir = v => {
+      v = Math.round(+v);
+      if (!isFinite(v) || v < info.min || v > info.max) { $("desLu").textContent = `⚠️ Le résultat doit être entre ${info.min} et ${info.max}.`; return; }
+      lus.push(v);
+      if (lus.length < (info.nb || 1)) { majLu(); grille.querySelector("button")?.focus(); return; }
+      fermer(lus);
+    };
+    desEnCours = { choisir, auto: () => fermer(null) };
+    grille.querySelectorAll("[data-de]").forEach(b => b.onclick = () => choisir(b.dataset.de));
+    $("desOk").onclick = () => choisir(saisie.value);
+    saisie.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); choisir(saisie.value); } };
+    $("desAuto").onclick = () => fermer(null);
+    $("desVoix").onclick = () => $("parler").click();
+    majLu();
+    $("desPhysiques").classList.add("ouvert");
+    (parGrille ? grille.querySelector(`[data-de="${info.d20 ? 10 : Math.round((info.min + info.max) / 2)}"]`) || grille.querySelector("button") : saisie).focus();
+  });
+}
+
+async function lancerJetGuide(i) {
   const j = guide.jets[i];
-  if (!j || j.resultat || occupe) return;
+  if (!j || j.resultat || occupe || j.enCours) return;
   Son.contexte();
   const type = typeJet(j.nom), nAvant = guide.jets.length;
   const critiques = Partie.d.critiques || (Partie.d.critiques = {});
@@ -746,6 +1059,7 @@ function lancerJetGuide(i) {
     const distance = j.distance ?? /\b(arc|arbalete|fronde|flechette|distance|lance|jette|trait|rayon|decharge|projectile)\b/.test(sansAccents(j.nom));
     const m = Combat.modificateursAttaque(f, ennemi, distance);
     av = m.av; critAuto = m.critAuto; if (m.raisons.length) notes.push(m.raisons.join(", "));
+    if (m.aide && f) Combat.consommerAide(f);   // l'aide d'un allié ne sert qu'une fois
     // Grille : allonge et portée (sorts : vérifiés au lancement)
     const portee = f && ennemi && !/sort/i.test(j.nom) && !j.sortDegats ? Grille.porteeArme(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom, distance) : null;
     j.abri = portee?.abri || 0; if (j.abri) notes.push("demi-abri : +2 à la CA de la cible");
@@ -788,7 +1102,18 @@ function lancerJetGuide(i) {
     }
   }
   // Dégâts après un coup critique : la table double les dés
-  const res = echecAuto ? { total: 0, detail: "échec automatique", naturel: null, echecAuto: true } : lancerJetMJ(j, type === "degats" && !!critiques[cle], av);
+  // Dés physiques : le joueur lance son vrai dé et donne le chiffre ; l'application ajoute bonus et règles
+  const doubler = type === "degats" && !!critiques[cle];
+  let imposes = null;
+  if (!echecAuto && desPhysiques()) {
+    j.enCours = true;
+    try { imposes = await demanderDes(j, doubler, av); } finally { delete j.enCours; }
+    if (j.resultat) return;
+  }
+  let res;
+  DES_IMPOSES = imposes;
+  try { res = echecAuto ? { total: 0, detail: "échec automatique", naturel: null, echecAuto: true } : lancerJetMJ(j, doubler, av); }
+  finally { DES_IMPOSES = null; }
   if (type === "degats" && f && critiques[cle]) {
     // Critique brutal du barbare : 1, 2 ou 3 dés d'arme de plus sur un critique au corps à corps
     const barbare = classesDeFiche(f).find(c => c.id === "barbare"), calcArme = calculerAttaque(f, j.nom);
@@ -827,11 +1152,16 @@ function lancerJetGuide(i) {
   if (type === "attaque") { (Partie.d.dernieresAttaques ||= {})[cle] = { av: av > 0 || /avec avantage/i.test(j.nom), touche: null, critique: false }; }
   if (type === "attaque" && ennemi && j.horsPortee) {
     delete critiques[cle];
-    res.verdict = { bon: false, texte: "Hors de portée", pourMJ: `attaque IMPOSSIBLE : ${j.horsPortee} (jet sans effet)` };
+    // Attaque impossible (hors d'allonge, hors de vue) : elle ne compte pas dans son action
+    const tp = Combat.tourEnCours(j.perso); if (tp && tp.attaques) tp.attaques--;
+    (Partie.d.touchesEnAttente ||= {})[cle] = Partie.d.touchesEnAttente[cle] || 0;
+    res.verdict = { bon: false, texte: "Hors de portée", pourMJ: `attaque IMPOSSIBLE : ${j.horsPortee} (jet sans effet ; son action n'est pas dépensée, il peut d'abord se rapprocher)` };
   } else if (type === "attaque" && ennemi) {
     const touche = res.naturel >= seuilCrit || (res.naturel !== 1 && res.total >= ennemi.ca + (j.abri || 0));
     const critique = touche && (res.naturel >= seuilCrit || critAuto);
     Partie.d.dernieresAttaques[cle].touche = touche;
+    // Attaques qui ont touché et attendent leur jet de dégâts
+    (Partie.d.touchesEnAttente ||= {})[cle] = (Partie.d.touchesEnAttente[cle] || 0) + (touche ? 1 : 0);
     if (critique) critiques[cle] = true; else delete critiques[cle];
     const t = touche ? `${critique ? (res.naturel === 20 ? "Coup critique : " : "Critique automatique (cible neutralisée) : ") : ""}touche ${ennemi.nom} !` : `rate ${ennemi.nom}`;
     res.verdict = { bon: touche, texte: t.charAt(0).toUpperCase() + t.slice(1), pourMJ: `${t} (CA ${ennemi.ca})` };
@@ -843,11 +1173,21 @@ function lancerJetGuide(i) {
     res.verdict = Combat.deVie(f, res.total); afficherGroupe();
   } else if (type === "initiative" && f) {
     f.initiative = res.total;
+  } else if (j.bousculade || j.opposition) {
+    // Bousculade, prise ou évasion d'un personnage contre le total de l'ennemi
+    res.verdict = Combat.resoudreOpposition(j, res); Partie.sauver(); afficherEnnemis(); afficherGroupe();
   } else if (j.effet && f) {
-    res.verdict = Combat.appliquerEffet(f, j, res); afficherGroupe();
+    res.verdict = Combat.appliquerEffet(f, j, res);
+    // Concentration perdue : les effets de ses sorts prennent fin
+    const fins = Combat.nettoyer(); if (fins.length) res.verdict.pourMJ += " ; " + fins.join(" ; ");
+    afficherGroupe(); afficherEnnemis();
     // Dégâts subis pendant une concentration : la sauvegarde de Constitution s'ajoute tout de suite
     if (res.verdict.degatsSubis) { const jc = Combat.jetConcentration(f, res.verdict.degatsSubis); if (jc) guide.jets.push(jc); }
+  } else if (ennemi && type === "degats" && Partie.d.touchesEnAttente?.[cle] === 0) {
+    // Dégâts demandés pour une attaque qui a raté (ou était impossible) : aucun effet
+    res.verdict = { bon: false, texte: "Aucun dégât", pourMJ: `AUCUN DÉGÂT : l'attaque de ${j.perso} n'a pas touché, ce jet de dégâts est sans effet` };
   } else if (ennemi && type === "degats") {
+    if (Partie.d.touchesEnAttente?.[cle] > 0) Partie.d.touchesEnAttente[cle]--;
     const typeDegats = j.typeDegats || (j.nom.match(/\b(feu|froid|foudre|tonnerre|acide|poison|nécrotiques?|radiants?|force|psychiques?|contondants?|perforants?|tranchants?)\b/i) || [])[1] || "";
     const d = Combat.degats(ennemi.nom, res.total, typeDegats, /magique/i.test(j.nom));
     if (d) { res.verdict = { bon: true, texte: d.e.pv > 0 ? `${d.e.nom} est touché${d.note}` : `${d.e.nom} est hors de combat !`, pourMJ: d.texte }; Partie.sauver(); afficherEnnemis(); }
@@ -862,7 +1202,17 @@ function lancerJetGuide(i) {
   if (notes.length && res.verdict) res.verdict.pourMJ = `${res.verdict.pourMJ} ; ${notes.join(" ; ")}`;
   else if (notes.length) res.verdict = { bon: true, texte: "", pourMJ: notes.join(" ; ") };
   j.resultat = res;
+  Journal.ajouter(`🎲 ${j.perso} — ${j.nom} : ${res.echecAuto ? "échec automatique" : res.total}${res.verdict?.texte ? ` → ${res.verdict.texte}` : ""}`);
   Partie.ajouterHistorique(`Jet (Table): ${j.perso} — ${j.nom} = ${res.total}`); Partie.sauver();
+  // Dés 3D : le dé roule sur la table avant que le grand résultat s'affiche
+  if (res.desLances?.length && typeof Des3D !== "undefined") await Des3D.lancer(res.desLances);
+  // Son du résultat, au moment où il s'affiche : arme qui touche, parade si raté, sort élémentaire, soins
+  try {
+    const son = type === "attaque" && ennemi && !j.horsPortee ? sfxArme(j.nom, !!res.verdict?.bon)
+      : type === "degats" && ennemi ? sfxTypeDegats(j.typeDegats || j.nom)
+      : type === "soins" ? "healing_magic" : null;
+    if (son) Son.effet(son);
+  } catch {}
   // Grand affichage du résultat
   const t = $("toastDe");
   t.innerHTML = `<div class="qui">🎲 ${echapper(j.perso)} — ${echapper(j.nom)}</div><div class="total">${res.total}</div>
@@ -999,6 +1349,15 @@ function demarrerPreparation() {
 }
 function fermerPreparation() { $("ecranGroupe").classList.remove("ouvert"); }
 
+// Le groupe de la dernière partie existe (fiches ou personnages) : on peut le lancer dans une nouvelle aventure
+function groupeExistant() { return !!((Partie.d.fiches || []).length || (Partie.d.personnages || "").trim()); }
+// Nouvelle aventure : mêmes personnages, mêmes fiches (niveau, équipement, or…), dans une nouvelle histoire
+function demarrerNouvelleAventure() {
+  if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
+  Preparation.d.garderPersonnages = true; Preparation.d.joueurs = []; Preparation.d.persos = []; Preparation.sauver();
+  proposerChapitres();
+}
+
 function nomsPersonnagesActuels() {
   const noms = [...(Partie.d.personnages || "").matchAll(/(?:Nom|NOM)\s*:\s*([^\n]+)/g)].map(m => m[1].trim());
   return noms.join(", ");
@@ -1007,14 +1366,10 @@ function nomsPersonnagesActuels() {
 function dessinerPreparation() {
   const e = $("ecranGroupe");
   if (prep.etape === "nombre") {
-    const existants = (Partie.d.personnages || "").trim();
-    const noms = nomsPersonnagesActuels();
     e.innerHTML = `
       <h1>🛡️ Nouvelle campagne</h1>
       <p class="sous-titre">Combien d'aventuriers autour de la table ?</p>
       <div class="ligne nombres">${[1, 2, 3, 4, 5, 6].map(k => `<button type="button" data-n="${k}">${k}</button>`).join("")}</div>
-      ${existants ? `<div class="ligne"><button type="button" id="garderPersos">♻️ Garder les personnages actuels</button></div>
-                    <p class="recap">${noms ? "Personnages actuels : " + echapper(noms) : "Les fiches de personnages actuelles seront réutilisées."}</p>` : ""}
       <div class="ligne"><button type="button" id="annulerPrep">↩️ Annuler</button></div>
       <div class="statut-ecran"></div>`;
     e.querySelectorAll("[data-n]").forEach(b => b.addEventListener("click", () => {
@@ -1022,9 +1377,6 @@ function dessinerPreparation() {
       prep.descriptions = Array(prep.n).fill(""); prep.choix = Array.from({ length: prep.n }, () => ({})); prep.libres = [];
       prep.etape = "joueur"; dessinerPreparation();
     }));
-    $("garderPersos")?.addEventListener("click", () => {
-      Preparation.d.garderPersonnages = true; Preparation.d.joueurs = []; Preparation.sauver(); fermerPreparation(); proposerChapitres();
-    });
     $("annulerPrep").addEventListener("click", () => { fermerPreparation(); ouvrirAccueil(); });
     e.querySelector("[data-n]").focus();
     return;
@@ -1044,8 +1396,10 @@ function etapesPersonnage(c) {
   const avecSousRace = !!peuple?.sousRaces && (peuple.id !== "humain" || Options.humainVariante());
   if (peuple?.id === "humain" && !Options.humainVariante() && c.sousRace) { delete c.sousRace; Object.keys(c).filter(k => /^(libre\d+|don)$/.test(k)).forEach(k => delete c[k]); }
   const sr = trouver(peuple?.sousRaces, c.sousRace);
-  if (!classe) return ["peuple", ...(avecSousRace ? ["sousRace"] : []), "classe", "recap"];
-  return ["peuple", ...(avecSousRace ? ["sousRace"] : []), "classe",
+  // D'abord son physique (pour son portrait), puis les règles
+  const physique = ["genre", "age", "carrure", "cheveux", ...(c.cheveux === "chauve" ? [] : ["coiffure"]), "signe"];
+  if (!classe) return [...physique, "peuple", ...(avecSousRace ? ["sousRace"] : []), "classe", "recap"];
+  return [...physique, "peuple", ...(avecSousRace ? ["sousRace"] : []), "classe",
     ...(SOUS_CLASSES_N1[c.classe] ? ["sousClasse"] : []), ...(c.classe === "ensorceleur" && c.sousClasse === "draconique" ? ["ancetre"] : []),
     "historique", ...serie("libre", sr?.bonusLibres || peuple?.bonusLibres || 0),
     "caracMethode", ...(["manuel", "des"].includes(c.caracMethode) ? serie("carac", 5) : []),
@@ -1099,7 +1453,17 @@ function questionCourante() {
         ] };
     }
   }
+  const P = Portraits.PHYSIQUE, auHasard = { id: "hasard", nom: "🎲 Peu importe", desc: "Gemini choisira, différent à chaque fois." };
+  const physique = (titre, aide, liste) => ({ etape, titre, aide, options: [...liste.map(x => ({ id: x[0], nom: x[1], desc: "" })), auHasard] });
   switch (etape) {
+    case "genre": return physique("À quoi ressemble ton personnage ? D'abord : homme ou femme ?", "Ces questions sur son physique servent à peindre son portrait à la fin. Les règles viennent ensuite.", P.genre);
+    case "age": return physique("Quel âge a-t-il ?", "Selon son peuple : un elfe « âgé » a plusieurs siècles !", P.age);
+    case "carrure": return physique("Quelle est sa carrure ?", "Sa silhouette. Son peuple ajoutera sa taille (un nain ou un halfelin reste petit).", P.carrure);
+    case "cheveux": return physique("La couleur de ses cheveux ?", "Ignorée pour un drakéide, qui n'a pas de cheveux.", P.cheveux);
+    case "coiffure": return physique("Sa coiffure ?", "Comment il porte ses cheveux.", P.coiffure);
+    case "signe": return { etape, titre: "Un signe distinctif ?", libre: true,
+      aide: "Un détail qu'on remarque tout de suite, ou dis le tien avec 🎙️. Exemple : « un œil couvert d'un bandeau ».",
+      options: [...P.signe.map(t => ({ id: t, nom: t, desc: "" })), auHasard] };
     case "peuple": return { etape, titre: "Quel est le peuple de ton personnage ?",
       aide: "Chaque peuple donne des bonus de caractéristiques et des capacités. Exemple : un nain est robuste, un elfe est agile.",
       options: REGLES.peuples.map(p => ({ id: p.id, nom: p.nom, desc: p.desc })) };
@@ -1260,6 +1624,8 @@ function dessinerQuestion() {
 
   if (prep.libre) { dessinerDescriptionLibre(entete); return; }
   const q = questionCourante();
+  // Le portrait se peint pendant les dernières questions : il est souvent prêt au récapitulatif
+  if (Reglages.lire().gemini && prep.q >= etapes.indexOf("alignement") && etapes.includes("alignement")) Portraits.lancer(c).catch(() => {});
 
   if (q.etape === "recap") {
     const { caracs, pv, de } = calculerPersonnage(c);
@@ -1267,28 +1633,34 @@ function dessinerQuestion() {
     const dernier = prep.i === prep.n - 1, fiche = ficheDepuisChoix(c);
     e.innerHTML = `${entete}
       <h1>📜 ${echapper(c.nom)}</h1>
-      <div class="fiche">
+      <div class="fiche avec-portrait">
+        <div class="portrait-perso" id="portraitPerso"><div class="attente">🎨 Gemini peint le portrait de ${echapper(c.nom)}…</div></div>
         <div class="identite">
           <b>Peuple :</b> ${echapper(sr ? `${peuple.nom} — ${sr.nom}` : peuple.nom)}<br>
           <b>Classe :</b> ${echapper(trouver(REGLES.classes, c.classe).nom)} (niveau 1)<br>
           <b>Historique :</b> ${echapper(trouver(REGLES.historiques, c.historique).nom)}<br>
           <b>Alignement :</b> ${echapper(trouver(REGLES.alignements, c.alignement).nom)}<br>
-          <b>Trait :</b> ${echapper(c.trait)} · <b>Passé :</b> ${echapper(c.passe)}<br>
+          <b>Trait :</b> ${echapper(c.trait)}<br>
+          <b>Passé :</b> ${echapper(c.passe)}<br>
+          <span id="apparencePerso">${c.apparence ? `<b>Apparence :</b> ${echapper(c.apparence)}<br>` : ""}</span>
           ${fiche.sousClasse ? `<b>${c.classe === "clerc" ? "Domaine" : c.classe === "occultiste" ? "Protecteur" : "Origine"} :</b> ${echapper(fiche.sousClasse)}<br>` : ""}
-          <b>Points de vie :</b> ${pv} (dé de vie d${de}) · <b>Classe d'armure :</b> ${fiche.ca}<br>
+          <b>Points de vie :</b> ${pv} (dé de vie d${de})<br>
+          <b>Classe d'armure :</b> ${fiche.ca}<br>
           <b>Sauvegardes :</b> ${echapper(fiche.sauvegardes.join(", "))}<br>
           <b>Compétences :</b> ${echapper(fiche.competences.join(", "))}<br>
           <b>Langues :</b> ${echapper(fiche.langues.join(", "))}<br>
-          ${fiche.sorts.length ? `<b>Sorts :</b> ${echapper(fiche.sorts.map(x => x.split(" — ")[0]).join(", "))} · emplacements : ${echapper(fiche.emplacements)}<br>` : ""}
+          ${fiche.sorts.length ? `<b>Sorts :</b> ${echapper(fiche.sorts.map(x => x.split(" — ")[0]).join(", "))}<br>
+          ${fiche.emplacements ? `<b>Emplacements de sorts :</b> ${echapper(fiche.emplacements)}<br>` : ""}` : ""}
           <p class="recap" style="margin:.4vw 0 0">Caractéristiques : ${{ manuel: "tableau standard placé par toi", des: `tes dés (${(c.tirage || []).join(", ")})` }[c.caracMethode] || "tableau standard, répartition conseillée"}, plus les bonus du peuple. Le Maître du Jeu ajoutera les capacités de peuple et de classe.</p>
         </div>
-        <div>
+        <div class="colonne-droite">
           <div class="caracs">${CARACS.map(k => `<div class="carac"><div class="n">${NOMS_CARACS[k]}</div><div class="v">${caracs[k]}</div><div class="m">${signe(modificateur(caracs[k]))}</div></div>`).join("")}</div>
           <div class="equipement"><b>🎒 Équipement de départ</b><ul>${(() => { const eq = equipementPersonnage(c); return [...eq.classe, eq.historique].filter(Boolean).map(t => `<li>${echapper(t.charAt(0).toUpperCase() + t.slice(1))}</li>`).join(""); })()}</ul></div>
         </div>
       </div>
       <div class="ligne">
         <button type="button" id="validerPerso" class="principal">${dernier ? "✔ Terminer le groupe" : "✔ Personnage suivant"}</button>
+        <button type="button" id="autrePortrait">🎨 Autre portrait</button>
         <button type="button" id="precedent">↩️ Modifier</button>
         <button type="button" id="recommencer">🔄 Recommencer ce personnage</button>
       </div>
@@ -1300,6 +1672,9 @@ function dessinerQuestion() {
     });
     $("precedent").addEventListener("click", reculer);
     $("recommencer").addEventListener("click", () => { prep.choix[prep.i] = {}; prep.q = 0; dessinerQuestion(); });
+    $("autrePortrait").addEventListener("click", () => afficherPortraitRecap(c, true));
+    afficherPortraitRecap(c);
+    ajusterFicheRecap();
     $("validerPerso").focus();
     return;
   }
@@ -1317,7 +1692,7 @@ function dessinerQuestion() {
     </div>
     <div class="ligne">
       ${q.serie && !["carac"].includes(q.serie) ? `<button type="button" id="conseilSerie">⭐ Choix conseillés pour la suite</button>` : ""}
-      <button type="button" id="repondreVoix">🎙️ ${q.libre ? ({ nom: "Dire un autre nom", trait: "Dire mon propre trait", passe: "Raconter son passé" })[q.etape] : "Répondre à voix haute"}</button>
+      <button type="button" id="repondreVoix">🎙️ ${q.libre ? ({ nom: "Dire un autre nom", trait: "Dire mon propre trait", passe: "Raconter son passé", signe: "Dire mon propre signe" })[q.etape] : "Répondre à voix haute"}</button>
       ${q.libre ? `<button type="button" id="ecrireReponse">⌨️</button>` : ""}
       <button type="button" id="precedent">↩️ ${prep.q ? "Question précédente" : (prep.i ? "Personnage précédent" : "Nombre de joueurs")}</button>
       ${prep.q === 0 ? `<button type="button" id="modeLibre">💬 Décrire librement à la place</button>` : ""}
@@ -1333,6 +1708,23 @@ function dessinerQuestion() {
   const cible = (actuel && [...e.querySelectorAll("[data-choix]")].find(b => b.dataset.choix === actuel))
     || e.querySelector(".carte-choix.recommande") || e.querySelector("[data-choix]");
   cible.focus();
+}
+
+// Portrait du récapitulatif : peint par Gemini (nouveau tirage de pose, tenue, lumière… avec « Autre portrait »)
+function afficherPortraitRecap(c, nouveau = false) {
+  const zone = $("portraitPerso"), app = $("apparencePerso");
+  if (!zone) return;
+  if (!Reglages.lire().gemini) { zone.innerHTML = `<div class="attente">Pas de clé Gemini : pas de portrait.</div>`; return; }
+  zone.innerHTML = `<div class="attente">🎨 Gemini peint ${nouveau ? "un autre" : "le"} portrait de ${echapper(c.nom || "ton personnage")}…<br><small>Quelques secondes.</small></div>`;
+  if (nouveau) $("autrePortrait").disabled = true;
+  Portraits.lancer(c, nouveau).then(id => Portraits.url(id)).then(url => {
+    if ($("portraitPerso") !== zone) return;
+    zone.innerHTML = url ? `<img src="${url}" alt="Portrait de ${echapper(c.nom)}">` : `<div class="attente">Portrait introuvable sur cet appareil.</div>`;
+    if (app && c.apparence) { app.innerHTML = `<b>Apparence :</b> ${echapper(c.apparence)}<br>`; ajusterFicheRecap(); }
+  }).catch(e => {
+    if ($("portraitPerso") !== zone) return;
+    zone.innerHTML = `<div class="attente">Portrait indisponible : ${echapper(e.message)}.<br><small>Le combat affichera l'image de sa classe.</small></div>`;
+  }).finally(() => { const b = $("autrePortrait"); if (b) b.disabled = false; });
 }
 
 function reculer() {
@@ -1377,6 +1769,23 @@ function dessinerDescriptionLibre(entete) {
 }
 
 // Réduit le texte d'une grille jusqu'à ce que chaque carte tienne entièrement
+// Récapitulatif du personnage : le texte rétrécit pour tenir au-dessus des boutons (sinon les colonnes défilent)
+function ajusterFicheRecap() {
+  const fiche = document.querySelector("#ecranGroupe .fiche");
+  if (!fiche) return;
+  const id = fiche.querySelector(".identite"), droite = fiche.querySelector(".colonne-droite");
+  const deborde = () => [id, droite].some(x => x && x.scrollHeight > x.clientHeight + 2);
+  let k = 1;
+  const appliquer = () => {
+    if (id) id.style.fontSize = (1.25 * k).toFixed(3) + "vw";
+    droite?.querySelectorAll(".equipement").forEach(x => x.style.fontSize = (1.15 * k).toFixed(3) + "vw");
+    droite?.querySelectorAll(".carac").forEach(x => { x.style.padding = (0.8 * k).toFixed(3) + "vw"; });
+    droite?.querySelectorAll(".carac .v").forEach(x => x.style.fontSize = (2.6 * k).toFixed(3) + "vw");
+  };
+  appliquer();
+  while (deborde() && k > 0.66) { k -= 0.03; appliquer(); }
+}
+window.addEventListener("resize", () => { if (document.querySelector("#ecranGroupe.ouvert .fiche")) ajusterFicheRecap(); });
 function ajusterTaille(conteneur, selecteur, depart) {
   if (!conteneur) return;
   let taille = depart;
@@ -1389,11 +1798,138 @@ function ajusterTaille(conteneur, selecteur, depart) {
   if (deborde()) { conteneur.style.overflowY = "auto"; conteneur.style.gridAutoRows = "max-content"; conteneur.style.paddingRight = ".5vw"; }
 }
 
-// ================= Choix du chapitre =================
-async function proposerChapitres() {
+// ================= Choix de l'aventure =================
+// D'abord la liste : toutes les aventures des livres, plus « Aventure inventée » (le MJ propose alors trois histoires)
+let modeOptions = "liste";
+function proposerChapitres() {
   fermerEcrans(); Son.musiqueMenu();
+  modeOptions = "liste";
   $("ecranOptions").classList.add("ouvert");
-  $("listeOptions").innerHTML = `<div class="chargement attente" style="grid-column:1 / span 3">Le Maître du Jeu prépare trois aventures pour votre groupe…</div>`;
+  $("titreOptions").textContent = "📜 Choisissez votre aventure";
+  const niveau = niveauGroupePreparation(), groupe = Preparation.d.garderPersonnages ? nomsGroupe(Partie.d) : "";
+  $("aideOptions").textContent = (groupe ? `Groupe : ${groupe} (niveau ${niveau}). ` : "") + "Flèches pour parcourir, OK pour choisir.";
+  $("autresOptions").hidden = true;
+  const livres = aventuresDisponibles();
+  const liste = $("listeOptions");
+  liste.style.gridTemplateColumns = "repeat(4, 1fr)";
+  liste.innerHTML = `
+    <button type="button" class="carte-option inventee" data-invente="1">
+      <span class="num">✨ Le Maître du Jeu invente</span>
+      <span class="titre">Aventure inventée</span>
+      <span class="desc">Une histoire originale, faite pour votre groupe : le MJ vous propose trois idées au choix.</span>
+    </button>
+    ${livres.map(l => l.aventures ? `
+    <button type="button" class="carte-option" data-livre="${echapper(l.titre)}" data-anthologie="1">
+      <span class="num">📚 Recueil d'aventures</span>
+      <span class="titre">${echapper(l.titre)}</span>
+      <span class="ambiance">${l.aventures.length} aventures · niveaux ${l.aventures[0].niveau} à ${l.aventures.at(-1).niveau}</span>
+      <span class="desc">Des aventures indépendantes : vous en jouez une à la fois, puis la suivante.</span>
+    </button>` : `
+    <button type="button" class="carte-option" data-livre="${echapper(l.titre)}">
+      <span class="num">📖 Aventure du livre</span>
+      <span class="titre">${echapper(l.titre)}</span>
+      <span class="ambiance">Niveau de départ ${l.niveau}${l.chapitres ? ` · ${l.chapitres} chapitre${l.chapitres > 1 ? "s" : ""}` : ""}</span>
+      ${l.niveau > niveau ? `<span class="desc">⚠️ Votre groupe est de niveau ${niveau} : cette aventure est prévue pour le niveau ${l.niveau}. Le MJ adaptera les rencontres, mais elle sera plus dangereuse.</span>` : ""}
+    </button>`).join("")}
+    ${livres.length ? "" : `<div class="chargement" style="grid-column:2 / span 3">Aucun livre d'aventure n'est chargé sur cet appareil${Livre.etatIntegres ? " : " + echapper(Livre.etatIntegres) : " (entre ta clé Gemini dans les Réglages pour déverrouiller les livres intégrés)"}.</div>`}`;
+  liste.querySelector("[data-invente]").addEventListener("click", proposerInventees);
+  liste.querySelectorAll("[data-livre]").forEach(b => b.addEventListener("click", () => b.dataset.anthologie ? ouvrirAnthologie(b.dataset.livre) : ouvrirDebut(b.dataset.livre)));
+  statut("");
+  ajusterTaille(liste, ".carte-option", 1.3);
+  liste.querySelector(".carte-option").focus();
+}
+
+// Recueil d'aventures (Ghosts of Saltmarsh…) : on choisit l'aventure à jouer
+function ouvrirAnthologie(titre) {
+  const livre = Livre.livres.find(l => l.titre === titre), liste = livre && Livre.aventures(livre);
+  if (!liste) { choisirLivre(titre); return; }
+  modeOptions = "anthologie";
+  const niveau = niveauGroupePreparation();
+  $("titreOptions").textContent = `📚 ${titre} : choisissez l'aventure`;
+  $("aideOptions").textContent = `Votre groupe est de niveau ${niveau}. Flèches pour parcourir, OK pour choisir.`;
+  const el = $("listeOptions");
+  el.style.gridTemplateColumns = "repeat(4, 1fr)";
+  el.innerHTML = liste.map((a, k) => `
+    <button type="button" class="carte-option" data-chapitre="${echapper(a.titre)}">
+      <span class="num">Aventure ${k + 1}</span>
+      <span class="titre">${echapper(nomAventureLivre(a.titre))}</span>
+      <span class="ambiance">Niveau de départ conseillé : ${a.niveau}</span>
+      ${a.niveau > niveau ? `<span class="desc">⚠️ Votre groupe est de niveau ${niveau} : cette aventure est prévue pour le niveau ${a.niveau}. Le MJ adaptera les rencontres, mais elle sera plus dangereuse.</span>` : ""}
+    </button>`).join("");
+  el.querySelectorAll("[data-chapitre]").forEach(b => b.addEventListener("click", () => ouvrirDebut(titre, b.dataset.chapitre)));
+  ajusterTaille(el, ".carte-option", 1.3);
+  // La première aventure adaptée au niveau du groupe a le focus
+  const bonne = [...el.querySelectorAll("[data-chapitre]")].reverse().find((b, k, t) => liste[t.length - 1 - k].niveau <= niveau) || el.querySelector("[data-chapitre]");
+  bonne.focus();
+}
+
+// Où commencer : au début, ou reprendre à une partie précise (pour un groupe qui a déjà joué le début ailleurs)
+let debutChapitre = "";
+function ouvrirDebut(titre, chapitre = "") {
+  const livre = Livre.livres.find(l => l.titre === titre);
+  const parties = livre ? Livre.partiesReprise(livre, chapitre) : [];
+  if (parties.length < 2) { choisirLivre(titre, chapitre); return; }
+  modeOptions = "debut"; debutChapitre = chapitre;
+  const nom = chapitre ? nomAventureLivre(chapitre) : titre;
+  $("titreOptions").textContent = `📖 ${nom} : où commencer ?`;
+  $("aideOptions").textContent = "Depuis le début, ou reprendre à une partie si vous avez déjà joué le début.";
+  const el = $("listeOptions");
+  el.style.gridTemplateColumns = "repeat(4, 1fr)";
+  const conseil = chapitre ? (Livre.aventures(livre) || []).find(a => a.titre === chapitre)?.niveau : Livre.niveauDepart(livre);
+  const niveauGroupe = Preparation.d.garderPersonnages ? Math.max(1, ...(Partie.d.fiches || []).map(x => Math.max(+x.niveau || 1, ...(Partie.d.niveauxEnAttente || []).filter(n => memeNom(n.nom, x.nom)).map(n => n.niveau)))) : 1;
+  el.innerHTML = `
+    ${Preparation.d.garderPersonnages && conseil > niveauGroupe ? `<button type="button" class="carte-option" data-niveau="${conseil}">
+      <span class="num">⭐ Niveau conseillé : ${conseil}</span><span class="titre">Monter d'abord le groupe au niveau ${conseil}</span>
+      <span class="desc">⚠️ Votre groupe est de niveau ${niveauGroupe}. Chaque personnage fera ses choix de montée de niveau au début de l'aventure.</span>
+    </button>` : ""}
+    <button type="button" class="carte-option" data-debut="">
+      <span class="num">▶️ Recommandé</span><span class="titre">Depuis le début</span>
+      <span class="desc">Le MJ commence l'aventure à sa toute première scène.</span>
+    </button>
+    ${parties.map(p => `
+    <button type="button" class="carte-option" data-debut="${echapper(p)}">
+      <span class="num">⏩ Reprendre à</span><span class="titre">${echapper(p)}</span>
+    </button>`).join("")}`;
+  el.querySelectorAll("[data-debut]").forEach(b => b.addEventListener("click", () => choisirLivre(titre, chapitre, b.dataset.debut)));
+  el.querySelector("[data-niveau]")?.addEventListener("click", e => {
+    const notes = monterAuNiveau(+e.currentTarget.dataset.niveau);
+    ouvrirDebut(titre, chapitre);
+    statut(`⭐ ${echapper(notes.join(" · "))} — choisissez maintenant où commencer.`);
+  });
+  ajusterTaille(el, ".carte-option", 1.3);
+  el.querySelector("[data-debut]").focus();
+  ouvrirDebut.livre = titre;
+}
+
+// Aventure d'un livre (ou d'un recueil) : le MJ prépare son plan d'après le livre, puis la partie commence
+async function choisirLivre(titre, chapitre = "", debut = "") {
+  if (occupe) return;
+  const nom = (chapitre ? nomAventureLivre(chapitre) : titre) + (debut ? ` (reprise : ${debut})` : "");
+  modeOptions = "attente";
+  $("listeOptions").style.gridTemplateColumns = "1fr"; $("listeOptions").style.overflowY = "";
+  $("listeOptions").innerHTML = `<div class="chargement attente">Le Maître du Jeu prépare « ${echapper(nom)} »…</div>`;
+  $("fermerOptions").focus();
+  occupe = true;
+  try {
+    await genererChapitres({ livre: titre, chapitre, debut });
+    occupe = false;
+    await choisirOption(1, `Aventure : ${nom}`);
+  } catch (e) {
+    occupe = false; modeOptions = "erreur";
+    $("listeOptions").innerHTML = `<div class="chargement">⚠️ ${echapper(e.message)}</div>`;
+    $("fermerOptions").focus();
+  } finally { occupe = false; }
+}
+
+// Aventure inventée : trois propositions du MJ
+async function proposerInventees() {
+  if (occupe) return;
+  modeOptions = "inventees";
+  $("titreOptions").textContent = "✨ Aventure inventée : choisissez une histoire";
+  $("aideOptions").textContent = "Flèches pour parcourir, OK pour commencer l'aventure.";
+  $("autresOptions").hidden = false;
+  $("listeOptions").style.gridTemplateColumns = "repeat(3, 1fr)"; $("listeOptions").style.overflowY = "";
+  $("listeOptions").innerHTML = `<div class="chargement attente" style="grid-column:1 / span 3">Le Maître du Jeu invente trois aventures pour votre groupe…</div>`;
   statut("");
   $("fermerOptions").focus();
   occupe = true;
@@ -1409,7 +1945,11 @@ async function proposerChapitres() {
 
 function ouvrirOptions(options) {
   options = (options || []).map(o => typeof o === "string" ? { titre: "", ambiance: "", description: o } : o);
+  modeOptions = "inventees";
   $("ecranOptions").classList.add("ouvert");
+  $("titreOptions").textContent = "✨ Aventure inventée : choisissez une histoire";
+  $("autresOptions").hidden = false;
+  $("listeOptions").style.gridTemplateColumns = "repeat(3, 1fr)"; $("listeOptions").style.overflowY = ""; $("listeOptions").style.gridAutoRows = "";
   $("listeOptions").innerHTML = options.map((o, k) => `
     <button type="button" class="carte-option" data-option="${k + 1}">
       <span class="num">Option ${k + 1}</span>
@@ -1430,9 +1970,9 @@ function ajusterTexteOptions() {
   const deborde = () => [...liste.querySelectorAll(".carte-option")].some(c => c.scrollHeight > c.clientHeight + 2);
   while (deborde() && taille > 0.7) { taille -= 0.05; liste.style.fontSize = taille.toFixed(2) + "vw"; }
 }
-window.addEventListener("resize", () => { if (ouvert("ecranOptions")) ajusterTexteOptions(); });
+window.addEventListener("resize", () => { if (ouvert("ecranOptions")) modeOptions === "liste" ? ajusterTaille($("listeOptions"), ".carte-option", 1.3) : ajusterTexteOptions(); });
 
-async function choisirOption(num) {
+async function choisirOption(num, libelle = `Option ${num}`) {
   enPause = false;
   if (occupe) return;
   $("ecranOptions").classList.remove("ouvert");
@@ -1444,27 +1984,33 @@ async function choisirOption(num) {
   try {
     const rep = await lancerAventure(num);
     statut("");
-    await afficher(rep, `Option ${num}`);
+    await afficher(rep, libelle);
   } catch (e) {
     statut("");
-    afficher({ type: "erreur", message: e.message }, `Option ${num}`);
+    afficher({ type: "erreur", message: e.message }, libelle);
   } finally { occupe = false; if (!zoneOuverte()) $("parler").focus(); }
 }
-$("autresOptions").addEventListener("click", () => { if (!occupe) proposerChapitres(); });
-$("fermerOptions").addEventListener("click", () => { $("ecranOptions").classList.remove("ouvert"); ouvrirAccueil(); });
+$("autresOptions").addEventListener("click", () => { if (!occupe) proposerInventees(); });
+// Retour : des propositions inventées vers la liste des aventures, de la liste vers le menu
+function retourOptions() {
+  if (modeOptions === "debut" && debutChapitre && !occupe) { ouvrirAnthologie(ouvrirDebut.livre); return; }
+  if (modeOptions !== "liste" && !occupe) { proposerChapitres(); return; }
+  $("ecranOptions").classList.remove("ouvert"); ouvrirAccueil();
+}
+$("fermerOptions").addEventListener("click", retourOptions);
 
 // ================= Réglages =================
-const valeursChamps = { cleGemini: "", cleEleven: "", modele: "" };
+const valeursChamps = { cleGemini: "", cleEleven: "", modele: "", modeleImage: "" };
 function definirChamp(id, valeur) {
   valeursChamps[id] = valeur || "";
   $(id).innerHTML = valeur ? echapper(valeur) : `<span class="vide">Appuie sur OK pour entrer la valeur</span>`;
 }
-["cleGemini", "cleEleven", "modele"].forEach(id => $(id).addEventListener("click", () => ouvrirEditeur({
+["cleGemini", "cleEleven", "modele", "modeleImage"].forEach(id => $(id).addEventListener("click", () => ouvrirEditeur({
   titre: $(id).dataset.titre, valeur: valeursChamps[id], mono: true,
   aide: "Tape ou colle la valeur, puis appuie sur Entrée (→). Le zéro est barré (0), la lettre O ne l'est pas.",
   surValider: v => {
     definirChamp(id, Reglages.nettoyer(v)); enregistrerCles();
-    ({ cleGemini: $("cleEleven"), cleEleven: $("tester"), modele: $("tester") })[id].focus();
+    ({ cleGemini: $("cleEleven"), cleEleven: $("tester"), modele: $("tester"), modeleImage: $("tester") })[id].focus();
   },
 })));
 
@@ -1487,7 +2033,12 @@ $("optCritiques").addEventListener("click", () => {
 });
 const OPTIONS_REGLES = [
   { id: "optBrume", cle: "brume", vrai: true, faux: false, defaut: true, texte: v => `🌫️ Brouillard sur les cartes : <b>${v ? "oui" : "non"}</b><span class="vide"> — ${v ? "seul ce que les personnages ont vu est dévoilé" : "toute la carte est visible"}</span>` },
+  { id: "optDes", cle: "desPhysiques", vrai: true, faux: false, defaut: false, texte: v => `🎲 Dés des joueurs : <b>${v ? "vrais dés de la table" : "lancés par l'application"}</b><span class="vide"> — ${v ? "chacun lance son dé et donne le chiffre (bouton, voix ou clavier)" : "l'application tire les dés au hasard"}</span>` },
+  { id: "optImagesGemini", cle: "imagesGemini", vrai: true, faux: false, defaut: false, texte: v => `🎨 Décors des lieux sans carte : <b>${v ? "peints par Gemini (payant)" : "images génériques"}</b><span class="vide"> — ${v ? "environ 3 à 4 ¢ par nouveau lieu, demande une clé Gemini avec facturation ; chaque image est gardée et réutilisée" : "gratuit : une vingtaine de décors préparés à l'avance (dossier assets/decors)"}</span>` },
+  { id: "optDes3D", cle: "des3d", vrai: true, faux: false, defaut: true, texte: v => `🎲 Animation des dés en 3D : <b>${v ? "activée" : "désactivée"}</b><span class="vide"> — le dé roule à l'écran avant le résultat (modèle 3D « Dungeons And Dragons Dice Set » de JayDesigns3D, licence CC-BY-4.0)</span>` },
+  { id: "optPortees", cle: "portees", vrai: true, faux: false, defaut: true, texte: v => `🎯 Déplacement et portée au tour d'un personnage : <b>${v ? "affichés" : "masqués"}</b><span class="vide"> — cases où il peut aller, portée de tir, ennemis atteignables</span>` },
   { id: "optMoral", cle: "moral", vrai: true, faux: false, defaut: true, texte: v => `🏳️ Moral des monstres : <b>${v ? "utilisé" : "non utilisé"}</b><span class="vide"> — jet de Sagesse pour fuir ou se rendre (Guide du maître)</span>` },
+  { id: "optDD", cle: "ddVisible", vrai: true, faux: false, defaut: false, texte: v => `🎯 Difficulté des tests (DD) : <b>${v ? "affichée avant le jet" : "secrète"}</b><span class="vide"> — ${v ? "le bouton du jet montre le nombre à atteindre (« DD 12 »)" : "comme à une vraie table : le MJ la fixe en secret, l'application dit ensuite si c'est réussi"}</span>` },
   { id: "optMonstres", cle: "monstresAuto", vrai: true, faux: false, defaut: true, texte: v => `🐉 Attaques des monstres : <b>${v ? "lancées par la table" : "lancées par le MJ"}</b><span class="vide"> — ${v ? "dés, CA et dégâts calculés par l'application" : "Gemini lance lui-même les dés des monstres"}</span>` },
   { id: "optDons", cle: "dons", texte: v => `🎖️ Dons : <b>${v ? "utilisés" : "non utilisés"}</b><span class="vide"> — un don au lieu d'une amélioration de caractéristiques</span>` },
   { id: "optHumain", cle: "humainVariante", texte: v => `🧑 Humain variante : <b>${v ? "proposé" : "non proposé"}</b><span class="vide"> — +1 à deux caractéristiques, une compétence et un don</span>` },
@@ -1505,6 +2056,8 @@ const barreVolume = v => `${"▮".repeat(v / 25)}${"▯".repeat(4 - v / 25)} ${v
 const OPTIONS_AUDIO = [
   { id: "optNarration", cle: "narration", valeurs: ["elevenlabs", "appareil", "aucune"], defaut: "elevenlabs",
     texte: v => `🗣️ Narration : <b>${{ elevenlabs: "voix ElevenLabs", appareil: "voix de l'appareil", aucune: "désactivée" }[v]}</b><span class="vide"> — ${{ elevenlabs: "une voix par personnage (utilise tes crédits ElevenLabs)", appareil: "voix gratuite de la TV, sans clé ElevenLabs", aucune: "le récit s'affiche sans être lu" }[v]}</span>` },
+  { id: "optModeleVoix", cle: "modeleVoix", valeurs: ["v3", "v2"], defaut: "v3",
+    texte: v => `🎭 Modèle de voix ElevenLabs : <b>${v === "v3" ? "v3 (avec les tons)" : "Multilingual v2"}</b><span class="vide"> — ${v === "v3" ? "les PNJ peuvent chuchoter, crier, rire… (repasse seul en v2 si ton compte refuse v3)" : "le modèle d'avant, sans les tons"}</span>` },
   { id: "optVolVoix", cle: "volVoix", valeurs: PALIERS, defaut: 100, texte: v => `🎙️ Volume de la narration : <b>${barreVolume(v)}</b>` },
   { id: "optVolFond", cle: "volFond", valeurs: PALIERS, defaut: 100, texte: v => `🎵 Volume de la musique et des ambiances : <b>${barreVolume(v)}</b>` },
   { id: "optVolEffets", cle: "volEffets", valeurs: PALIERS, defaut: 100, texte: v => `💥 Volume des effets sonores : <b>${barreVolume(v)}</b><span class="vide"> — épées, portes, sorts…</span>` },
@@ -1547,9 +2100,9 @@ document.querySelectorAll("#reglages .onglet").forEach(b => {
   b.addEventListener("click", () => { afficherPanneau(b.dataset.panneau); document.querySelector(`#${b.dataset.panneau} button`)?.focus(); });
 });
 function ouvrirReglages(message) {
-  majOptionTdt(); majOptionCritiques(); majOptionsRegles(); majOptionsAudio(); majEtatLivres();
+  majOptionTdt(); majOptionCritiques(); majOptionsRegles(); majOptionsAudio(); majEtatLivres(); majEtatStockage();
   const r = Reglages.lire();
-  definirChamp("cleGemini", r.gemini); definirChamp("cleEleven", r.eleven); definirChamp("modele", r.modele || MJ.GEMINI_MODEL_DEFAUT);
+  definirChamp("cleGemini", r.gemini); definirChamp("cleEleven", r.eleven); definirChamp("modele", r.modele || MJ.GEMINI_MODEL_DEFAUT); definirChamp("modeleImage", r.modeleImage || MJ.GEMINI_IMAGE_DEFAUT);
   $("resultatTest").innerHTML = message ? `<span class="ko">${echapper(message)}</span>` : "";
   $("reglages").classList.add("ouvert");
   // Il manque une clé : directement sur la page des clés ; sinon sur le menu
@@ -1559,7 +2112,7 @@ function ouvrirReglages(message) {
 function fermerReglages() { $("reglages").classList.remove("ouvert"); (zoneOuverte() ? elementsNavigables()[0] : $("parler"))?.focus(); }
 
 function enregistrerCles() {
-  const r = { ...Reglages.lire(), gemini: valeursChamps.cleGemini, eleven: valeursChamps.cleEleven, modele: valeursChamps.modele || MJ.GEMINI_MODEL_DEFAUT };
+  const r = { ...Reglages.lire(), gemini: valeursChamps.cleGemini, eleven: valeursChamps.cleEleven, modele: valeursChamps.modele || MJ.GEMINI_MODEL_DEFAUT, modeleImage: valeursChamps.modeleImage || MJ.GEMINI_IMAGE_DEFAUT };
   Reglages.ecrire(r);
   Livre.chargerIntegres().then(majEtatLivres);   // nouvelle clé : déverrouille les livres intégrés
   return r;
@@ -1578,6 +2131,22 @@ $("tester").addEventListener("click", async () => {
 });
 $("fermerReglages").addEventListener("click", () => { enregistrerCles(); fermerReglages(); });
 
+// Mémoire de l'appareil : place utilisée, plus grosses campagnes, archivage des aventures terminées
+const enKo = o => o >= 1024 * 1024 ? `${(o / 1024 / 1024).toFixed(1).replace(".", ",")} Mo` : `${Math.max(1, Math.round(o / 1024))} Ko`;
+function majEtatStockage() {
+  const t = Partie.tailleStockage(), pc = Math.round(t.part * 100);
+  const terminees = Partie.index().filter(c => c.terminee && c.id !== Partie.id);
+  $("etatStockage").innerHTML = `${pc >= 80 ? "⚠️ " : ""}Place utilisée : <b>${enKo(t.total)}</b> sur environ 5 Mo (${pc} %).${pc >= 80 ? " La mémoire est presque pleine : archive les aventures terminées, ou exporte puis supprime de vieilles campagnes." : ""}${Partie.stockagePlein ? "<br>⚠️ La mémoire a été pleine : l'historique le plus ancien de la partie a été raccourci." : ""}`;
+  $("archiver").innerHTML = terminees.length ? `🧹 Archiver les aventures terminées (${terminees.length})` : "🧹 Aucune aventure terminée à archiver";
+  $("archiver").disabled = !terminees.length;
+  const gros = Partie.index().map(c => ({ ...c, o: t.parCampagne[c.id] || 0 })).sort((a, b) => b.o - a.o).slice(0, 8);
+  $("listeStockage").innerHTML = gros.length ? "Les plus grosses : " + gros.map(c => `${echapper(c.titre)} (${enKo(c.o)}${c.terminee ? ", terminée" : ""})`).join(" · ") : "";
+}
+$("archiver").addEventListener("click", () => {
+  const n = Partie.archiverTerminees();
+  majEtatStockage();
+  $("resultatTest").innerHTML = n ? `<span class="ok">${n} aventure${n > 1 ? "s" : ""} terminée${n > 1 ? "s" : ""} exportée${n > 1 ? "s" : ""} dans un fichier, puis retirée${n > 1 ? "s" : ""} de l'appareil. « Importer une partie » les fait revenir.</span>` : "";
+});
 $("exporter").addEventListener("click", () => { Partie.exporter(); $("resultatTest").innerHTML = `<span class="ok">Sauvegarde exportée.</span>`; });
 $("importer").addEventListener("click", () => $("fichierImport").click());
 // Livre d'aventure : la copie du joueur, gardée seulement dans la mémoire de cet appareil
@@ -1602,7 +2171,11 @@ $("fichierLivre").addEventListener("change", async e => {
 $("retirerLivre").addEventListener("click", async () => { for (const l of [...Livre.livres]) await Livre.retirer(l.titre); majEtatLivres(); });
 $("fichierImport").addEventListener("change", async e => {
   const f = e.target.files[0]; if (!f) return;
-  try { await Partie.importer(f); $("resultatTest").innerHTML = `<span class="ok">Campagne « ${echapper(Partie.d.titre)} » importée ✔ (elle est maintenant en cours)</span>`; afficherDernierEtat(); }
+  try {
+    const n = await Partie.importer(f);
+    if (typeof n === "number") { $("resultatTest").innerHTML = `<span class="ok">${n} aventure${n > 1 ? "s" : ""} archivée${n > 1 ? "s" : ""} de retour dans la liste ✔</span>`; majEtatStockage(); }
+    else { $("resultatTest").innerHTML = `<span class="ok">Campagne « ${echapper(Partie.d.titre)} » importée ✔ (elle est maintenant en cours)</span>`; afficherDernierEtat(); }
+  }
   catch { $("resultatTest").innerHTML = `<span class="ko">Fichier de sauvegarde invalide.</span>`; }
   e.target.value = "";
 });
@@ -1611,7 +2184,7 @@ $("ouvrirReglages").addEventListener("click", () => ouvrirReglages());
 
 // ================= Navigation à la manette =================
 const ouvert = id => $(id).classList.contains("ouvert");
-const zoneOuverte = () => ["editeur", "reglages", "ecranAide", "ecranFiches", "ecranCarnet", "ecranNiveau", "ecranOptions", "ecranGroupe", "ecranCampagnes", "ecranAccueil"].find(ouvert) || null;
+const zoneOuverte = () => ["desPhysiques", "editeur", "reglages", "ecranAide", "ecranFiches", "ecranCarnet", "ecranNiveau", "ecranOptions", "ecranGroupe", "ecranCampagnes", "ecranFin", "ecranAccueil"].find(ouvert) || null;
 function elementsNavigables() {
   const z = zoneOuverte();
   const zones = z ? [$(z)] : [$("guide"), document.querySelector(".barre")];
@@ -1651,10 +2224,7 @@ document.addEventListener("keydown", e => {
   // ◀ sur « Parler » (rien à sa gauche) : on passe au personnage suivant
   if (!zoneOuverte() && touche === "ArrowLeft" && document.activeElement === $("parler") && pjNoms().length > 1) {
     e.preventDefault(); e.stopPropagation();
-    const pjs = pjNoms();
-    choisirOrateur(pjs[(pjs.indexOf(orateur) + 1) % pjs.length]);
-    if (tdt.actif) afficherGuide(Partie.d.dernier?.aides);
-    statut(`🎙️ ${echapper(orateur)} a la parole.`);
+    orateurSuivant();
     return;
   }
   const actif = document.activeElement;
@@ -1679,7 +2249,8 @@ window.toucheRetour = () => {
     else fermerNiveau();
     return true;
   }
-  if (ouvert("ecranOptions")) { $("ecranOptions").classList.remove("ouvert"); ouvrirAccueil(); return true; }
+  if (ouvert("ecranOptions")) { retourOptions(); return true; }
+  if (ouvert("ecranFin")) { fermerFinAventure(); return true; }
   if (ouvert("ecranCampagnes")) { ouvrirAccueil(); return true; }
   if (ouvert("ecranGroupe")) {
     if (prep.etape === "joueur") reculer();
@@ -1707,6 +2278,9 @@ function ouvrirAide(section = "debuter", surligner = "") {
   $("ecranAide").classList.add("ouvert");
   ($("aideSujets").querySelector(`[data-aide="${section}"]`) || $("aideSujets").querySelector("[data-aide]")).focus();
 }
+// Réglages › Règles du jeu : un bouton par sujet de l'aide
+$("reglesAide").innerHTML = AIDE.map(a => `<button type="button" class="champ" data-sujet="${a.id}">${a.titre}</button>`).join("");
+$("reglesAide").querySelectorAll("[data-sujet]").forEach(b => b.addEventListener("click", () => { fermerReglages(); ouvrirAide(b.dataset.sujet); }));
 function montrerAide(id) {
   const a = AIDE.find(x => x.id === id);
   if (!a) return;
@@ -1804,7 +2378,7 @@ function htmlFiche(f) {
     ${listeFiche("Capacités", f.capacites)}
     ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li>${formater(x)}</li>`).join("")}</ul>` : ""}
     ${listeFiche("Inventaire", f.inventaire)}
-    ${f.trait || f.passe ? `<h3>Personnalité</h3>${f.trait ? `<p><b>Trait :</b> ${echapper(f.trait)}</p>` : ""}${f.passe ? `<p><b>Passé :</b> ${echapper(f.passe)}</p>` : ""}` : ""}
+    ${f.trait || f.passe || f.apparence ? `<h3>Personnalité</h3>${f.apparence ? `<p><b>Apparence :</b> ${echapper(f.apparence)}</p>` : ""}${f.trait ? `<p><b>Trait :</b> ${echapper(f.trait)}</p>` : ""}${f.passe ? `<p><b>Passé :</b> ${echapper(f.passe)}</p>` : ""}` : ""}
     ${!f.ca && !f.competences?.length ? `<p class="recap">Le Maître du Jeu complétera cette fiche (classe d'armure, compétences, sorts…) au fil de la partie.</p>` : ""}`;
 }
 function ouvrirFiches(choisir = 0) {
@@ -1826,7 +2400,7 @@ $("fermerFiches").addEventListener("click", () => fermerEcranLecture("ecranFiche
 const cacherGroupe = () => { $("groupePV").hidden = true; $("ennemisPV").hidden = true; };
 
 // ================= Carnet de quête =================
-function ouvrirCarnet() {
+function ouvrirCarnet(choisir = 0) {
   retourEcran = document.activeElement;
   const c = Partie.d.carnet || { quetes: [], pnj: [], lieux: [] };
   const classeEtat = e => /accompli/i.test(e) ? "accomplie" : /echou|échou/i.test(e) ? "echouee" : "en-cours";
@@ -1839,11 +2413,24 @@ function ouvrirCarnet() {
     { titre: "📖 Chronique", html: () => `<h2>📖 Chronique de la campagne</h2>` + (Partie.d.chronique
         ? Partie.d.chronique.split("\n").map(l => /^##\s*/.test(l) ? `<h3>${echapper(l.replace(/^##\s*/, ""))}</h3>` : l.trim() ? `<p>${formater(l.replace(/^\s*[-*]\s*/, "• "))}</p>` : "").join("")
         : vide("Le Maître du Jeu écrit la chronique automatiquement après quelques scènes.")) },
+    { titre: `⚔️ Combats (${(Partie.d.bilans || []).length + (Journal.actif() ? 1 : 0)})`, html: htmlCombats },
   ];
   $("ecranCarnet").classList.add("ouvert"); cacherGroupe();
-  remplirOnglets($("carnetOnglets"), $("carnetTexte"), onglets, 0);
+  remplirOnglets($("carnetOnglets"), $("carnetTexte"), onglets, choisir === "combats" ? onglets.length - 1 : choisir);
 }
-$("ouvrirCarnet").addEventListener("click", ouvrirCarnet);
+// Journal du combat en cours (tour par tour), puis les bilans des derniers combats avec leur détail
+function htmlCombats() {
+  const j = Partie.d.journal, bilans = Partie.d.bilans || [];
+  let html = `<h2>⚔️ Journal de combat</h2>`;
+  if (j?.actif) html += `<p class="recap">Combat en cours — round ${Partie.d.round || 1}. Jets, dégâts, soins et effets notés par l'application :</p>` + Journal.htmlRounds(j.rounds, echapper);
+  else if (!bilans.length) html += `<p class="recap">Aucun combat pour l'instant. Pendant un combat, chaque jet, attaque, dégât et effet est noté ici, round par round.</p>`;
+  bilans.forEach((b, i) => {
+    html += `<h2>${i === 0 && !j?.actif ? "🏆 Dernier combat" : "🏆 Combat précédent"} <span class="vide">(${new Date(b.date).toLocaleDateString("fr-CA")})</span></h2>` + Journal.htmlBilan(b, echapper);
+    if (i === 0 && !j?.actif) html += `<p class="recap">Détail, round par round :</p>${Journal.htmlRounds(b.rounds, echapper)}`;
+  });
+  return html;
+}
+$("ouvrirCarnet").addEventListener("click", () => ouvrirCarnet());
 $("fermerCarnet").addEventListener("click", () => fermerEcranLecture("ecranCarnet"));
 
 // ================= Montée de niveau guidée =================
@@ -2085,8 +2672,75 @@ $("fermerAide").addEventListener("click", fermerAide);
 $("ouvrirAide").addEventListener("click", () => ouvrirAide());
 
 // ================= Accueil et campagnes =================
-function fermerEcrans() { ["ecranAccueil", "ecranCampagnes", "ecranGroupe", "ecranOptions", "ecranFiches", "ecranCarnet", "ecranNiveau"].forEach(id => $(id).classList.remove("ouvert")); cacherGroupe(); }
+function fermerEcrans() { ["ecranAccueil", "ecranCampagnes", "ecranGroupe", "ecranOptions", "ecranFiches", "ecranCarnet", "ecranNiveau", "ecranFin"].forEach(id => $(id).classList.remove("ouvert")); cacherGroupe(); }
 const dateLisible = iso => { try { return new Date(iso).toLocaleDateString("fr-CA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
+
+// « étape 2 sur 5 · » ou « 🏁 aventure terminée · » pour le menu
+function progressionTexte(d) {
+  const t = d?.trame;
+  if (!t?.plan) return "";
+  if (t.terminee) return "🏁 aventure terminée · ";
+  const total = etapesTrame(t);
+  return total ? `étape ${Math.min(t.etape, total)} sur ${total} · ` : "";
+}
+
+// Aventure suivante d'une anthologie (Ghosts of Saltmarsh…) après celle qui vient de se terminer
+function aventureSuivante(d = Partie.d) {
+  const t = d?.trame;
+  if (!t?.livre || !t.chapitre || typeof Livre === "undefined") return null;
+  const livre = Livre.livres.find(l => l.titre === t.livre), liste = livre && Livre.aventures(livre);
+  const i = liste ? liste.findIndex(a => a.titre === t.chapitre) : -1;
+  return i >= 0 && liste[i + 1] ? { livre: t.livre, ...liste[i + 1] } : null;
+}
+const nomAventureLivre = t => (t || "").replace(/^(chapter \d+|spelljammer academy)\s*:\s*/i, "");
+
+// Écran de fin : résumé, puis enchaîner (aventure suivante du livre, nouvelle aventure) ou continuer librement
+function ouvrirFinAventure() {
+  const f = Partie.d.finAventure;
+  if (!f) return;
+  fermerEcrans(); Son.musiqueMenu();
+  const suivante = aventureSuivante();
+  const niveaux = (Partie.d.fiches || []).map(x => `${x.nom} (niveau ${x.niveau || 1})`).join(", ");
+  const niveauMax = Math.max(1, ...(Partie.d.fiches || []).map(x => Math.max(+x.niveau || 1, ...(Partie.d.niveauxEnAttente || []).filter(n => memeNom(n.nom, x.nom)).map(n => n.niveau))));
+  $("titreFin").textContent = `🏁 Aventure terminée : ${Partie.d.titre || ""}`;
+  $("resumeFin").innerHTML = `${f.resume ? echapper(f.resume) : "Le groupe a atteint le but de l'aventure."}${niveaux ? `<br><small>${echapper(niveaux)}</small>` : ""}`;
+  $("menuFin").innerHTML = `
+    ${suivante && niveauMax < suivante.niveau ? `<button type="button" id="finNiveau">⭐ Monter le groupe au niveau ${suivante.niveau}<small>Le niveau conseillé pour l'aventure suivante : chaque personnage fera ses choix de montée de niveau</small></button>` : ""}
+    ${suivante ? `<button type="button" id="finSuivante" class="principal">➡️ Aventure suivante du livre : ${echapper(nomAventureLivre(suivante.titre))}<small>${echapper(suivante.livre)} · niveau de départ conseillé ${suivante.niveau} · le même groupe, avec ses fiches${niveauMax < suivante.niveau ? `<br>⚠️ Votre groupe est de niveau ${niveauMax} : cette aventure est prévue pour le niveau ${suivante.niveau}. Le MJ adaptera les rencontres, mais elle sera plus dangereuse.` : ""}</small></button>` : ""}
+    <button type="button" id="finNouvelle"${suivante ? "" : ` class="principal"`}>🗺️ Nouvelle aventure<small>Le même groupe, avec ses fiches, dans une autre histoire</small></button>
+    <button type="button" id="finExplorer">🧭 Continuer à explorer librement<small>Rester dans ce monde, sans nouvelle grande intrigue</small></button>
+    <button type="button" id="finPasFini">↩️ Ce n'est pas fini<small>Le MJ a déclaré la fin trop tôt : l'aventure reprend là où elle en était</small></button>
+    <button type="button" id="finMenu">🏠 Menu</button>`;
+  const vue = () => { Partie.d.finAventure.vue = true; Partie.sauver(); };
+  $("finSuivante")?.addEventListener("click", () => {
+    vue(); if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
+    Preparation.d.garderPersonnages = true; Preparation.d.joueurs = []; Preparation.d.persos = []; Preparation.sauver();
+    proposerChapitres(); choisirLivre(suivante.livre, suivante.titre);
+  });
+  $("finNouvelle").addEventListener("click", () => { vue(); demarrerNouvelleAventure(); });
+  $("finNiveau")?.addEventListener("click", () => {
+    const notes = monterAuNiveau(suivante.niveau);
+    ouvrirFinAventure();
+    $("resumeFin").insertAdjacentHTML("beforeend", `<br><b>⭐ ${echapper(notes.join(" · ") || "Le groupe est déjà à ce niveau.")}</b><br><small>Les montées de niveau attendent dans la bande du bas : ouvrez-les pour faire les choix de chaque personnage.</small>`);
+  });
+  $("finExplorer").addEventListener("click", fermerFinAventure);
+  $("finMenu").addEventListener("click", () => { vue(); ouvrirAccueil(); });
+  $("finPasFini").addEventListener("click", async () => {
+    $("ecranFin").classList.remove("ouvert"); afficherDernierEtat(); enPause = false;
+    await envoyer("l'aventure n'est pas finie");
+  });
+  $("ecranFin").classList.add("ouvert");
+  $("menuFin").querySelector("button").focus();
+}
+function fermerFinAventure() {
+  if (Partie.d.finAventure) { Partie.d.finAventure.vue = true; Partie.sauver(); }
+  $("ecranFin").classList.remove("ouvert");
+  Son.arreterVoix(); afficherDernierEtat();
+  const d = Partie.d.dernier;
+  if (d?.type === "narration") Son.changerAmbiance(d.nomCarte);
+  statut("🧭 L'aventure est terminée : vous pouvez continuer à explorer.");
+  $("parler").focus();
+}
 
 function ouvrirAccueil() {
   fermerEcrans();
@@ -2097,16 +2751,26 @@ function ouvrirAccueil() {
   const enCours = Partie.aDuContenu(), autres = Partie.index().filter(c => c.id !== Partie.id).length;
   const groupe = nomsGroupe(Partie.d);
   $("menuAccueil").innerHTML = `
-    ${enCours ? `<button type="button" id="continuer" class="principal">▶️ Continuer : ${echapper(Partie.d.titre || "campagne en cours")}
-      <small>${groupe ? echapper(groupe) + " · " : ""}dernière partie le ${dateLisible(Partie.d.majLe)}</small></button>` : ""}
+    ${enCours ? `<button type="button" id="continuer" class="principal">▶️ Continuer la dernière aventure : ${echapper(Partie.d.titre || "campagne en cours")}
+      <small>${groupe ? echapper(groupe) + " · " : ""}${progressionTexte(Partie.d)}dernière partie le ${dateLisible(Partie.d.majLe)}</small></button>` : ""}
     ${enCours ? ligneSauvegarde() : ""}
-    <button type="button" id="menuNouvelle">🛡️ Nouvelle campagne<small>Créer le groupe et choisir une aventure</small></button>
+    ${Partie.tailleStockage().part >= .8 || Partie.stockagePlein ? `<button type="button" id="menuStockage">⚠️ Mémoire de l'appareil presque pleine<small>${Math.round(Partie.tailleStockage().part * 100)} % utilisés : archive les aventures terminées (Réglages › Sauvegardes)</small></button>` : ""}
+    ${enCours && Partie.d.trame?.plan && !Partie.d.trame.terminee ? `<button type="button" id="menuTerminer">🏁 Terminer l'aventure<small>Le MJ raconte l'épilogue maintenant, puis vous choisissez la suite</small></button>` : ""}
+    ${groupeExistant() ? `<button type="button" id="menuAventure">🗺️ Nouvelle aventure<small>Les mêmes personnages${groupe ? " (" + echapper(groupe) + ")" : ""}, avec leurs fiches, dans une nouvelle histoire</small></button>` : ""}
+    <button type="button" id="menuNouvelle">🛡️ Nouvelle campagne<small>Créer un nouveau groupe de personnages et choisir une aventure</small></button>
     ${autres || (enCours && Partie.index().length > 1) ? `<button type="button" id="menuCharger">📚 Charger une autre campagne<small>${autres} campagne${autres > 1 ? "s" : ""} sauvegardée${autres > 1 ? "s" : ""}</small></button>` : ""}
     <button type="button" id="menuAide">📖 Aide et règles<small>Les dés, les caractéristiques, le combat…</small></button>
     <button type="button" id="menuReglages">⚙️ Réglages<small>Options de jeu, audio, clés et sauvegardes</small></button>`;
   $("continuer")?.addEventListener("click", reprendrePartie);
   $("exporterMaintenant")?.addEventListener("click", () => { Partie.exporter(); statut("💾 Sauvegarde exportée."); ouvrirAccueil(); });
   $("menuNouvelle").addEventListener("click", demarrerPreparation);
+  $("menuAventure")?.addEventListener("click", demarrerNouvelleAventure);
+  $("menuStockage")?.addEventListener("click", () => { ouvrirReglages(); afficherPanneau("pSauvegardes"); $("archiver").disabled ? $("exporter").focus() : $("archiver").focus(); });
+  $("menuTerminer")?.addEventListener("click", async e => {
+    const b = e.currentTarget;
+    if (!b.dataset.confirme) { b.dataset.confirme = "1"; b.innerHTML = "⚠️ Appuie encore pour terminer l'aventure<small>Le MJ racontera l'épilogue</small>"; return; }
+    await reprendrePartie(); await envoyer("fin de l'aventure");
+  });
   $("menuCharger")?.addEventListener("click", ouvrirCampagnes);
   $("menuReglages").addEventListener("click", () => ouvrirReglages());
   $("menuAide").addEventListener("click", () => ouvrirAide());
@@ -2129,7 +2793,7 @@ function ouvrirCampagnes() {
   $("listeCampagnes").innerHTML = liste.length ? liste.map(c => `
     <div class="ligne-campagne">
       <button type="button" class="ouvrir" data-id="${c.id}">${echapper(c.titre)}${c.id === Partie.id ? `<span class="active">• en cours</span>` : ""}
-        <small>${c.groupe ? echapper(c.groupe) + " · " : ""}${dateLisible(c.majLe)}</small></button>
+        <small>${c.groupe ? echapper(c.groupe) + " · " : ""}${c.terminee ? "🏁 aventure terminée · " : c.etape ? `étape ${c.etape} · ` : ""}${dateLisible(c.majLe)}</small></button>
       <button type="button" class="suppr" data-suppr="${c.id}" title="Supprimer">🗑️</button>
     </div>`).join("") : `<p class="sous-titre">Aucune campagne sauvegardée pour l'instant.</p>`;
   $("listeCampagnes").querySelectorAll("[data-id]").forEach(b => b.addEventListener("click", () => {
@@ -2189,6 +2853,7 @@ async function reprendrePartie() {
   const d = Partie.d.dernier;
   if (d?.type === "narration") Son.changerAmbiance(d.nomCarte);
   $("parler").focus();
+  if (Partie.d.finAventure && !Partie.d.finAventure.vue) { ouvrirFinAventure(); return; }
   if (d?.type !== "narration" || !Reglages.complets()) { statut(""); reprendreSuite(); return; }
   Partie.sauvegardeAuto();
   // « Précédemment dans… » lu par le narrateur, puis la dernière scène reste affichée en dessous
@@ -2229,5 +2894,6 @@ document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended")
   if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");
 })();
 </script>
+<script src="web/habillage.js?v=ce54bef5"></script>
 </body>
 </html>
