@@ -9,10 +9,10 @@ const REGLES = {
   peuples: [
     { id: "humain", nom: "Humain", bonus: { FOR: 1, DEX: 1, CON: 1, INT: 1, SAG: 1, CHA: 1 },
       desc: "Polyvalent et ambitieux. +1 à toutes les caractéristiques.", alignement: null,
-      noms: ["Aldric", "Mira", "Tomas", "Elena"] },
+      noms: ["Aldric", "Mira", "Tomas", "Elena", "Gareth", "Liora", "Bran", "Selma"] },
     { id: "elfe", nom: "Elfe", bonus: { DEX: 2 },
       desc: "Gracieux et ancien. +2 Dextérité, vision dans le noir, transe au lieu de sommeil.", alignement: "chaotique-bon",
-      noms: ["Aelar", "Sylvaë", "Thamior", "Naïlo"],
+      noms: ["Aelar", "Sylvaë", "Thamior", "Naïlo", "Erevan", "Lia", "Galinndan", "Shava"],
       sousRaces: [
         { id: "haut-elfe", nom: "Haut-elfe", bonus: { INT: 1 }, desc: "+1 Intelligence, un tour de magie de magicien, une langue de plus." },
         { id: "elfe-bois", nom: "Elfe des bois", bonus: { SAG: 1 }, desc: "+1 Sagesse, plus rapide, se cache facilement dans la nature." },
@@ -20,34 +20,34 @@ const REGLES = {
       ] },
     { id: "nain", nom: "Nain", bonus: { CON: 2 },
       desc: "Robuste et tenace. +2 Constitution, résistance au poison, vision dans le noir.", alignement: "loyal-bon",
-      noms: ["Brokk", "Hilda", "Torvin", "Gunnlod"],
+      noms: ["Brokk", "Hilda", "Torvin", "Gunnlod", "Durgan", "Ingrid", "Baern", "Vistra"],
       sousRaces: [
         { id: "nain-collines", nom: "Nain des collines", bonus: { SAG: 1 }, pvParNiveau: 1, desc: "+1 Sagesse, +1 point de vie par niveau." },
         { id: "nain-montagnes", nom: "Nain des montagnes", bonus: { FOR: 2 }, desc: "+2 Force, maîtrise des armures légères et intermédiaires." },
       ] },
     { id: "halfelin", nom: "Halfelin", bonus: { DEX: 2 },
       desc: "Petit, chanceux et courageux. +2 Dextérité, relance les 1 naturels.", alignement: "loyal-bon",
-      noms: ["Perrin", "Rosie", "Milo", "Tilly"],
+      noms: ["Perrin", "Rosie", "Milo", "Tilly", "Corrin", "Marigold", "Wendel", "Pétunia"],
       sousRaces: [
         { id: "pied-leger", nom: "Pied-léger", bonus: { CHA: 1 }, desc: "+1 Charisme, peut se cacher derrière une créature plus grande." },
         { id: "robuste", nom: "Robuste", bonus: { CON: 1 }, desc: "+1 Constitution, résistance au poison." },
       ] },
     { id: "gnome", nom: "Gnome", bonus: { INT: 2 },
       desc: "Curieux et inventif. +2 Intelligence, résiste à la magie mentale.", alignement: "neutre-bon",
-      noms: ["Fizwick", "Nissa", "Boddin", "Elli"],
+      noms: ["Fizwick", "Nissa", "Boddin", "Elli", "Zook", "Bimpnotte", "Orryn", "Caramip"],
       sousRaces: [
         { id: "gnome-forets", nom: "Gnome des forêts", bonus: { DEX: 1 }, desc: "+1 Dextérité, illusion mineure, parle aux petits animaux." },
         { id: "gnome-roches", nom: "Gnome des roches", bonus: { CON: 1 }, desc: "+1 Constitution, bricoleur de petits mécanismes." },
       ] },
     { id: "demi-elfe", nom: "Demi-elfe", bonus: { CHA: 2 }, bonusLibres: 2,
       desc: "Entre deux mondes, charismatique. +2 Charisme, +1 à deux autres caractéristiques, deux compétences en plus.", alignement: "chaotique-neutre",
-      noms: ["Lorien", "Sariel", "Kael", "Isolde"] },
+      noms: ["Lorien", "Sariel", "Kael", "Isolde", "Theron", "Aëlys", "Daeron", "Mirel"] },
     { id: "demi-orc", nom: "Demi-orc", bonus: { FOR: 2, CON: 1 },
       desc: "Puissant et endurant. +2 Force, +1 Constitution, se relève une fois à 1 PV.", alignement: "chaotique-neutre",
-      noms: ["Grosh", "Ushna", "Thokk", "Varga"] },
+      noms: ["Grosh", "Ushna", "Thokk", "Varga", "Dench", "Shautha", "Krusk", "Engong"] },
     { id: "drakeide", nom: "Drakéide", bonus: { FOR: 2, CHA: 1 },
       desc: "Descendant des dragons. +2 Force, +1 Charisme, souffle draconique.", alignement: "loyal-bon",
-      noms: ["Kriv", "Sora", "Arjhan", "Vyrra"], titreSousRace: "Ascendance draconique",
+      noms: ["Kriv", "Sora", "Arjhan", "Vyrra", "Medrash", "Kava", "Torinn", "Farideh"], titreSousRace: "Ascendance draconique",
       sousRaces: [
         { id: "noir", nom: "Noir", bonus: {}, desc: "Souffle d'acide (ligne), résistance à l'acide." },
         { id: "bleu", nom: "Bleu", bonus: {}, desc: "Souffle de foudre (ligne), résistance à la foudre." },
@@ -62,7 +62,7 @@ const REGLES = {
       ] },
     { id: "tieffelin", nom: "Tieffelin", bonus: { CHA: 2, INT: 1 },
       desc: "Héritage infernal. +2 Charisme, +1 Intelligence, résistance au feu, magie innée.", alignement: "chaotique-neutre",
-      noms: ["Morthos", "Kallista", "Akmen", "Nyx"] },
+      noms: ["Morthos", "Kallista", "Akmen", "Nyx", "Skamos", "Orianna", "Leucis", "Rieta"] },
   ],
 
   // ordre : caractéristiques à remplir en priorité avec le tableau standard
@@ -541,7 +541,7 @@ function planSorts(choix) {
   const n = nombreSortsNiveau1(choix), liste = [...SORTS_1[classe.id], ...(sc?.sorts1 || [])];
   const aide = m.grimoire ? `Son grimoire contient ${n} sorts de niveau 1. Chaque jour, il en prépare ${Math.max(1, modificateur(calculerPersonnage(choix).caracs.INT) + 1)} parmi eux.`
     : m.prepares ? `Un ${classe.nom.toLowerCase()} prépare ${n} sorts chaque matin dans toute sa liste (Sagesse + niveau). Choisis ceux de départ ; il pourra en changer après un repos long.`
-    : `Un ${classe.nom.toLowerCase()} connaît ${n} sorts de niveau 1. Il a ${m.emplacements} emplacements pour les lancer.`;
+    : `Un ${classe.nom.toLowerCase()} connaît ${n} sorts de niveau 1. Il dispose de ${String(m.emplacements).replace(/^(\d+) de (niveau \d+)$/, "$1 emplacements de $2")} pour les lancer.`;
   return Array.from({ length: n }, (_, i) => ({ liste, titre: `${m.grimoire ? "Sort du grimoire" : m.prepares ? "Sort préparé" : "Sort de niveau 1"}${n > 1 ? ` (${i + 1} sur ${n})` : ""}`, aide }));
 }
 

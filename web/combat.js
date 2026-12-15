@@ -49,7 +49,13 @@ const Combat = {
       if (mN) { if (/^\d+$/.test(mN[1])) { nombre = +mN[1]; part = mN[2]; } else { nombre = +mN[2]; part = mN[1]; } }
       const mNom = part.match(/^(.*?)\s*\((.*)\)\s*$/);   // « Klarg (Gobelours) »
       let nomPropre = null, modele = this.modele(part);
-      if (!modele && mNom) { modele = this.modele(mNom[2]); nomPropre = mNom[1].trim(); }
+      if (!modele && mNom) {
+        modele = this.modele(mNom[2]); nomPropre = mNom[1].trim();
+        // « Nuée de vers ×2 (Swarm of Rot Grubs) » : le nombre est avant la parenthèse ; le nom français n'est alors pas un nom propre
+        const mN2 = nomPropre.match(/^(.*?)\s*[×x*]\s*(\d+)$/i) || nomPropre.match(/^(\d+)\s+(.*)$/);
+        if (mN2) { if (/^\d+$/.test(mN2[1])) { nombre = +mN2[1]; nomPropre = mN2[2]; } else { nombre = +mN2[2]; nomPropre = mN2[1]; } }
+        if (modele && nombre > 1 && typeof Bestiaire !== "undefined" && Bestiaire.nomFrancais(modele.nom)) nomPropre = null;
+      }
       if (!modele) { inconnus.push(part); continue; }
       let groupe = null;
       // Nom affiché en français (« Champion sahuagin 1 ») ; le nom anglais du profil reste reconnu (alias)
@@ -927,7 +933,8 @@ Object.assign(Combat, {
             this.ajouterEffet({ cible: e.nom, etat, lanceur: f.nom, sort: s.nom, conc: !!s.concentration, ...(repete ? { sauv: { carac, dd: l.dd } } : {}) });
             lignes.push(`${e.nom} est ${etat.toLowerCase()}${repete ? " (nouvelle sauvegarde à la fin de chacun de ses tours, suivie par l'application)" : ""}${s.concentration ? ` tant que ${f.nom} se concentre` : ""}`);
           } else if (!r.reussi && !des) lignes.push(`${e.nom} subit l'effet du sort : applique-le avec [ETAT]`);
-        } else if (pj) jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: s.degats ? { type: s.degats.type } : null, moitie: !!s.moitie, etat: null }, s.nom, total));
+        } else if (pj && !s.degats) lignes.push(`${pj.nom} accepte l'effet de ${s.nom} (pas de sauvegarde : ${pj.nom === f.nom ? "c'est son propre sort" : "sort lancé par un allié"})`);
+        else if (pj) jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: s.degats ? { type: s.degats.type } : null, moitie: !!s.moitie, etat: null }, s.nom, total));
       }
     } else if (s.soins) {
       let expr = s.soins.des;

@@ -1451,7 +1451,7 @@ Object.assign(Grille, {
     const yPasse = p => {
       const prenom = sansAccentsG(p.nom).split(" ")[0];
       const autour = (tx.match(new RegExp(`${prenom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^.!?]{0,160}`, "g")) || []).join(" ");
-      return /(descend|monte|escalier|ecoutille|echelle|trappe|s.enfui|fui|s.engouffr|disparai|plonge|dans la cale|sur le pont|etage)/.test(autour);
+      return /(descend|monte|escalier|ecoutille|echelle|trappe|marches?\b|s.enfui|fui|s.engouffr|disparai|plonge|dans la cale|sur le pont|etage|grenier|sous-sol|\bcave\b|\bcellier\b)/.test(autour);
     };
     for (const p of positions) {
       const { c, r } = this.celluleDe(p, nomCarte);
@@ -1461,7 +1461,8 @@ Object.assign(Grille, {
       if (!ancien) continue;
       const A = this.celluleDe(ancien, nomCarte);
       if (A.c === c && A.r === r) continue;       // déjà dessus avant ce tour : il n'a pas pris l'escalier
-      if (enCombat && !yPasse(p)) continue;
+      // (hors combat aussi : « Sariel recule d'un pas » ne doit pas faire remonter tout le groupe par l'escalier)
+      if (!yPasse(p)) continue;
       partis.push({ p, o, lien: this.lienExterne(o, nomCarte) });
     }
     if (!partis.length) return { positions, nom: nomCarte };
@@ -1478,14 +1479,14 @@ Object.assign(Grille, {
       const z = T2 && cases[0] && this.zoneProche(T2, cases[0].c, cases[0].r);
       return `${this.titreCarte(lien.carte)} (carte ${lien.carte})${o2 ? `, par ${o2.nom}` : ""}${z ? `, en ${z.nom}` : ""}`;
     };
-    const premierPJ = !enCombat && partis.find(x => this.estPJ(x.p));
+    const premierPJ = !enCombat && !Combat.vivants().length && partis.find(x => this.estPJ(x.p));
     if (premierPJ) {
       // Hors combat : tout le groupe (personnages joueurs) suit dans l'escalier ; les autres pions restent à l'étage
       const groupe = positions.filter(p => this.estPJ(p));
       const restent = positions.filter(p => !this.estPJ(p) && !partis.some(x => x.p === p && x.lien.carte === premierPJ.lien.carte));
       const suivent = [...groupe, ...partis.filter(x => !this.estPJ(x.p) && x.lien.carte === premierPJ.lien.carte).map(x => x.p)];
       const ou = arriver(premierPJ.lien, [premierPJ.p, ...suivent.filter(p => p !== premierPJ.p)]);
-      notes.push(`${premierPJ.p.nom} prend ${premierPJ.o.nom} et le groupe le suit : il arrive sur ${ou}`);
+      notes.push(`${premierPJ.p.nom} prend ${premierPJ.o.nom}, le groupe suit : arrivée sur ${ou}`);
       if (restent.length) A[nomCarte] = restent; else delete A[nomCarte];
       const nouvelles = A[premierPJ.lien.carte]; delete A[premierPJ.lien.carte];
       return { positions: nouvelles, nom: premierPJ.lien.carte };
@@ -1493,7 +1494,7 @@ Object.assign(Grille, {
     // En combat : chacun change d'étage seul ; la carte suivra le tour des personnages
     for (const x of partis) {
       const ou = arriver(x.lien, [x.p]);
-      notes.push(`${x.p.nom} prend ${x.o.nom} et arrive sur ${ou} : il n'est plus sur cette carte`);
+      notes.push(`${x.p.nom} prend ${x.o.nom} : arrivée sur ${ou}, plus sur cette carte`);
     }
     return { positions: positions.filter(p => !partis.some(x => x.p === p)), nom: nomCarte };
   },
@@ -1584,7 +1585,11 @@ Object.assign(Grille, {
       let x = null, quoi = "";
       if (o.zone || o.salle) {
         const z = this.trouverZone(T, o.zone || o.salle);
-        if (z) { x = this.caseDansZone(T, nomCarte, z, occ, depuis && this.zoneProche(T, depuis.c, depuis.r) === z ? depuis : null); quoi = `zone « ${o.zone || o.salle} »`; }
+        // Seule zone de la carte (toute l'auberge, tout le navire…) : un pion déjà sur la carte n'a pas à bouger
+        // (sinon il partait vers l'étiquette de la zone, parfois dans une chambre, en ouvrant des portes)
+        const zoneUnique = z && T.objets.filter(ob => ob.type === "zone").length === 1;
+        if (z && zoneUnique && depuis && !occ.has(depuis.r * T.cols + depuis.c)) { x = depuis; quoi = ""; }
+        else if (z) { x = this.caseDansZone(T, nomCarte, z, occ, depuis && this.zoneProche(T, depuis.c, depuis.r) === z ? depuis : null); quoi = `zone « ${o.zone || o.salle} »`; }
         else quoi = `zone « ${o.zone || o.salle} » inconnue sur cette carte`;
       } else if (o.escalier || o.passage) {
         const ob = this.trouverObjet(T, o.escalier || o.passage, ["passage"]);
@@ -1615,7 +1620,7 @@ Object.assign(Grille, {
       // sans dire qu'il s'y rend : il reste où il était (on place un pion là où il est, pas là où il regarde)
       if (x && a && this.estPJ(p) && !(o.vers && parseFloat(o.m) > 0) && this.regardeDeLoin(p.nom, texte)
           && Math.max(Math.abs(x.c - depuis.c), Math.abs(x.r - depuis.r)) * CASE > 9) {
-        notes.push(`${p.nom} regarde « ${o.zone || o.salle || o.objet || o.porte || o.contact || o.vers} » de loin sans s'y rendre : il reste où il était (pour l'en approcher, écris vers=<lieu>, m=<mètres>)`);
+        notes.push(`${p.nom} regarde « ${o.zone || o.salle || o.objet || o.porte || o.contact || o.vers} » de loin sans s'y rendre : pion laissé à sa place (pour l'en approcher, écris vers=<lieu>, m=<mètres>)`);
         x = null; quoi = "";
         p.x = a.x; p.y = a.y; occ.add(cle(p)); delete p.ordre; p._parOrdre = true; continue;
       }
@@ -1624,7 +1629,7 @@ Object.assign(Grille, {
         // Ordre impossible : position donnée en %, sinon position précédente, sinon près du groupe
         if (!aXY(p) && a) { p.x = a.x; p.y = a.y; }
         if (!aXY(p)) { const pj = positions.find(q => aXY(q) && this.estPJ(q)); const c = pj && this.caseAuContact(T, nomCarte, this.celluleDe(pj, nomCarte), occ, null, false); if (c) poser(p, c); else { p.x = 50; p.y = 50; } }
-        if (quoi) notes.push(`${p.nom} : ${quoi} — il reste ${a ? "où il était" : "près du groupe"}`);
+        if (quoi) notes.push(`${p.nom} : ${quoi} — pion laissé ${a ? "à sa place" : "près du groupe"}`);
       }
       delete p.ordre; p._parOrdre = true;
     }
@@ -1649,7 +1654,7 @@ Object.assign(Grille, {
         if (this.zoneProche(T, cell.c, cell.r) === z) break;
         occ.delete(cell.r * T.cols + cell.c);
         const x = this.caseDansZone(T, nomCarte, z, occ, null);
-        if (x) { poser(p, x); notes.push(`${p.nom} est placé en ${z.nom}, comme le dit le récit (ses x/y tombaient ailleurs)`); }
+        if (x) { poser(p, x); notes.push(`${p.nom} : pion placé en ${z.nom}, comme le dit le récit (ses x/y tombaient ailleurs)`); }
         else occ.add(cell.r * T.cols + cell.c);
         break;
       }

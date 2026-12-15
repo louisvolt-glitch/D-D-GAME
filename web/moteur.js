@@ -1296,7 +1296,9 @@ function extraireSuivi(texte, notifications) {
         const effet = typeof Combat !== "undefined" && Combat.sort(ch.split(" (")[0]);
         notifications.push(effet
           ? `${retirer ? "✅" : "✨"} ${cible.nom} : ${retirer ? "n'est plus sous l'effet de" : "sous l'effet de"} ${ch}`
-          : `${retirer ? "✅" : "⚠️"} ${cible.nom} : ${retirer ? "n'est plus" : "est"} ${ch.toLowerCase()}`);
+          : /^(à terre|a terre|invisible|stable|mort|inconscient\w*|\S+(é|ée|és|ées|i|ie|is|ies|u|ue|ant|ante))(\s|\(|$)/i.test(ch)
+            ? `${retirer ? "✅" : "⚠️"} ${cible.nom} : ${retirer ? "n'est plus" : "est"} ${ch.toLowerCase()}`
+            : `${retirer ? "✅" : "⚠️"} ${cible.nom} : ${retirer ? "fin de" : ""} ${ch.charAt(0).toLowerCase() + ch.slice(1)}`.replace(/ : {2}/, " : "));
       }
     }
     return "";

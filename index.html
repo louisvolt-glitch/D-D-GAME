@@ -474,16 +474,16 @@
   </form>
 </div>
 
-<script src="web/constantes.js?v=aa108b4f"></script>
+<script src="web/constantes.js?v=15796a6f"></script>
 <script src="web/monstres.js?v=4fdeb775"></script>
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=13b6def2"></script>
-<script src="web/regles.js?v=9332ce3d"></script>
-<script src="web/combat.js?v=ab039198"></script>
+<script src="web/moteur.js?v=833067ff"></script>
+<script src="web/regles.js?v=2fa13ef8"></script>
+<script src="web/combat.js?v=68365a1a"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=dc71ce9f"></script>
+<script src="web/grille.js?v=58ed00b0"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=443b5a65"></script>
@@ -1433,11 +1433,26 @@ function etapesPersonnage(c) {
 const sansAccents = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[-'’()]/g, " ").replace(/\s+/g, " ").trim();
 
 // Questions au féminin pour un personnage féminin (« Quel âge a-t-elle ? ») ; « Que lui est-il arrivé » reste impersonnel
+// Accords au féminin des textes de création (aides, idées de traits et de passés)
+const ACCORDS_FEMININ = [
+  [/(?<![\wÀ-ÿ])Comment il porte(?![\wÀ-ÿ])/g, "Comment elle porte"], [/(?<![\wÀ-ÿ])A grandi seul(?![\wÀ-ÿ])/g, "A grandi seule"], [/(?<![\wÀ-ÿ])A vécu isolé(?![\wÀ-ÿ])/g, "A vécu isolée"], [/« curieux mais peureux »/g, "« curieuse mais peureuse »"],
+  [/(?<![\wÀ-ÿ])Seul survivant(?![\wÀ-ÿ])/g, "Seule survivante"], [/(?<![\wÀ-ÿ])survécu seul(?![\wÀ-ÿ])/g, "survécu seule"], [/(?<![\wÀ-ÿ])Hanté(?![\wÀ-ÿ])/g, "Hantée"],
+  [/(?<![\wÀ-ÿ])Toujours prêt(?![\wÀ-ÿ])/g, "Toujours prête"], [/(?<![\wÀ-ÿ])Têtu une fois décidé(?![\wÀ-ÿ])/g, "Têtue une fois décidée"],
+  [/(?<![\wÀ-ÿ])Patient et serein(?![\wÀ-ÿ])/g, "Patiente et sereine"], [/(?<![\wÀ-ÿ])Généreux(?![\wÀ-ÿ])/g, "Généreuse"], [/(?<![\wÀ-ÿ])Fasciné(?![\wÀ-ÿ])/g, "Fascinée"],
+  [/(?<![\wÀ-ÿ])Méfiant(?![\wÀ-ÿ])/g, "Méfiante"], [/(?<![\wÀ-ÿ])Débrouillard(?![\wÀ-ÿ])/g, "Débrouillarde"], [/(?<![\wÀ-ÿ])Déshérité(?![\wÀ-ÿ])/g, "Déshéritée"],
+  [/(?<![\wÀ-ÿ])d'être traité(?![\wÀ-ÿ])/g, "d'être traitée"], [/(?<![\wÀ-ÿ])Élevé par(?![\wÀ-ÿ])/g, "Élevée par"], [/(?<![\wÀ-ÿ])S'est retiré(?![\wÀ-ÿ])/g, "S'est retirée"],
+  [/(?<![\wÀ-ÿ])A été (chargé|chassé|désigné)(?![\wÀ-ÿ])/g, "A été $1e"], [/(?<![\wÀ-ÿ])abandonné(?![\wÀ-ÿ])/g, "abandonnée"], [/(?<![\wÀ-ÿ])l'a protégé(?![\wÀ-ÿ])/g, "l'a protégée"],
+  [/(?<![\wÀ-ÿ])en est sorti(?![\wÀ-ÿ])/g, "en est sortie"], [/(?<![\wÀ-ÿ])qu'il (doit|ne comprend|respire)(?![\wÀ-ÿ])/g, "qu'elle $1"], [/(?<![\wÀ-ÿ])quand il lit(?![\wÀ-ÿ])/g, "quand elle lit"],
+  [/(?<![\wÀ-ÿ])qui le poursuit(?![\wÀ-ÿ])/g, "qui la poursuit"], [/(?<![\wÀ-ÿ])le rendra célèbre(?![\wÀ-ÿ])/g, "la rendra célèbre"], [/(?<![\wÀ-ÿ])être le centre(?![\wÀ-ÿ])/g, "être le centre"],
+];
 function questionCourante() {
   const q = questionBrute(), f = choixCourant().genre === "femme";
   if (!f || !q) return q;
-  const accorder = t => typeof t === "string" ? t.replace(/(?<!est)-(t-)?il\b/g, "-$1elle").replace(/\bIl reçoit\b/g, "Elle reçoit").replace(/\bil parle\b/g, "elle parle") : t;
-  return { ...q, titre: accorder(q.titre), aide: accorder(q.aide) };
+  const accorder = t => typeof t === "string" ? ACCORDS_FEMININ.reduce((x, [re, r]) => x.replace(re, r), t.replace(/(?<!est)-(t-)?il\b/g, "-$1elle").replace(/\bIl reçoit\b/g, "Elle reçoit").replace(/\b([Ii])l parle\b/g, (_, i) => (i === "I" ? "E" : "e") + "lle parle")) : t;
+  // Idées de traits et de passés au féminin aussi (« Hantée par… », « Seule survivante… ») : la valeur retenue est la forme accordée
+  const options = q.options && ["trait", "passe"].includes(q.etape) ? q.options.map(o => ({ ...o, id: accorder(o.id), nom: accorder(o.nom) }))
+    : q.options?.map(o => ({ ...o, desc: accorder(o.desc) }));
+  return { ...q, titre: accorder(q.titre), aide: accorder(q.aide), ...(options ? { options } : {}) };
 }
 function questionBrute() {
   const c = choixCourant(), etapes = etapesPersonnage(c);
@@ -1680,7 +1695,7 @@ function dessinerQuestion() {
           <b>Langues :</b> ${echapper(fiche.langues.join(", "))}<br>
           ${fiche.sorts.length ? `<b>Sorts :</b> ${echapper(fiche.sorts.map(x => x.split(" — ")[0]).join(", "))}<br>
           ${fiche.emplacements ? `<b>Emplacements de sorts :</b> ${echapper(fiche.emplacements)}<br>` : ""}` : ""}
-          <p class="recap" style="margin:.4vw 0 0">Caractéristiques : ${{ manuel: "tableau standard placé par toi", des: `tes dés (${(c.tirage || []).join(", ")})` }[c.caracMethode] || "tableau standard, répartition conseillée"}, plus les bonus du peuple. Le Maître du Jeu ajoutera les capacités de peuple et de classe.</p>
+          <p class="recap" style="margin:.4vw 0 0">Caractéristiques : ${{ manuel: "tableau standard placé par toi", des: `tes dés (${[...(c.tirage || [])].sort((x, y) => y - x).join(", ")}), placés par toi` }[c.caracMethode] || "tableau standard, répartition conseillée"}, plus les bonus du peuple. Le Maître du Jeu ajoutera les capacités de peuple et de classe.</p>
         </div>
         <div class="colonne-droite">
           <div class="caracs">${CARACS.map(k => `<div class="carac"><div class="n">${NOMS_CARACS[k]}</div><div class="v">${caracs[k]}</div><div class="m">${signe(modificateur(caracs[k]))}</div></div>`).join("")}</div>
