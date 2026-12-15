@@ -61,7 +61,7 @@ const Combat = {
         if (numeroter) {
           const memes = this.ennemis().filter(e => baseDe(e) === base);
           if (nombre > 1 || memes.length) {
-            if (memes.length === 1 && memes[0].nom === base) { memes[0].nom = `${base} 1`; if (memes[0].alias) memes[0].alias = `${memes[0].modele} 1`; }
+            if (memes.length === 1 && memes[0].nom === base) { memes[0].nom = `${base} 1`; if (memes[0].alias) memes[0].alias = `${memes[0].modele} 1`; const k0 = ajoutes.indexOf(base); if (k0 >= 0) ajoutes[k0] = `${base} 1`; }
             let k = memes.length + 1; while (this.trouver(`${base} ${k}`)) k++;
             nom = `${base} ${k}`;
           }
@@ -79,7 +79,7 @@ const Combat = {
       const d = this.difficulte();
       if (d) {
         notifications.push(`📊 Rencontre ${d.niveau} pour votre groupe`);
-        if (d.niveau === "mortelle") Partie.d.noteMJ = `Cette rencontre est MORTELLE pour le groupe (${d.ajuste} PX ajustés, seuil mortel ${d.seuils[3]}). Si ce n'est pas voulu, laisse une issue : fuite possible, renforts plus tard, ennemis qui hésitent ou négocient.`;
+        if (d.niveau === "mortelle") Partie.d.noteMJ = `Cette rencontre est MORTELLE pour le groupe (${d.ajuste} PX ajustés, seuil mortel ${d.seuils[3]}). Si ce n'est pas voulu, laisse une issue : fuite possible, renforts plus tard, ennemis qui hésitent ou négocient.${Partie.d.trame?.livre ? " Le livre est prévu pour un groupe de 4 ou 5 : ADAPTE-LA dès maintenant à ce groupe (moins d'ennemis, un adversaire qui reste en retrait, se rend ou fuit à mi-PV) sauf s'il s'agit de l'affrontement final de l'aventure, et pense à la montée de niveau prévue par le livre." : ""}`;
       }
     }
     return inconnus;
@@ -156,7 +156,7 @@ const Combat = {
     // Grille : allonge et portée de l'attaque
     const dist = f && typeof Grille !== "undefined" ? Grille.entre(e.nom, f.nom) : null;
     const ldv = f && typeof Grille !== "undefined" ? Grille.ligneDeVue(e.nom, f.nom) : { vue: true, abri: 0 };
-    if (dist != null && !ldv.vue) return { texte: `${e.nom} ne voit pas ${f.nom} (mur ou porte fermée entre eux) : attaque IMPOSSIBLE.` };
+    if (!ldv.vue && (dist != null || ldv.etage)) return { texte: ldv.etage ? `${e.nom} et ${f.nom} ne sont pas au même étage (l'un des deux est sur une autre carte) : attaque IMPOSSIBLE.` : `${e.nom} ne voit pas ${f.nom} (mur ou porte fermée entre eux) : attaque IMPOSSIBLE.` };
     if (dist != null) {
       const allonge = parseFloat(((a.texte.match(/allonge (\d+(?:,\d+)?) m/) || [])[1] || "0").replace(",", "."));
       const portee = (a.texte.match(/portée (\d+(?:,\d+)?)\/(\d+(?:,\d+)?) m/) || []).slice(1).map(x => parseFloat(x.replace(",", ".")));
@@ -342,6 +342,12 @@ Object.assign(Combat, {
     if ((f.pv ?? 0) > 0) return { bon: true, texte: `${f.nom} est conscient`, pourMJ: `AUCUN EFFET : ${f.nom} a ${f.pv} PV, il n'a pas de jet contre la mort à faire` };
     if ((f.etats || []).some(e => /stable/i.test(e))) return { bon: true, texte: `${f.nom} est stable`, pourMJ: `AUCUN EFFET : ${f.nom} est déjà stabilisé (inconscient, il ne fait plus de jet contre la mort)` };
     const m = f.jetsMort ||= { succes: 0, echecs: 0 };
+    // Un seul jet contre la mort par tour du personnage : tant qu'aucun ennemi n'a agi depuis le précédent, on le refuse
+    // (le MJ en redemandait à la chaîne quand tout le groupe était à terre)
+    const marque = Partie.d.actionsEnnemis || 0;
+    if (this.vivants().length && m.marque === marque)
+      return { bon: false, texte: `${f.nom} a déjà fait son jet contre la mort ce round`, pourMJ: `AUCUN EFFET : ${f.nom} a déjà fait son jet contre la mort pour ce tour ; le suivant viendra au début de son prochain tour, après celui des ennemis` };
+    m.marque = marque;
     let texte;
     if (res.naturel === 20) { f.pv = 1; f.etats = (f.etats || []).filter(e => !/inconscient|stable/i.test(e)); delete f.jetsMort; return { bon: true, texte: "20 naturel : il reprend 1 PV et se relève !", pourMJ: "20 naturel : il reprend 1 PV et se relève" }; }
     if (res.naturel === 1) { m.echecs += 2; texte = "1 naturel : deux échecs"; }
@@ -574,9 +580,10 @@ Object.assign(Combat, {
     const S = this.sortsDe(m);
     if (!S.sorts.length) return null;
     const fr = n => typeof Bestiaire !== "undefined" && Bestiaire.sortFr ? Bestiaire.sortFr(n) : n;
-    const cle = x => sansAccentsC(x).replace(/[^a-z ]/g, "").trim(), v = cle(nomSort);
+    const cle = x => sansAccentsC(x).replace(/[^a-z ]/g, "").trim(), v = cle(nomSort), vFr = cle(fr(nomSort));
     if (!v) return null;
-    const s = S.sorts.find(x => cle(x.nom) === v || cle(fr(x.nom)) === v)
+    // Nom anglais demandé (« Magic Missile ») pour une liste en français (profil du SRD) : on compare aussi la traduction
+    const s = S.sorts.find(x => cle(x.nom) === v || cle(fr(x.nom)) === v || cle(x.nom) === vFr || cle(fr(x.nom)) === vFr)
       || S.sorts.find(x => cle(x.nom).includes(v) || v.includes(cle(x.nom)) || cle(fr(x.nom)).includes(v) || v.includes(cle(fr(x.nom))));
     if (!s) return { texte: `${e.nom} ne connaît pas le sort « ${nomSort} » (ses sorts : ${S.sorts.map(x => fr(x.nom)).join(", ")}) : choisis-en un de sa liste.` };
     const nomA = fr(s.nom).charAt(0).toUpperCase() + fr(s.nom).slice(1);
@@ -719,7 +726,10 @@ Combat.attaque = function (texte) {
   if (!e || e.pv <= 0) return attaqueSimple(texte);
   const m = this.modele(e.modele) || {};
   const actions = [...(m.actions || []), ...(m.reactions || []), ...(m.legendaires || [])].filter(a => a.attaque);
-  const a = actions.find(x => sansAccentsC(x.nom) === sansAccentsC(arme)) || actions.find(x => sansAccentsC(x.nom).includes(sansAccentsC(arme)) || sansAccentsC(arme).includes(sansAccentsC(x.nom)));
+  // Nom anglais du profil ou nom français affiché (« Dague » pour Dagger), comme dans l'attaque simple
+  const fr = x => typeof Bestiaire !== "undefined" ? sansAccentsC(Bestiaire.attaqueFr(x.nom)) : "", ar = sansAccentsC(arme);
+  const a = actions.find(x => sansAccentsC(x.nom) === ar || fr(x) === ar)
+    || actions.find(x => sansAccentsC(x.nom).includes(ar) || ar.includes(sansAccentsC(x.nom)) || (fr(x) && (fr(x).includes(ar) || ar.includes(fr(x)))));
   if (!a) return attaqueSimple(texte);
   const legendaire = /legendaire/.test(sansAccentsC(mode)) || (m.legendaires || []).includes(a);
   const lignes = this.debutTour(e, legendaire);
@@ -822,7 +832,8 @@ Object.assign(Combat, {
 
   // [SORT] Lorien | Boule de feu | 3 | Gobelin 1, Gobelin 2 [| rituel] [/SORT]
   lancerSort(texte) {
-    const [qui, nomSortDemande, nivTxt, ciblesTxt, option] = texte.split("|").map(x => (x || "").trim());
+    let [qui, nomSortDemande, nivTxt, ciblesTxt, option] = texte.split("|").map(x => (x || "").trim());
+    let noteCibles = "";
     const f = ficheParNom(Partie.d.fiches || [], qui || "");
     if (!f) return { texte: `${qui} n'est pas un personnage joueur : sort ignoré.` };
     const s = this.sort(nomSortDemande);
@@ -842,8 +853,14 @@ Object.assign(Combat, {
     if (enReaction && this.reactionUtilisee(f.nom)) return { texte: `${f.nom} a déjà utilisé sa réaction ce round : ${s.nom} est IMPOSSIBLE. Aucun emplacement dépensé.` };
     // Grille : chaque cible doit être à portée du sort
     if (s && typeof Grille !== "undefined") {
-      const horsPortee = (ciblesTxt || "").split(/[,;]/).map(x => x.trim()).filter(Boolean).map(c => Grille.porteeSort(f.nom, c, s.portee)).filter(Boolean);
-      if (horsPortee.length) return { texte: `${f.nom} ne peut pas lancer ${s.nom} : ${horsPortee.join(" ; ")}. Aucun emplacement dépensé.` };
+      const liste = (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean);
+      const verdicts = liste.map(c => ({ c, pb: Grille.porteeSort(f.nom, c, s.portee) }));
+      const horsPortee = verdicts.filter(v => v.pb).map(v => v.pb);
+      // Plusieurs cibles (bénédiction, projectile magique…) : on garde celles qu'il voit et qui sont à portée
+      if (horsPortee.length && horsPortee.length < liste.length) {
+        ciblesTxt = verdicts.filter(v => !v.pb).map(v => v.c).join(", ");
+        noteCibles = ` (cibles retirées : ${horsPortee.join(" ; ")})`;
+      } else if (horsPortee.length) return { texte: `${f.nom} ne peut pas lancer ${s.nom} : ${horsPortee.join(" ; ")}. Aucun emplacement dépensé.` };
     }
     if (enReaction) this.utiliserReaction(f.nom);
     else {
@@ -923,11 +940,30 @@ Object.assign(Combat, {
         lignes.push(pj ? `${s.nom} (${expr}${txtBonus} = ${r.total}) : ${this.soinsPJ(pj, r.total)}` : `${c} récupère ${r.total} PV`);
         if (!pj) { const e = this.trouver(c); if (e) e.pv = Math.min(e.pvMax, e.pv + r.total); }
       }
+    } else if (/^(stabilisation|epargner les mourants|spare the dying)$/.test(sansAccentsC(s.nom))) {
+      // Stabilisation : une créature à 0 PV devient stable (plus de jets contre la mort)
+      const pj = ficheParNom(Partie.d.fiches || [], (ciblesTxt || "").split(/[,&;]| et /)[0]?.trim() || "");
+      if (pj && (pj.pv ?? 1) <= 0 && !(pj.etats || []).some(e => /^mort$/i.test(e))) {
+        if (!(pj.etats || []).some(e => /stable/i.test(e))) pj.etats = [...(pj.etats || []), "Stable"];
+        delete pj.jetsMort;
+        lignes.push(`${pj.nom} est stabilisé : inconscient à 0 PV, il ne fait plus de jets contre la mort (il reprend 1 PV dans 1d4 heures ou s'il est soigné)`);
+      } else lignes.push(`${s.nom} : aucun effet (${pj ? `${pj.nom} n'est pas à 0 PV ou est mort` : "la cible doit être une créature à 0 PV"})`);
+    } else if (/^benediction$/.test(sansAccentsC(s.nom))) {
+      // Bénédiction : +1d4 aux jets d'attaque et de sauvegarde des cibles (ajouté par l'application) tant que dure la concentration
+      const benis = [];
+      for (const c of (ciblesTxt || f.nom).split(/[,&;]| et /).map(x => x.trim()).filter(Boolean)) {
+        const pj = ficheParNom(Partie.d.fiches, c);
+        if (!pj) continue;
+        this.poserEtat(pj, "Béni");
+        this.ajouterEffet({ cible: pj.nom, etat: "Béni", lanceur: f.nom, sort: s.nom, conc: true });
+        benis.push(pj.nom);
+      }
+      lignes.push(`${s.nom} : ${benis.join(", ") || "personne"} ${benis.length > 1 ? "ajoutent" : "ajoute"} 1d4 à leurs jets d'attaque et de sauvegarde tant que ${f.nom} se concentre (l'application lance le d4)`);
     } else {
       lignes.push(`${s.nom} (${s.ecole.toLowerCase()} niveau ${s.niveau}, portée ${s.portee}, durée ${s.duree}) : effet à appliquer selon le SRD — ${s.texte.slice(0, 350)}${s.texte.length > 350 ? "…" : ""}`);
     }
     lignes.push(...this.nettoyer());
-    return { texte: lignes.join(" ; ") + ".", jets };
+    return { texte: lignes.join(" ; ") + noteCibles + ".", jets };
   },
 });
 // Les sauvegardes des monstres ([JS]) passent par la même fonction
@@ -1270,7 +1306,17 @@ Object.assign(Combat, {
   attaquesPermises(nom) {
     const t = this.tourEnCours(nom);
     if (!t) return Infinity;
-    return this.parAction(nom) * Math.max(0, (t.actionsMax || 1) - (t.autres || 0)) + (t.bonus ? 0 : 1);
+    return this.parAction(nom) * Math.max(0, (t.actionsMax || 1) - (t.autres || 0)) + (t.bonus || !this.attaqueBonusPossible(nom) ? 0 : 1);
+  },
+  // Attaque en action bonus possible ? Deux armes légères (combat à deux armes), moine (arts martiaux), dons et capacités qui l'accordent
+  attaqueBonusPossible(nom) {
+    const f = ficheParNom(Partie.d.fiches || [], nom || "");
+    if (!f) return true;
+    const capa = sansAccentsC([...(f.capacites || []), f.classe || "", ...(f.dons || [])].join(" "));
+    if (/moine|arts martiaux|frenesie|expert en armes d'hast|maitre des armes d'hast|maitre-arbaletrier|maitre arbaletrier/.test(capa)) return true;
+    const txt = sansAccentsC((f.inventaire || []).join(" ; "));
+    const n = (txt.match(/dague|epee courte|hachette|cimeterre|marteau leger|serpe/g) || []).length + (/(\d+|deux|2) (dagues|hachettes)/.test(txt) ? 1 : 0);
+    return n >= 2;
   },
   resumeTour(nom) {
     const t = this.tourEnCours(nom);

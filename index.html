@@ -474,16 +474,16 @@
   </form>
 </div>
 
-<script src="web/constantes.js?v=fbc0af8a"></script>
+<script src="web/constantes.js?v=aa108b4f"></script>
 <script src="web/monstres.js?v=4fdeb775"></script>
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=d3752d2e"></script>
+<script src="web/moteur.js?v=13b6def2"></script>
 <script src="web/regles.js?v=9332ce3d"></script>
-<script src="web/combat.js?v=2b3df90a"></script>
+<script src="web/combat.js?v=ab039198"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=e55318ce"></script>
+<script src="web/grille.js?v=dc71ce9f"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=443b5a65"></script>
@@ -1036,7 +1036,10 @@ async function lancerJetGuide(i) {
   const j = guide.jets[i];
   if (!j || j.resultat || occupe || j.enCours) return;
   Son.contexte();
-  const type = typeJet(j.nom), nAvant = guide.jets.length;
+  // « Trait de feu » contre un ennemi : c'est un jet d'attaque de sort, même sans le mot « attaque »
+  let type = typeJet(j.nom);
+  if (type === "test" && j.cible && Combat.trouver(j.cible) && Combat.sort(j.nom.replace(/^(jet d'attaque|attaque de sort)\s*:?\s*/i, "").trim())?.attaque) type = "attaque";
+  const nAvant = guide.jets.length;
   const critiques = Partie.d.critiques || (Partie.d.critiques = {});
   const cle = sansAccents(j.perso);
   const f = ficheParNom(Partie.d.fiches || [], j.perso);
@@ -1114,6 +1117,10 @@ async function lancerJetGuide(i) {
   DES_IMPOSES = imposes;
   try { res = echecAuto ? { total: 0, detail: "échec automatique", naturel: null, echecAuto: true } : lancerJetMJ(j, doubler, av); }
   finally { DES_IMPOSES = null; }
+  // Bénédiction : +1d4 aux jets d'attaque et de sauvegarde
+  if ((type === "attaque" || type === "sauvegarde") && f && !res.echecAuto && (f.etats || []).some(e => /^beni/i.test(sansAccents(e)))) {
+    const x = lancerJetMJ({ nom: "bénédiction", expr: "1d4" }).total; res.total += x; res.detail += ` + bénédiction 1d4 = ${x}`;
+  }
   if (type === "degats" && f && critiques[cle]) {
     // Critique brutal du barbare : 1, 2 ou 3 dés d'arme de plus sur un critique au corps à corps
     const barbare = classesDeFiche(f).find(c => c.id === "barbare"), calcArme = calculerAttaque(f, j.nom);
@@ -1210,6 +1217,12 @@ async function lancerJetGuide(i) {
     const smite = /chatiment divin/.test(sansAccents((f.capacites || []).join(" ")));
     if (calc && !calc.sort && calc.degats && calc.arme !== "mains nues" && !deja && !smite)
       guide.jets.push({ perso: j.perso, nom: `Dégâts — ${calc.arme}`, expr: calc.degats, cible: j.cible, auto: true });
+    // Sort à jet d'attaque demandé directement par le MJ (« Trait de feu ») : ses dés de dégâts sont connus
+    else if (!deja && !j.sortDegats) {
+      const sort = Combat.sort(j.nom.replace(/^(attaque de sort|jet d'attaque|attaque)\s*(:|de|du|avec)?\s*/i, "").trim());
+      const des = sort?.attaque && sort.degats && Combat.desDuSort(sort, sort.niveau, f);
+      if (des) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${sort.nom}`, expr: des, cible: j.cible, typeDegats: sort.degats.type, auto: true });
+    }
   }
   Journal.ajouter(`🎲 ${j.perso} — ${j.nom} : ${res.echecAuto ? "échec automatique" : res.total}${res.verdict?.texte ? ` → ${res.verdict.texte}` : ""}`);
   Partie.ajouterHistorique(`Jet (Table): ${j.perso} — ${j.nom} = ${res.total}`); Partie.sauver();

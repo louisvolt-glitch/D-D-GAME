@@ -981,6 +981,59 @@ function decouperSegments(texte) {
   return segments;
 }
 
+// Durée d'un sort en minutes (« concentration, jusqu'à 10 minutes », « 8 heures », « 1 round ») ; null si instantané ou permanent
+function dureeSortMinutes(duree) {
+  const m = sansAccentsMJ(duree || "").match(/(\d+)\s*(round|minute|heure|jour)/);
+  return m ? +m[1] * { round: 0.1, minute: 1, heure: 60, jour: 1440 }[m[2]] : null;
+}
+// Un repos (1 h ou 8 h) a fait passer le temps : la concentration et les sorts notés « (8 heures) »… plus courts prennent fin
+function finSortsExpires(f, minutes, notifications) {
+  if (typeof Combat === "undefined") return;
+  f.etats = (f.etats || []).filter(e => {
+    const conc = e.match(/^concentration\s*:\s*(.+)$/i);
+    const s = Combat.sort(conc ? conc[1] : e.replace(/\s*\(.*$/, ""));
+    if (!s) return true;
+    const note = e.match(/\((\d+\s*(?:round|minute|heure|jour)s?)\)/i);
+    const d = dureeSortMinutes(note ? note[1] : s.duree);
+    if (d == null || d > minutes) return true;
+    notifications.push(`⏳ ${f.nom} : ${s.nom} prend fin (durée écoulée)`);
+    return false;
+  });
+}
+// Restauration arcanique (magicien, une fois par jour, au repos court) : récupère des emplacements
+// dont la somme des niveaux ne dépasse pas la moitié du niveau de magicien (arrondie au supérieur), aucun de niveau 6+
+function restaurationArcanique(f, notifications) {
+  const r = Object.entries(f.ressources || {}).find(([k]) => /restauration arcanique/i.test(k))?.[1];
+  if (!r || !(r.reste > 0) || typeof Combat === "undefined") return;
+  const niv = classesDeFiche(f).find(x => x.id === "magicien")?.niveau || f.niveau || 1;
+  const e = Combat.lireEmplacements(f);
+  let budget = Math.ceil(niv / 2); const rendus = [];
+  for (const n of Object.keys(e.niveaux).map(Number).filter(n => n < 6).sort((a, b) => b - a))
+    while (n <= budget && e.niveaux[n].reste < e.niveaux[n].max) { e.niveaux[n].reste++; budget -= n; rendus.push(n); }
+  if (!rendus.length) return;
+  r.reste--;
+  Combat.ecrireEmplacements(f, e);
+  notifications.push(`📘 ${f.nom} : Restauration arcanique, emplacement${rendus.length > 1 ? "s" : ""} de niveau ${rendus.join(", ")} récupéré${rendus.length > 1 ? "s" : ""} (${f.emplacements})`);
+}
+
+// Suggestions du MJ : on retire un sort de niveau 1+ que le personnage dont c'est le tour ne peut plus lancer (plus d'emplacement)
+function suggestionsPossibles(sugg, tour) {
+  try {
+    const f = tour && ficheParNom(Partie.d.fiches || [], tour);
+    if (!f || !sugg?.length || typeof Combat === "undefined" || !Combat.lireEmplacements) return sugg;
+    const e = Combat.lireEmplacements(f);
+    if (!Object.keys(e.niveaux).length && !e.pacte) return sugg;
+    const libre = Object.values(e.niveaux).some(n => n.reste > 0) || (e.pacte && e.pacte.reste > 0);
+    if (libre) return sugg;
+    const sorts = (f.sorts || []).map(x => Combat.sort(nomSort(x))).filter(x => x && x.niveau > 0);
+    const garde = sugg.filter(t => {
+      const n = sansAccentsMJ(t);
+      return !sorts.some(x => n.includes(sansAccentsMJ(x.nom)) && !(x.rituel && /rituel/.test(n)));
+    });
+    return garde.length ? garde : sugg;
+  } catch { return sugg; }
+}
+
 // Blocs d'aide de jeu : [SUGGESTIONS], [TOUR], [INITIATIVE], [JET] (affichés à l'écran, jamais lus)
 function extraireAides(texte) {
   const aides = { suggestions: [], tour: "", initiative: [], jets: [] };
@@ -1143,6 +1196,8 @@ function extraireSuivi(texte, notifications) {
       // Les capacités « par repos court » reviennent aux deux repos ; « par repos long », seulement au repos long
       Object.values(f.ressources || {}).forEach(x => { if (long || x.recharge === "court") x.reste = x.max; });
       f.etats = (f.etats || []).filter(e => !/^rage$/i.test(e));
+      finSortsExpires(f, long ? 8 * 60 : 60, notifications);
+      if (!long) restaurationArcanique(f, notifications);
       if (!long) { if (classesDeFiche(f).some(x => x.id === "occultiste")) { const p = f.emplacements; f.emplacements = String(p || "").replace(/pacte[^·]*$/i, ""); normaliserEmplacements(f); } continue; }
       // Repos long : il faut au moins 1 PV au début du repos
       if ((f.pv ?? 0) <= 0) { notifications.push(`🌙 ${f.nom} n'avait pas 1 PV : pas de bénéfice du repos long`); continue; }
@@ -1152,6 +1207,7 @@ function extraireSuivi(texte, notifications) {
       if (f.epuisement > 0) f.epuisement--;
       normaliserEmplacements(f, true);
     }
+    try { Combat.nettoyer(); } catch { }
     if (long) {
       // Les ennemis survivants se reposent aussi ; les effets temporaires sont terminés
       d.survivants = {}; d.effets = [];
@@ -1162,6 +1218,11 @@ function extraireSuivi(texte, notifications) {
   });
   // Combat : apparition des ennemis, dégâts, sauvegardes, attaques, fin du combat
   texte = texte.replace(bloc("ENNEMIS"), (_, c) => {
+    // Nouveau combat sans [FIN_COMBAT] au précédent (le MJ l'oublie souvent) : on repart du round 1 et on retire les ennemis morts
+    if (!Combat.vivants().length) {
+      d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null; d.toursRound = null;
+      d.ennemis = (d.ennemis || []).filter(e => e.pv > 0);
+    }
     const inconnus = Combat.ajouter(c, notifications);
     if (inconnus.length) {
       // Pas de renvoi immédiat : la remarque part avec le prochain message au MJ
@@ -1169,6 +1230,18 @@ function extraireSuivi(texte, notifications) {
       d.noteMJ = `Créatures sans profil connu, non ajoutées : ${inconnus.join(", ")}. Utilise le nom exact d'un monstre du SRD (français) ou d'un profil officiel (nom anglais, voir [MONSTRES OFFICIELS]) ; sinon, le profil le plus proche, sous la forme [ENNEMIS] Nom (Profil) [/ENNEMIS].`;
       notifications.push(`⚠️ Profil inconnu : ${inconnus.join(", ")} (le MJ va choisir un profil proche)`);
     }
+    return "";
+  });
+  // Surprise (règles 2024) : les créatures prises au dépourvu lancent l'initiative avec désavantage
+  texte = texte.replace(bloc("SURPRIS"), (_, c) => {
+    const noms = c.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
+    const tous = noms.some(n => /^(tous|toutes|ennemis|tout le monde)$/i.test(n));
+    const cibles = Combat.vivants().filter(e => tous || noms.some(n => Combat.trouver(n) === e));
+    for (const e of cibles) {
+      const a = Combat.lancerInitiative(e), b = Combat.lancerInitiative(e);
+      e.initiative = Math.min(a.total, b.total);
+    }
+    if (cibles.length) notifications.push(`😲 Surpris (initiative avec désavantage) : ${cibles.map(e => e.nom).join(", ")}`);
     return "";
   });
   texte = texte.replace(bloc("DEGATS"), (_, c) => {
@@ -1219,7 +1292,11 @@ function extraireSuivi(texte, notifications) {
         const duree = !retirer && Combat.dureeEtat(cible, ch);
         if (duree) ch = duree;
         if (!retirer) cible.etats.push(ch.charAt(0).toUpperCase() + ch.slice(1));
-        notifications.push(`${retirer ? "✅" : "⚠️"} ${cible.nom} : ${retirer ? "n'est plus" : "est"} ${ch.toLowerCase()}`);
+        // Un sort ou un effet (« Armure du mage », « Bénédiction ») n'est pas un adjectif : « est sous l'effet de… »
+        const effet = typeof Combat !== "undefined" && Combat.sort(ch.split(" (")[0]);
+        notifications.push(effet
+          ? `${retirer ? "✅" : "✨"} ${cible.nom} : ${retirer ? "n'est plus sous l'effet de" : "sous l'effet de"} ${ch}`
+          : `${retirer ? "✅" : "⚠️"} ${cible.nom} : ${retirer ? "n'est plus" : "est"} ${ch.toLowerCase()}`);
       }
     }
     return "";
@@ -1233,6 +1310,13 @@ function extraireSuivi(texte, notifications) {
       verifierFiches();
       // « | Varga » sans nombre : la cible est dans le 3e champ
       const nombre = n && /^-?\d+$/.test(n) ? parseInt(n, 10) : 1, qui2 = n && !/^-?\d+$/.test(n) ? n : cible;
+      // Restauration arcanique : l'application rend elle-même les emplacements (déjà fait au repos court s'il en manquait)
+      if (/restauration arcanique|arcane recovery/i.test(nom)) {
+        const avant = notifications.length;
+        restaurationArcanique(pj, notifications);
+        if (notifications.length === avant) notifications.push(`📘 ${pj.nom} : Restauration arcanique déjà utilisée aujourd'hui ou aucun emplacement à récupérer (${pj.emplacements || "aucun"})`);
+        continue;
+      }
       const r = Combat.utiliserRessource(pj, nom, nombre, qui2);
       if (r.ok && /fougue/i.test(nom)) { fougueCeTour.add(sansAccentsMJ(pj.nom)); const tp = Combat.tourEnCours(pj.nom); if (tp) tp.actionsMax = 2; }
       if (r.ok && /second souffle|^rage|ruse/i.test(sansAccentsMJ(nom))) Combat.utiliserAction(pj.nom, "bonus");
@@ -1290,10 +1374,20 @@ function extraireSuivi(texte, notifications) {
       d.fiches.forEach(f => f.xp = (+f.xp || 0) + part);
       if (part) notifications.push(`✨ Ennemis vaincus : chacun gagne ${part} PX`);
     }
+    // Sorts de concentration d'une minute ou moins (Bénédiction, Bouclier…) : le combat terminé, ils ont expiré
+    for (const f of d.fiches || []) {
+      const c = (f.etats || []).find(e => /^concentration\s*:/i.test(e));
+      const s = c && Combat.sort(c.replace(/^concentration\s*:\s*/i, ""));
+      if (s && /(^|\D)(1 minute|\d+ rounds?)\b/i.test(s.duree || "")) {
+        f.etats = f.etats.filter(e => e !== c);
+        notifications.push(`⏳ ${f.nom} : ${s.nom} prend fin (durée écoulée)`);
+      }
+    }
+    try { Combat.nettoyer(); } catch { }
     Combat.memoriserSurvivants();
     d.ennemis = [];
     // Le prochain combat repart du round 1 (réactions et déplacements remis à zéro)
-    d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null;
+    d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null; d.toursRound = null;
     return "";
   });
   verifierFiches(notifications);
@@ -1314,6 +1408,11 @@ function extraireSuivi(texte, notifications) {
       d.trame.etape = n; d.trame.toursEtape = 0;
       const total = etapesTrame(d.trame);
       notifications.push(`📜 L'histoire avance… (étape ${Math.min(n, total || n)} sur ${total || "?"})`);
+      // Montée par jalons : le livre prévoit souvent un niveau entre deux parties (ex. Saltmarsh : niveau 2 après la maison, avant le navire)
+      if (d.trame.livre && !Options.xp()) {
+        const niv = Math.min(...(d.fiches || []).map(f => +f.niveau || 1));
+        Partie.d.noteMJ = [Partie.d.noteMJ, `NOUVELLE ÉTAPE : vérifie le niveau prévu par le livre pour la suite (les personnages sont niveau ${niv}). S'ils devraient déjà l'avoir dépassé, accorde maintenant la montée avec [NIVEAU] Nom | niveau [/NIVEAU] pour chacun ; sinon les rencontres suivantes risquent d'être mortelles.`].filter(Boolean).join(" ");
+      }
     }
     return "";
   });
@@ -1373,6 +1472,7 @@ function lirePositions(texte) {
   return { bloc: true, nomCarte, positions, index: bloc.index };
 }
 
+let suiteApplication = false;
 function analyserReponse(brute) {
   const notifications = [];
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
@@ -1380,28 +1480,47 @@ function analyserReponse(brute) {
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
   const tourDe = (brute.match(/\[TOUR\]([\s\S]*?)\[\/TOUR\]/i) || [])[1]?.trim() || "";
   const ordre = Combat.ordreInitiative();
-  const premierPJ = ordre?.find(x => ficheParNom(Partie.d.fiches || [], x.nom))?.nom;
+  // Premier personnage de l'initiative qui joue vraiment (un personnage mort, stable ou inconscient est sauté par le MJ)
+  const horsJeu = f => (f?.etats || []).some(e => /^(mort|stable|inconscient)$/i.test(e));
+  const pjsOrdre = (ordre || []).filter(x => ficheParNom(Partie.d.fiches || [], x.nom));
+  const premierPJ = (pjsOrdre.find(x => !horsJeu(ficheParNom(Partie.d.fiches || [], x.nom))) || pjsOrdre[0])?.nom;
   // Même personnage qu'avant : nouveau tour s'il a dit avoir fini, ou si des ennemis ont agi entre-temps (groupe d'un seul personnage)
   const tpAvant = Partie.d.tourPJ, memePJ = !!(tpAvant && tourDe && sansAccentsMJ(tpAvant.nom) === sansAccentsMJ(tourDe));
   const ennemisOntAgi = [...brute.matchAll(/\[(ATTAQUE|CAPACITE)\]([\s\S]*?)\[\/\1\]/gi)].some(m => { const qui = m[2].split("|")[0].trim(); return Combat.trouver(qui) && !/reaction|opportunit|parade/.test(sansAccentsMJ(m[2])); });
-  const nouveauTourMemePJ = memePJ && (tpAvant.fini || ennemisOntAgi);
-  if (premierPJ && tourDe && ficheParNom([{ nom: premierPJ }], tourDe) && (!ficheParNom([{ nom: premierPJ }], Partie.d.dernier?.aides?.tour || "") || nouveauTourMemePJ)) Grille.nouveauRound();
+  // (pas dans une suite automatique : le MJ y raconte à nouveau les actions des ennemis déjà comptées, avec le même [TOUR])
+  const nouveauTourMemePJ = memePJ && (tpAvant.fini || (ennemisOntAgi && !suiteApplication));
+  if (ennemisOntAgi) Partie.d.actionsEnnemis = (Partie.d.actionsEnnemis || 0) + 1;   // repère pour « un jet contre la mort par tour »
+  // (round 1 déjà ouvert pendant les jets d'initiative, sans qu'aucun personnage ait encore joué : c'est toujours le round 1)
+  const round1EnAttente = Partie.d.round === 1 && !Partie.d.tourPJ;
+  if (premierPJ && tourDe && ficheParNom([{ nom: premierPJ }], tourDe) && (!ficheParNom([{ nom: premierPJ }], Partie.d.dernier?.aides?.tour || "") || nouveauTourMemePJ) && !round1EnAttente) Grille.nouveauRound();
   else if (ordre && Combat.vivants().length && !(Partie.d.round > 0)) Grille.nouveauRound();   // début du combat : round 1
   const lu = lirePositions(brute), notesGrille = [];
   Grille.blocsLieux(brute, lu.bloc ? lu.nomCarte : Partie.d.dernier?.nomCarte, notifications);
   const etages = [];
   // Le déplacement d'un personnage ne repart de zéro qu'au DÉBUT de son tour (pas à chaque message d'un tour joué en plusieurs fois)
-  const debutTourPJ = tourDe && ficheParNom(Partie.d.fiches || [], tourDe) && (!memePJ || nouveauTourMemePJ) ? tourDe : "";
+  // Personnage qui a déjà joué une partie de son tour CE round (le MJ a donné la main à un autre pour une action préparée,
+  // une réaction…, puis la lui rend) : il reprend son tour là où il en était, sans nouvelle action ni nouveau déplacement
+  const cleTour = n => sansAccentsMJ(n || "");
+  if (tpAvant && !memePJ) {
+    const tr = Partie.d.toursRound?.round === (Partie.d.round || 0) ? Partie.d.toursRound : (Partie.d.toursRound = { round: Partie.d.round || 0, economies: {} });
+    tr.economies[cleTour(tpAvant.nom)] = tpAvant;
+  }
+  const reprise = tourDe && !memePJ && Partie.d.toursRound?.round === (Partie.d.round || 0) ? Partie.d.toursRound.economies?.[cleTour(tourDe)] || null : null;
+  const debutTourPJ = tourDe && ficheParNom(Partie.d.fiches || [], tourDe) && (!memePJ || nouveauTourMemePJ) && !reprise ? tourDe : "";
   const grille = lu.bloc && lu.nomCarte !== "aucune" ? Grille.deplacer(lu.nomCarte, lu.positions, brute.slice(0, lu.index), debutTourPJ, notesGrille, etages) : null;
   for (const n of etages) notifications.push(`🪜 ${n}`);
   // Groupe sur plusieurs étages : l'écran montre l'étage du personnage dont c'est le tour
   const bascule = Grille.suivreTour(tourDe, notifications);
   if (grille) {
     resultatsCombat.push(...grille.attaques); jetsCombat.push(...grille.jets);
-    for (const n of notesGrille) notifications.push(`📏 ${n}`);
+    // Même remarque qu'au message précédent (le MJ replace le pion au même endroit) : on ne la répète pas à l'écran
+    const dejaVues = new Set(Partie.d.notesGrillePrec || []);
+    for (const n of notesGrille) if (!dejaVues.has(n)) notifications.push(`📏 ${n}`);
+    Partie.d.notesGrillePrec = notesGrille.slice();
     if (notesGrille.length) Partie.d.noteMJ = [Partie.d.noteMJ, ...notesGrille.map(n => n + " (l'application a corrigé sa position sur la carte)")].filter(Boolean).join(" ");
   }
   const { texte: sansAides, aides } = extraireAides(extraireSuivi(brute, notifications));
+  aides.suggestions = suggestionsPossibles(aides.suggestions, aides.tour);
   // Attaque supplémentaire : pas plus d'attaques qu'autorisé (+1 pour une attaque d'action bonus ; Fougue double l'action)
   const parPerso = {};
   aides.jets = aides.jets.filter(j => {
@@ -1432,9 +1551,30 @@ function analyserReponse(brute) {
     const ft = Combat.finsDeTour(ordreFin.map(x => x.nom), ancienTour, tourDe);
     resultatsCombat.push(...ft.textes); jetsCombat.push(...ft.jets);
   }
+  // Ennemi arrivé en cours de combat, absent de la liste [INITIATIVE] du MJ : il n'agissait jamais. L'ordre complet de l'application le remplace.
+  if (ordreFin && aides.initiative?.length) {
+    const manquants = ordreFin.filter(x => Combat.trouver(x.nom) && !aides.initiative.some(n => sansAccentsMJ(n) === sansAccentsMJ(x.nom)));
+    if (manquants.length) {
+      // Liste remplacée seulement si l'ordre de l'application contient tous ceux du MJ (personnages compris)
+      if (aides.initiative.every(n => ordreFin.some(x => sansAccentsMJ(x.nom) === sansAccentsMJ(n)))) aides.initiative = ordreFin.map(x => x.nom);
+      Partie.d.noteMJ = [Partie.d.noteMJ, `Ordre d'initiative complet, calculé par l'application : ${ordreFin.map(x => `${x.nom} (${x.init})`).join(", ")}. ${manquants.map(x => x.nom).join(", ")} manquai${manquants.length > 1 ? "ent" : "t"} dans ta liste [INITIATIVE] : reprends cet ordre et fais-${manquants.length > 1 ? "les" : "le"} agir à ${manquants.length > 1 ? "leur" : "son"} tour.`].filter(Boolean).join(" ");
+    }
+  }
+  // Tour d'un ennemi passé sans qu'il agisse (ni attaque, ni capacité, ni sort) : on le signale au MJ (oubli fréquent)
+  if (ordreFin && tourDe && ancienTour && sansAccentsMJ(tourDe) !== sansAccentsMJ(ancienTour)) {
+    const noms = ordreFin.map(x => x.nom), i = noms.findIndex(n => sansAccentsMJ(n) === sansAccentsMJ(ancienTour)), j = noms.findIndex(n => sansAccentsMJ(n) === sansAccentsMJ(tourDe));
+    if (i >= 0 && j >= 0) {
+      const passes = [];
+      for (let k = (i + 1) % noms.length; k !== j; k = (k + 1) % noms.length) passes.push(noms[k]);
+      const ontAgi = new Set([...brute.matchAll(/\[(ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi)].map(m => sansAccentsMJ(m[2].split("|")[0].trim())));
+      const sautes = passes.filter(n => { const e = Combat.trouver(n); return e && e.pv > 0 && !ontAgi.has(sansAccentsMJ(n)) && !(e.etats || []).some(x => /inconscient|paralys|etourdi|neutralis|petrifi|endormi|rendu/i.test(sansAccentsMJ(x))) && !new RegExp(sansAccentsMJ(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(sansAccentsMJ(brute)); });
+      if (sautes.length) Partie.d.noteMJ = [Partie.d.noteMJ, `Tour passé sans agir : ${sautes.join(", ")} (ordre d'initiative). Si c'est un oubli, fais-${sautes.length > 1 ? "les" : "le"} agir maintenant avant de continuer.`].filter(Boolean).join(" ");
+    }
+  }
   // Le tour d'un personnage commence quand [TOUR] le nomme (ou le renomme après son tour fini) ; il dure jusqu'au suivant
   const fTour = ordreFin && tourDe && ficheParNom(Partie.d.fiches || [], tourDe);
   if (!ordreFin) Partie.d.tourPJ = null;
+  else if (fTour && reprise) Partie.d.tourPJ = reprise;
   else if (fTour && (!memePJ || nouveauTourMemePJ)) { Partie.d.tourPJ = { nom: fTour.nom, attaques: 0, autres: 0, bonus: false, actionsMax: 1 }; Partie.d.touchesEnAttente = {}; }
   // Sauvegardes créées par l'application (souffle, poison, mise à terre…) : boutons 🎲 pour les joueurs
   aides.jets.push(...jetsCombat);
@@ -1513,7 +1653,7 @@ Comment t'en servir :
 - S'ils s'écartent de l'intrigue, joue le jeu, puis ramène-la doucement vers eux (un messager, une trace, une conséquence des actions du méchant).
 - Tu peux adapter les étapes à leurs choix (ordre, lieux, alliés, façon de réussir), mais garde le but final, le méchant et ses motivations.
 - Dévoile les secrets et rebondissements seulement quand les joueurs les découvrent ou au moment prévu.
-- Quand le groupe termine l'étape en cours, ajoute [ETAPE] numéro de l'étape suivante [/ETAPE] (bloc invisible). Quand il arrive dans le lieu d'une étape, utilise la carte indiquée si elle convient.
+- Quand le groupe termine l'étape en cours, ajoute [ETAPE] numéro de l'étape suivante [/ETAPE] (bloc invisible). Ne saute JAMAIS une étape de toi-même (lieux, rencontres, indices, trésors) : fais-la jouer, même brièvement ; on ne la passe que si les joueurs choisissent clairement d'aller ailleurs (raconte alors ce qu'ils laissent derrière eux). Quand il arrive dans le lieu d'une étape, utilise la carte indiquée si elle convient.
 ${t.livre ? "- MONTÉE DE NIVEAU PAR JALONS : quand le livre indique que les personnages gagnent un niveau (souvent à la fin d'un chapitre ou d'une étape), applique-le pour chaque personnage avec [NIVEAU] Nom | nouveau niveau [/NIVEAU], même si l'XP ne suffit pas.\n" : ""}- FIN DE L'AVENTURE : quand le but final est atteint (le méchant vaincu, chassé ou mis hors d'état de nuire, l'objectif accompli), ne laisse pas l'histoire continuer sans fin. Raconte un ÉPILOGUE : ce que deviennent les lieux et les PNJ, la reconnaissance et les récompenses (or, objets, faveurs), donne l'XP de fin d'aventure avec [XP], puis ajoute à la toute fin [FIN_AVENTURE] résumé de l'aventure en 2 ou 3 phrases [/FIN_AVENTURE]. Ce bloc n'apparaît qu'UNE fois, à la vraie fin ; si le groupe échoue ou abandonne, raconte aussi une fin et utilise ce bloc.
 ${livre ? livre + "\n" : ""}`;
 }
@@ -1731,11 +1871,11 @@ function consignesRegles() {
 - 20 ET 1 NATURELS : sur un jet d'attaque, 20 naturel = coup critique (touche toujours), 1 naturel = raté automatique. ${maison
     ? "RÈGLE MAISON DE CETTE TABLE : sur les tests de caractéristique et les jets de sauvegarde aussi, un 20 naturel est une réussite remarquable et un 1 naturel un échec, quel que soit le total."
     : "Sur les tests de caractéristique et les jets de sauvegarde, il n'y a NI réussite NI échec automatique : seul le total compte face au DD (un 20 peut rater une tâche impossible ; tu peux juste rendre le moment plus spectaculaire)."}
-- INITIATIVE : au début d'un combat, demande un jet d'initiative à CHAQUE personnage joueur, un bloc par personnage : [JET] Nom | Initiative | +modificateur de Dextérité [/JET], puis ARRÊTE-TOI. Tu lances toi-même l'initiative des monstres. Avec les résultats, donne l'ordre complet dans [INITIATIVE] (du plus haut au plus bas) et commence le premier tour.
+- INITIATIVE : au début d'un combat, demande un jet d'initiative à CHAQUE personnage joueur, un bloc par personnage : [JET] Nom | Initiative | +modificateur de Dextérité [/JET], puis ARRÊTE-TOI. Tu lances toi-même l'initiative des monstres. SURPRISE : si les ennemis ne se doutaient de rien (embuscade réussie, porte enfoncée sur des gens occupés, Discrétion du groupe meilleure que leur Perception passive), ajoute [SURPRIS] Nom 1, Nom 2 (ou « tous ») [/SURPRIS] juste après [ENNEMIS] : l'application lance leur initiative avec désavantage. Si c'est le groupe qui est surpris, écris « Initiative avec désavantage » dans le type de chaque [JET] d'initiative. Avec les résultats, donne l'ordre complet dans [INITIATIVE] (du plus haut au plus bas) et commence le premier tour.
 - 0 POINT DE VIE : l'application gère l'inconscience, la mort sur le coup (dégâts restants ≥ PV maximum) et le compte des jets contre la mort (champ "jetsMort"). Au début de chaque tour d'un personnage inconscient, demande [JET] Nom | Jet de sauvegarde contre la mort | +0 [/JET] ; raconte ce que l'application annonce (stable, mort, ou relevé avec 1 PV). Ne tue jamais un personnage joueur toi-même.
-- REPOS COURT (au moins 1 heure de calme) : termine-le par [REPOS] court [/REPOS]. Chaque personnage peut dépenser des dés de vie ("desVie", ex. "2/3 d10") : demande combien, puis un bloc [JET] Nom | Dé de vie | 1d10+modificateur de Constitution [/JET] par dé ; l'application ajoute les PV et retire les dés. L'occultiste récupère ses emplacements de pacte.
+- REPOS COURT (au moins 1 heure de calme) : termine-le par [REPOS] court [/REPOS]. Chaque personnage peut dépenser des dés de vie ("desVie", ex. "2/3 d10") : demande combien, puis un bloc [JET] Nom | Dé de vie | 1d10+modificateur de Constitution [/JET] par dé ; l'application ajoute les PV et retire les dés. L'occultiste récupère ses emplacements de pacte ; le magicien utilise d'office sa Restauration arcanique (l'application rend les emplacements). Le repos fait passer le temps : la concentration et les sorts plus courts que le repos prennent fin.
 - REPOS LONG (8 heures, un seul par 24 heures ; interrompu par plus d'une heure de combat ou d'effort) : termine-le par [REPOS] long [/REPOS] ; l'application rend tous les PV, la moitié des dés de vie, les emplacements et les capacités, et retire un niveau d'épuisement (il faut au moins 1 PV au début du repos). Un repos ne fait JAMAIS monter de niveau.
-- SORTS DES PERSONNAGES JOUEURS : quand un personnage lance un sort, écris [SORT] Lorien | Boule de feu | 3 | Gobelin 1, Gobelin 2 [/SORT] (nom exact, niveau d'emplacement voulu, cibles), avec « | rituel » en 5e champ pour un rituel, puis ARRÊTE-TOI. L'application vérifie qu'il connaît ou a préparé le sort, dépense l'emplacement, gère la concentration, fait les jets d'attaque de sort ou les sauvegardes (DD de ses sorts), lance les dégâts ou les soins (niveau supérieur et tours de magie compris) et les applique ; elle t'envoie le résultat à raconter. Ne décompte jamais toi-même les emplacements. Un sort absent du SRD passe aussi par [SORT] (avec son niveau) : l'application dépense l'emplacement et tu décris son effet.
+- SORTS DES PERSONNAGES JOUEURS : quand un personnage lance un sort, écris [SORT] Lorien | Boule de feu | 3 | Gobelin 1, Gobelin 2 [/SORT] (nom exact, niveau d'emplacement voulu, cibles), avec « | rituel » en 5e champ pour un rituel, puis ARRÊTE-TOI. L'application vérifie qu'il connaît ou a préparé le sort, dépense l'emplacement, gère la concentration, fait les jets d'attaque de sort ou les sauvegardes (DD de ses sorts), lance les dégâts ou les soins (niveau supérieur et tours de magie compris) et les applique ; elle t'envoie le résultat à raconter. Ne décompte jamais toi-même les emplacements. Un sort absent du SRD passe aussi par [SORT] (avec son niveau) : l'application dépense l'emplacement et tu décris son effet. Les tours de magie aussi, même sans dégâts (Stabilisation, Assistance, Lumière…) : [SORT] Hilda | Stabilisation | 0 | Aldric [/SORT] ; sans ce bloc, l'effet n'est pas appliqué.
 - CONCENTRATION : un lanceur de sorts ne maintient qu'UN SEUL sort de concentration à la fois ; en lancer un autre met fin au premier. Note « Concentration : nom du sort » dans ses états. Quand il subit des dégâts, demande [JET] Nom | Sauvegarde de Constitution (concentration) | +X [/JET] ; le DD est 10 ou la moitié des dégâts si c'est plus. S'il rate, tombe inconscient ou est neutralisé, le sort prend fin.
 - RÉACTIONS : chaque créature a UNE réaction par round. Pendant le tour d'un monstre, dès qu'un personnage joueur peut réagir (attaque d'opportunité quand un ennemi sort de son allonge sans se désengager, sort Bouclier ou Représailles infernales quand il est touché, Feuille morte quand il tombe…), ARRÊTE le tour du monstre à ce moment précis : décris la situation, demande au joueur s'il réagit, mets son nom dans [TOUR], puis reprends le tour du monstre après sa réponse. Les monstres ont aussi leurs attaques d'opportunité contre les personnages.
 - SURPRISE : quand un combat commence par une embuscade ou une attaque discrète, compare la Discrétion de ceux qui se cachent (demande [JET] Nom | Discrétion | +X aux personnages joueurs) à la Perception passive des autres (champ "perceptionPassive" des fiches, ou 10 + Sagesse pour les monstres). Une créature surprise ne peut ni agir ni réagir pendant son premier tour ; dis-le clairement aux joueurs concernés.
@@ -1799,7 +1939,7 @@ const CONSIGNES_MENEUR = `[RÈGLES DE MENEUR — TRÈS IMPORTANT, elles passent 
 - Sois bref : 3 à 6 phrases au total (environ 120 mots au maximum, dialogues des PNJ compris). Seule la toute première scène d'une campagne, ou l'arrivée dans un lieu important, peut être plus longue.
 - Termine TOUJOURS en rendant la main : pose une question à un PJ précis (« Varga, que fais-tu ? ») ou au groupe (« Que faites-vous ? »), et mets ce nom (ou « Groupe ») dans le bloc [TOUR].
 - Hors combat, donne la parole à tour de rôle : si un PJ ne s'est pas exprimé depuis un moment, adresse-toi à lui.
-- En combat : le tour d'un PJ comprend son DÉPLACEMENT, son ACTION, peut-être une ACTION BONUS et une petite interaction (dégainer, ouvrir une porte, parler), dans l'ordre qu'il veut, et il peut le jouer en PLUSIEURS messages (« je m'approche du gobelin », puis « je l'attaque », puis « je recule »). Résous ce qu'il annonce ; s'il lui reste son action (voir [TOUR EN COURS]), GARDE [TOUR] sur lui et rappelle-lui en une phrase ce qui lui reste (« Il te reste ton action et 4,5 m de déplacement. ») avec des [SUGGESTIONS] adaptées. Son tour se termine quand il a utilisé son action et n'annonce plus rien d'autre, ou quand il dit qu'il a fini (« je finis mon tour », « c'est tout ») : alors seulement, fais agir les monstres et PNJ qui suivent dans l'ordre d'initiative, puis ARRÊTE-TOI dès qu'arrive le tour d'un PJ ; mets son nom dans [TOUR] et l'ordre complet dans [INITIATIVE]. Ne refuse jamais un déplacement parce qu'il n'a pas encore agi, ni une action parce qu'il s'est déjà déplacé.
+- En combat : le tour d'un PJ comprend son DÉPLACEMENT, son ACTION, peut-être une ACTION BONUS et une petite interaction (dégainer, ouvrir une porte, parler), dans l'ordre qu'il veut, et il peut le jouer en PLUSIEURS messages (« je m'approche du gobelin », puis « je l'attaque », puis « je recule »). Résous ce qu'il annonce ; s'il lui reste son action (voir [TOUR EN COURS]), GARDE [TOUR] sur lui et rappelle-lui en une phrase ce qui lui reste (« Il te reste ton action et 4,5 m de déplacement. ») avec des [SUGGESTIONS] adaptées. Son tour se termine quand il a utilisé son action et n'annonce plus rien d'autre (rien après, pas de « puis… », « ensuite… »), ou quand il dit qu'il a fini (« je finis mon tour », « c'est tout ») : NE LUI DEMANDE PAS s'il veut encore bouger ou finir son tour (cela fait perdre un échange à chaque tour ; il annonce lui-même déplacement et action bonus dans son message), enchaîne directement. Alors seulement, fais agir les monstres et PNJ qui suivent dans l'ordre d'initiative, puis ARRÊTE-TOI dès qu'arrive le tour d'un PJ ; mets son nom dans [TOUR] et l'ordre complet dans [INITIATIVE]. Ne refuse jamais un déplacement parce qu'il n'a pas encore agi, ni une action parce qu'il s'est déjà déplacé.
 - Si tu reçois « [TOUR DE TABLE] » avec les actions de plusieurs PJ, résous-les toutes dans un ordre logique en racontant brièvement ce qui arrive à chacun (6 à 10 phrases au total), puis rends la main au groupe ou au PJ concerné.`;
 
 const CONSIGNES_SUIVI = `[SUIVI DES PERSONNAGES ET DU CARNET — OBLIGATOIRE, blocs jamais lus à voix haute]
@@ -1808,7 +1948,7 @@ const CONSIGNES_SUIVI = `[SUIVI DES PERSONNAGES ET DU CARNET — OBLIGATOIRE, bl
 - Fiches : seulement pour un autre changement durable (capacité ou langue gagnée, sort appris, correction d'une erreur), ajoute le bloc [FICHES] avec le JSON COMPLET de TOUS les personnages joueurs (garde les champs existants), sur ce modèle :
 [FICHES][{"nom":"Lorien","peuple":"Demi-elfe","classe":"Paladin","niveau":1,"historique":"Noble","alignement":"Loyal bon","pv":12,"pvMax":12,"desVie":"1/1 d10","ca":18,"caracs":{"FOR":16,"DEX":10,"CON":14,"INT":8,"SAG":12,"CHA":16},"sauvegardes":["Sagesse +3","Charisme +5"],"competences":["Athlétisme +5","Persuasion +5"],"capacites":["Sens divin : …","Imposition des mains : 5 PV de soins par jour"],"sorts":[],"emplacements":"","inventaire":["Cotte de mailles","Épée longue","Bouclier"],"po":25,"etats":[],"sousClasse":"","langues":["Commun","Elfique"],"perceptionPassive":11,"inspiration":false,"sens":"vision dans le noir 18 m","resistances":[]}][/FICHES] (pv, pvMax, pvTemp, niveau, ca, ressources, jetsMort et epuisement sont tenus par l'application : ne les change pas dans ce bloc)
 - Montée de niveau : quand l'histoire le justifie (fin d'une étape importante), annonce-le et ajoute [NIVEAU] Nom | nouveau niveau [/NIVEAU]. L'application guide alors le joueur puis t'envoie ses choix : ne modifie pas la fiche toi-même avant.
-- Carnet : quand un objectif apparaît ou change d'état : [QUETE] Objectif | en cours, accomplie ou échouée | précision courte [/QUETE]. Quand le groupe rencontre un personnage important : [PNJ] Nom | qui il est et ce qu'on sait de lui [/PNJ]. Quand il découvre un lieu : [LIEU] Nom | description courte [/LIEU].`;
+- Carnet : quand un objectif apparaît ou change d'état : [QUETE] Objectif | en cours, accomplie ou échouée | précision courte [/QUETE]. Quand le groupe rencontre un personnage important : [PNJ] Nom | qui il est et ce qu'on sait de lui ; situation actuelle ; voix : rôle [/PNJ]. Mets cette ligne à jour dès que sa situation change (ligoté, prisonnier, en fuite, mort, parti) et relis le carnet avant de le faire agir, pour ne jamais te contredire (un prisonnier ligoté ne tient pas d'arme). Un même PNJ garde TOUJOURS le même rôle de voix toute la partie (celui noté dans le carnet). Quand il découvre un lieu : [LIEU] Nom | description courte [/LIEU].`;
 
 const CONSIGNE_XP = `- Expérience (règle de cette table) : on monte de niveau avec les points d'expérience (PX), jamais avec le bloc [NIVEAU]. Quand le groupe vainc des ennemis (PX du Manuel des monstres selon leur facteur de puissance), réussit un objectif ou surmonte une épreuve, ajoute [XP] Groupe | total [/XP] (partagé à parts égales) ou [XP] Nom | nombre [/XP] pour un seul personnage. L'application compte les PX ("xp" dans la fiche) et lance la montée de niveau au bon moment.
 `;
@@ -1835,8 +1975,58 @@ function avecEtat(prompt) {
   const etat = vivants.length
     ? `COMBAT EN COURS — round ${Partie.d.round || 1}${Partie.d.tourPJ ? `, tour de ${Partie.d.tourPJ.nom}` : ""} ; ennemis encore debout : ${vivants.map(e => e.nom).join(", ")} (PV, états et règles : voir les blocs de combat plus haut).`
     : "Aucun combat en cours.";
+  // Tout le groupe à 0 PV : pas de jets contre la mort à la chaîne, le MJ décide de la suite (capture le plus souvent)
+  const fiches = Partie.d.fiches || [];
+  const groupeATerre = vivants.length && fiches.length && fiches.every(f => (f.pv ?? 1) <= 0);
+  const defaite = groupeATerre ? `\n[GROUPE HORS DE COMBAT] Tous les personnages sont à 0 PV. Ne demande plus de jets contre la mort à la suite : un seul par personnage au début de SON tour, et seulement si les ennemis le laissent agoniser. Décide plutôt ce que font les ennemis, selon leur caractère : le plus souvent ils les désarment, les ligotent et les gardent prisonniers (pour une rançon, un interrogatoire, les vendre…), parfois ils les abandonnent pour morts. Stabilise les personnages capturés ([ETAT] Nom | Stable [/ETAT]), termine le combat par [FIN_COMBAT] [/FIN_COMBAT], puis raconte leur réveil à 1 PV ([SOINS] Nom | 1 [/SOINS] pour chacun, après quelques heures) et la situation : la partie continue (évasion, sauvetage, négociation).` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${defaite}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
+}
+
+// ---------- Relecture : mots anglais glissés dans le récit ----------
+// Le livre est en anglais et le modèle laisse parfois passer un mot (« swallowed », « shoulder »). On repère les mots
+// anglais courants ; s'il y en a, une relecture rapide corrige seulement ces passages (sinon aucun délai ajouté).
+const MOTS_ANGLAIS = new Set(("the and with his her she they them their your yours from into this that these those was were been have has had " +
+  "would could should will what which who whom when where while there then than just only very also back down over after before because " +
+  "through without against upon shoulder swallowed reinforced scrawled hallway deck stairs sword shield goblin wizard captain ship crew " +
+  "guard guards room door doors chest window floor wall walls dagger blade knife spell spells smuggler smugglers ghost haunted " +
+  "house cellar sea boat lantern tower however though although maybe yes yeah").split(" "));
+const MOTS_FRANCAIS_EN_W = /^(wagon|wagons|week-end|week-ends|kiwi|kiwis|whisky|western|westerns|watt|watts|wapiti|clown|clowns|show|shows|sandwich|sandwichs|tramway|interview|bowling|cow-boy|cow-boys|squaw|crawl|swing|ouest|wyverne|wyvernes|kobold)$/;
+const MOTS_FRANCAIS_EN_ING = /^(parking|camping|meeting|smoking|pressing|shampooing|brushing|marketing|ring|sterling|pudding|lifting)$/;
+function anglaisSuspects(texte) {
+  // Mots en minuscules seulement : un nom propre (« Bloody Bjorn », « Sea Ghost ») n'est pas une faute
+  const mots = (texte || "").match(/(?<![A-Za-zÀ-ÿ])[a-zà-ÿ]+(?:-[a-zà-ÿ]+)*/g) || [];
+  return [...new Set(mots.filter(m => MOTS_ANGLAIS.has(m)
+    || (/^[a-z]{3,}ing$/.test(m) && !MOTS_FRANCAIS_EN_ING.test(m))
+    || /^[a-z]{4,}ly$/.test(m)
+    || (/w/.test(m) && !MOTS_FRANCAIS_EN_W.test(m))))];
+}
+async function relireFrancais(segments) {
+  const aRelire = (segments || []).map((g, i) => ({ i, t: g.texte || "" })).filter(x => anglaisSuspects(x.t).length);
+  if (!aRelire.length) return;
+  const r = Reglages.lire();
+  const consigne = `Tu relis le texte d'un jeu de rôle en français. Pour chaque passage du tableau JSON ci-dessous, remplace les mots anglais par leur équivalent français naturel et corrige les fautes d'orthographe évidentes. Ne change RIEN d'autre (ni le sens, ni le style, ni la ponctuation, ni les noms propres comme « Bloody Bjorn » ou « Sea Ghost »). Réponds uniquement par un tableau JSON de chaînes, de même longueur et dans le même ordre.\n${JSON.stringify(aRelire.map(x => x.t))}`;
+  try {
+    const ctrl = new AbortController(), minuteur = setTimeout(() => ctrl.abort(), 6000);
+    // Réflexion minimale (≈ 1 s au lieu de 7 à 10 s) ; un modèle qui ne connaît pas ce réglage est rappelé sans lui
+    const appel = config => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(r.modele || MJ.GEMINI_MODEL_DEFAUT)}:generateContent`, {
+      method: "POST", signal: ctrl.signal,
+      headers: { "Content-Type": "application/json", "x-goog-api-key": r.gemini },
+      body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: consigne }] }], generationConfig: { responseMimeType: "application/json", ...config } }),
+    });
+    let rep = await appel({ thinkingConfig: { thinkingLevel: "minimal" } });
+    if (rep.status === 400) rep = await appel({});
+    clearTimeout(minuteur);
+    if (!rep.ok) return;
+    const j = await rep.json();
+    const corr = JSON.parse(j.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "[]");
+    if (!Array.isArray(corr) || corr.length !== aRelire.length) return;
+    aRelire.forEach((x, k) => {
+      const t = String(corr[k] || "").trim();
+      // Garde-fou : une « correction » trop différente (texte réécrit ou tronqué) est ignorée
+      if (t && Math.abs(t.length - x.t.length) < Math.max(40, x.t.length * 0.25)) segments[x.i].texte = t;
+    });
+  } catch { /* hors ligne, délai dépassé ou réponse illisible : on garde le texte tel quel */ }
 }
 
 // ---------- Un tour de MJ ----------
@@ -1847,7 +2037,11 @@ async function jouerTour(prompt, action) {
   const dejaFinie = !!Partie.d.trame?.terminee;
   // Tours passés sur l'étape en cours (hors combat : un long combat n'est pas une histoire qui piétine)
   if (Partie.d.trame && !dejaFinie && !enCombat()) Partie.d.trame.toursEtape = (Partie.d.trame.toursEtape || 0) + 1;
+  // Suite automatique (résultats lancés par l'application) : c'est la continuation du même moment du combat
+  suiteApplication = /^\[RÉSULTATS LANCÉS PAR L'APPLICATION/.test(action || "");
   const res = analyserReponse(brute);
+  suiteApplication = false;
+  await relireFrancais(res.segments);
   // Journal de combat ; bilan quand le combat se termine
   let bilanCombat = null;
   try { if (typeof Journal !== "undefined") bilanCombat = Journal.apres(res, action); } catch (e) { console.warn("Journal :", e); }
@@ -1867,7 +2061,7 @@ async function jouerTour(prompt, action) {
 }
 
 // ---------- Mémoire longue : chronique et « Précédemment dans… » ----------
-const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
+const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
 const lignesHistorique = () => Partie.d.historique.split("\n").filter(Boolean);
 const toursNonResumes = () => lignesHistorique().slice(Partie.d.chroniqueLignes || 0).filter(l => l.startsWith("MJ:")).length;
 let chroniqueEnCours = null;

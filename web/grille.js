@@ -477,7 +477,9 @@ const Grille = {
     const d = this.distance(a, b, nom), T = this.aDisposition(nom) && this.terrain(nom);
     if (!T) return d;
     const A = this.celluleDe(a, nom), B = this.celluleDe(b, nom);
-    if (this.secteur(T, A.c, A.r) !== this.secteur(T, B.c, B.r)) return Infinity;
+    // Pièces différentes : seulement si l'un des deux se tient dans l'embrasure d'une porte ouverte (il touche les deux pièces)
+    const embrasure = ({ c, r }) => T.objets.some(o => o.type === "porte" && !o.seg && o.c === c && o.r === r && this.etatPorte(T, o) === "ouverte");
+    if (this.secteur(T, A.c, A.r) !== this.secteur(T, B.c, B.r) && !embrasure(A) && !embrasure(B)) return Infinity;
     const dh = Math.round(Math.abs(this.hauteur(T, A.c, A.r) - this.hauteur(T, B.c, B.r)) / CASE) * CASE;
     return Math.max(d, dh);
   },
@@ -596,7 +598,7 @@ const Grille = {
       if (ch && !ch.atteint) {
         const der = cases[cases.length - 1];
         Object.assign(p, this.centreDe(der.c, der.r, nomCarte));
-        notes.push(`${p.nom} ne peut pas atteindre l'endroit voulu (mur, porte verrouillée, vide ou dénivelé à escalader) : il s'arrête au plus près`);
+        notes.push(`${p.nom} ne peut pas atteindre l'endroit voulu (mur, porte verrouillée, vide ou dénivelé à escalader) : arrêt au plus près`);
       }
       const d = cases ? cases[cases.length - 1].cout : this.distance(ancien, p, nomCarte);
       if (!d) continue;
@@ -619,7 +621,7 @@ const Grille = {
             Object.assign(p, this.depuisMetres(P.X + (Q.X - P.X) * r2, P.Y + (Q.Y - P.Y) * r2, nomCarte));
             parcouru = Math.floor(reste / CASE) * CASE;
           }
-          notes.push(`${p.nom} ne peut parcourir que ${metresTexte(max)} ce tour-ci (vitesse ${metresTexte(v)}${fonce ? ", en fonçant" : ""}${difficile ? ", terrain difficile ou escalade comptés double" : ""}) : il s'arrête après ${metresTexte(deja + parcouru)}`);
+          notes.push(`${p.nom} ne peut parcourir que ${metresTexte(max)} ce tour-ci (vitesse ${metresTexte(v)}${fonce ? ", en fonçant" : ""}${difficile ? ", terrain difficile ou escalade comptés double" : ""}) : arrêt après ${metresTexte(deja + parcouru)}`);
         }
         budgets[k] = deja + parcouru;
       }
@@ -701,7 +703,7 @@ const Grille = {
     if (tourDe) delete budgets[sansAccentsG(ficheParNom(Partie.d.fiches || [], tourDe)?.nom || tourDe)];
     // Escaliers vers un autre étage (autre carte)
     if (T) {
-      const e = this.changerEtage(nomCarte, T, positions, avant, enCombat, etages);
+      const e = this.changerEtage(nomCarte, T, positions, avant, enCombat, etages, texte);
       if (etages.length) Partie.d.noteMJ = [Partie.d.noteMJ, ...etages.map(n => n + ".")].filter(Boolean).join(" ");
       nomCarte = e.nom; res.positions = positions = e.positions;
     }
@@ -722,7 +724,7 @@ const Grille = {
     const d = this.entre(attaquant, cible);
     if (d == null) return null;
     const ldv = this.ligneDeVue(attaquant, cible);
-    if (!ldv.vue) return { impossible: true, texte: `${attaquant} ne voit pas ${cible} (mur ou porte fermée entre eux)` };
+    if (!ldv.vue) return { impossible: true, texte: ldv.etage ? `${attaquant} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${attaquant} ne voit pas ${cible} (mur ou porte fermée entre eux)` };
     const res = this._porteeArme(attaquant, cible, nomArme, distanceArme, d);
     if (res && !res.impossible && ldv.abri) { res.abri = 2; res.texte += " ; cible derrière un obstacle : demi-abri (+2 CA)"; }
     return res;
@@ -746,7 +748,7 @@ const Grille = {
   porteeSort(lanceur, cible, porteeTexte) {
     const d = this.entre(lanceur, cible);
     if (d == null || !porteeTexte) return null;
-    if (sansAccentsG(lanceur) !== sansAccentsG(cible) && !this.ligneDeVue(lanceur, cible).vue) return `${lanceur} ne voit pas ${cible} (mur ou porte fermée entre eux)`;
+    if (sansAccentsG(lanceur) !== sansAccentsG(cible)) { const l = this.ligneDeVue(lanceur, cible); if (!l.vue) return l.etage ? `${lanceur} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${lanceur} ne voit pas ${cible} (mur ou porte fermée entre eux)`; }
     const t = sansAccentsG(porteeTexte);
     // « personnelle (cône de 4,50 m) » : la zone part du lanceur ; « personnelle » seule : pas de cible à vérifier
     const max = /contact/.test(t) ? 1.5 : parseFloat((t.match(/(\d+(?:,\d+)?)\s*m\b/) || [])[1]?.replace(",", ".") || "NaN");
@@ -971,18 +973,22 @@ Object.assign(Grille, {
     const { cols, rows } = T, n = cols * rows;
     const grimpe = /grimpe|escalad|saute|descend|se laisse tomber|vole|leviti/.test(texte);
     const cout = new Float32Array(n).fill(Infinity), prec = new Int32Array(n).fill(-1);
+    // Poids de recherche = coût réel + détour : on évite d'ouvrir une porte fermée quand on peut la contourner
+    // (le coût réel, lui, sert au budget de déplacement)
+    const poids = new Float32Array(n).fill(Infinity), DETOUR_PORTE = 4 * CASE;
+    const portesCases = new Set((T.objets || []).filter(o => o.type === "porte" && this.etatPorte(T, o) === "fermee").map(o => o.r * cols + o.c));
     // Trou apparu pendant la partie (plancher effondré) : on peut le franchir d'un saut si le MJ le raconte
     const saute = /saute|bondit|bond\b|elan/.test(texte), trou = (c, r) => saute && !!T.etat?.vides?.includes(r * cols + c);
     const passable = (c, r) => { const t = this.typeCase(T, c, r); return (t !== "#" && t !== "L" && t !== "v") || trou(c, r); };
     const depart = A.r * cols + A.c;
     if (A.c < 0 || A.r < 0 || A.c >= cols || A.r >= rows) return null;
-    cout[depart] = 0;
+    cout[depart] = 0; poids[depart] = 0;
     const tas = [[0, depart]];
     const pousser = x => { tas.push(x); let i = tas.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (tas[p][0] <= tas[i][0]) break; [tas[p], tas[i]] = [tas[i], tas[p]]; i = p; } };
     const tirer = () => { const h = tas[0], d = tas.pop(); if (tas.length) { tas[0] = d; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < tas.length && tas[l][0] < tas[m][0]) m = l; if (r < tas.length && tas[r][0] < tas[m][0]) m = r; if (m === i) break; [tas[m], tas[i]] = [tas[i], tas[m]]; i = m; } } return h; };
     while (tas.length) {
       const [k, i] = tirer();
-      if (k > cout[i]) continue;
+      if (k > poids[i]) continue;
       const c = i % cols, r = (i / cols) | 0;
       for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
         if (!dc && !dr) continue;
@@ -997,11 +1003,13 @@ Object.assign(Grille, {
         const j = rr * cols + cc;
         let pas = (trou(cc, rr) ? 2 : TYPES_TERRAIN[this.typeCase(T, cc, rr)]?.cout || 1) * CASE;
         if (dh > 1.5) pas *= 2;
-        if (cout[i] + pas < cout[j]) { cout[j] = cout[i] + pas; prec[j] = i; pousser([cout[j], j]); }
+        let detour = portesCases.has(j) && j !== B.r * cols + B.c ? DETOUR_PORTE : 0;
+        if (T.segs && this.portesCoupees(T, c - 0.5, r - 0.5, cc - 0.5, rr - 0.5).some(o => this.etatPorte(T, o) === "fermee")) detour += DETOUR_PORTE;
+        if (poids[i] + pas + detour < poids[j]) { poids[j] = poids[i] + pas + detour; cout[j] = cout[i] + pas; prec[j] = i; pousser([poids[j], j]); }
       }
       // Passage relié : escalier, échelle, tunnel vers un autre secteur (une case de déplacement)
       const j = T.liens[i];
-      if (j !== undefined && cout[i] + CASE < cout[j]) { cout[j] = cout[i] + CASE; prec[j] = i; pousser([cout[j], j]); }
+      if (j !== undefined && poids[i] + CASE < poids[j]) { poids[j] = poids[i] + CASE; cout[j] = cout[i] + CASE; prec[j] = i; pousser([poids[j], j]); }
     }
     // Case visée inaccessible : la case accessible la plus proche
     let fin = B.r * cols + B.c, atteint = B.c >= 0 && B.r >= 0 && B.c < cols && B.r < rows && cout[fin] < Infinity;
@@ -1228,9 +1236,14 @@ Object.assign(Grille, {
     const a = T && this.pion(nomA, positions), b = T && this.pion(nomB, positions);
     if (!a || !b) return { vue: true, abri: 0 };
     const A = this.celluleDe(a, nom), B = this.celluleDe(b, nom);
-    if (this.secteur(T, A.c, A.r) !== this.secteur(T, B.c, B.r)) return { vue: false, abri: 0 };
+    const cases = casesEntre(A.c, A.r, B.c, B.r);
+    // Pièces différentes : on ne se voit qu'à travers une porte ouverte (ou si l'un des deux se tient dans l'embrasure)
+    if (this.secteur(T, A.c, A.r) !== this.secteur(T, B.c, B.r)) {
+      const porteOuverte = ([c, r]) => T.objets.some(o => o.type === "porte" && !o.seg && o.c === c && o.r === r && this.etatPorte(T, o) === "ouverte");
+      if (![[A.c, A.r], [B.c, B.r], ...cases].some(porteOuverte)) return { vue: false, abri: 0 };
+    }
     if (T.segs && this.bloqueSeg(T, A.c - 0.5, A.r - 0.5, B.c - 0.5, B.r - 0.5, "vue")) return { vue: false, abri: 0 };
-    const entre = casesEntre(A.c, A.r, B.c, B.r).map(([c, r]) => this.typeCase(T, c, r));
+    const entre = cases.map(([c, r]) => this.typeCase(T, c, r));
     if (entre.some(t => this.bloqueVue(t))) return { vue: false, abri: 0 };
     return { vue: true, abri: entre.some(t => TYPES_TERRAIN[t]?.abri) ? 2 : 0 };
   },
@@ -1430,8 +1443,16 @@ Object.assign(Grille, {
     return true;
   },
   // Pions arrivés sur un passage vers une autre carte pendant ce tour : changement d'étage
-  changerEtage(nomCarte, T, positions, avant, enCombat, notes) {
+  changerEtage(nomCarte, T, positions, avant, enCombat, notes, texte = "") {
     const partis = [];
+    // En combat, un pion posé sur un escalier ou une écoutille ne change d'étage que si le récit dit qu'il y passe
+    // (sinon le MJ l'a seulement placé près d'un adversaire, et la case se trouvait être le passage)
+    const tx = sansAccentsG(texte || "");
+    const yPasse = p => {
+      const prenom = sansAccentsG(p.nom).split(" ")[0];
+      const autour = (tx.match(new RegExp(`${prenom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^.!?]{0,160}`, "g")) || []).join(" ");
+      return /(descend|monte|escalier|ecoutille|echelle|trappe|s.enfui|fui|s.engouffr|disparai|plonge|dans la cale|sur le pont|etage)/.test(autour);
+    };
     for (const p of positions) {
       const { c, r } = this.celluleDe(p, nomCarte);
       const o = T.objets.find(x => x.c === c && x.r === r && this.lienExterne(x, nomCarte));
@@ -1440,6 +1461,7 @@ Object.assign(Grille, {
       if (!ancien) continue;
       const A = this.celluleDe(ancien, nomCarte);
       if (A.c === c && A.r === r) continue;       // déjà dessus avant ce tour : il n'a pas pris l'escalier
+      if (enCombat && !yPasse(p)) continue;
       partis.push({ p, o, lien: this.lienExterne(o, nomCarte) });
     }
     if (!partis.length) return { positions, nom: nomCarte };
