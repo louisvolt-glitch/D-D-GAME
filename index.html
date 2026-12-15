@@ -479,11 +479,11 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=b35be3d2"></script>
-<script src="web/regles.js?v=9a1368cb"></script>
-<script src="web/combat.js?v=b2932301"></script>
-<script src="web/journal.js?v=08e91724"></script>
-<script src="web/grille.js?v=c2daa7d6"></script>
+<script src="web/moteur.js?v=d3752d2e"></script>
+<script src="web/regles.js?v=9332ce3d"></script>
+<script src="web/combat.js?v=2b3df90a"></script>
+<script src="web/journal.js?v=51efa5bc"></script>
+<script src="web/grille.js?v=e55318ce"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=443b5a65"></script>
@@ -1202,6 +1202,15 @@ async function lancerJetGuide(i) {
   if (notes.length && res.verdict) res.verdict.pourMJ = `${res.verdict.pourMJ} ; ${notes.join(" ; ")}`;
   else if (notes.length) res.verdict = { bon: true, texte: "", pourMJ: notes.join(" ; ") };
   j.resultat = res;
+  // Attaque d'arme qui touche : le jet de dégâts est ajouté tout de suite (un aller-retour avec le MJ de moins).
+  // Pas pour un paladin (châtiment divin à décider) ni si le MJ a déjà demandé ces dégâts.
+  if (type === "attaque" && res.verdict?.bon && f && ennemi && !j.horsPortee && !res.echecAuto) {
+    const calc = calculerAttaque(f, j.nom);
+    const deja = guide.jets.some(x => x !== j && memeNom(x.perso, j.perso) && typeJet(x.nom) === "degats" && !x.resultat);
+    const smite = /chatiment divin/.test(sansAccents((f.capacites || []).join(" ")));
+    if (calc && !calc.sort && calc.degats && calc.arme !== "mains nues" && !deja && !smite)
+      guide.jets.push({ perso: j.perso, nom: `Dégâts — ${calc.arme}`, expr: calc.degats, cible: j.cible, auto: true });
+  }
   Journal.ajouter(`🎲 ${j.perso} — ${j.nom} : ${res.echecAuto ? "échec automatique" : res.total}${res.verdict?.texte ? ` → ${res.verdict.texte}` : ""}`);
   Partie.ajouterHistorique(`Jet (Table): ${j.perso} — ${j.nom} = ${res.total}`); Partie.sauver();
   // Dés 3D : le dé roule sur la table avant que le grand résultat s'affiche
@@ -1410,7 +1419,14 @@ function etapesPersonnage(c) {
 }
 const sansAccents = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[-'’()]/g, " ").replace(/\s+/g, " ").trim();
 
+// Questions au féminin pour un personnage féminin (« Quel âge a-t-elle ? ») ; « Que lui est-il arrivé » reste impersonnel
 function questionCourante() {
+  const q = questionBrute(), f = choixCourant().genre === "femme";
+  if (!f || !q) return q;
+  const accorder = t => typeof t === "string" ? t.replace(/(?<!est)-(t-)?il\b/g, "-$1elle").replace(/\bIl reçoit\b/g, "Elle reçoit").replace(/\bil parle\b/g, "elle parle") : t;
+  return { ...q, titre: accorder(q.titre), aide: accorder(q.aide) };
+}
+function questionBrute() {
   const c = choixCourant(), etapes = etapesPersonnage(c);
   prep.q = Math.min(prep.q, etapes.length - 1);
   const etape = etapes[prep.q];
@@ -1467,7 +1483,7 @@ function questionCourante() {
     case "peuple": return { etape, titre: "Quel est le peuple de ton personnage ?",
       aide: "Chaque peuple donne des bonus de caractéristiques et des capacités. Exemple : un nain est robuste, un elfe est agile.",
       options: REGLES.peuples.map(p => ({ id: p.id, nom: p.nom, desc: p.desc })) };
-    case "sousRace": return { etape, titre: peuple.titreSousRace ? `${peuple.titreSousRace} ?` : `Quelle sorte de ${peuple.nom.toLowerCase()} ?`,
+    case "sousRace": return { etape, titre: peuple.titreSousRace ? `${peuple.titreSousRace} ?` : `Quelle sorte ${/^[aeiouyéèêh]/i.test(peuple.nom) ? "d'" : "de "}${peuple.nom.toLowerCase()} ?`,
       aide: peuple.id === "drakeide" ? "La couleur de ton ancêtre dragon détermine ton souffle et ta résistance." : "Chaque variante ajoute son propre bonus.",
       options: peuple.sousRaces.map(x => ({ id: x.id, nom: x.nom, desc: x.desc })) };
     case "classe": {
@@ -1484,7 +1500,7 @@ function questionCourante() {
       options: REGLES.alignements.map(a => ({ id: a.id, nom: a.nom, desc: a.desc, conseil: a.id === peuple.alignement })) };
     case "nom": return { etape, titre: "Comment s'appelle ton personnage ?", libre: true,
       aide: `Choisis une idée de nom ${peuple.nom.toLowerCase()}, ou dis le tien avec 🎙️.`,
-      options: peuple.noms.map(n => ({ id: n, nom: n, desc: "" })) };
+      options: peuple.noms.filter((n, i) => c.genre === "femme" ? i % 2 === 1 : c.genre === "homme" ? i % 2 === 0 : true).map(n => ({ id: n, nom: n, desc: "" })) };
     case "passe": return { etape, titre: "Que lui est-il arrivé avant l'aventure ?", libre: true,
       aide: `Raconte son passé en une ou deux phrases avec 🎙️, ou choisis une idée pour un ${(hist?.nom || "aventurier").toLowerCase()}. Exemple : « Mon village a brûlé et je cherche le coupable. »`,
       options: (hist?.passes || []).map(t => ({ id: t, nom: t, desc: "" })) };
@@ -1620,7 +1636,7 @@ function repondreVoix(texte) {
 function dessinerQuestion() {
   const e = $("ecranGroupe"), c = choixCourant();
   const etapes = etapesPersonnage(c);
-  const entete = `<div class="progression">Aventurier ${prep.i + 1} sur ${prep.n} · ${prep.q < etapes.length - 1 ? `Question ${prep.q + 1} sur ${etapes.length - 1}` : "Récapitulatif"}</div>`;
+  const entete = `<div class="progression">Aventurier ${prep.i + 1} sur ${prep.n} · ${prep.q < etapes.length - 1 ? `Question ${prep.q + 1}${choixCourant().classe ? ` sur ${etapes.length - 1}` : ""}` : "Récapitulatif"}</div>`;
 
   if (prep.libre) { dessinerDescriptionLibre(entete); return; }
   const q = questionCourante();

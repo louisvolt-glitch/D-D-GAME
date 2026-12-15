@@ -628,7 +628,8 @@ const Grille = {
         const fiche = ficheParNom(Partie.d.fiches || [], p.nom);
         if (fiche) this.reveler(T, cases.filter((_, i) => i % 2 === 0), p.nom);
         let arret = null;   // piège qui fait tomber : le pion s'arrête au bord (puis tombe s'il rate sa sauvegarde)
-        for (let i = 1; i < cases.length && !arret; i++) {
+        let devantPorte = false;
+        for (let i = 1; i < cases.length && !arret && !devantPorte; i++) {
           const { c, r } = cases[i], pr = cases[i - 1];
           for (const o of this.portesCoupees(T, pr.c - 0.5, pr.r - 0.5, c - 0.5, r - 0.5))
             if (this.etatPorte(T, o) === "fermee") { (T.etat.portes ||= {})[o.id] = "ouverte"; notes.push(`${p.nom} ouvre ${o.nom}`); }
@@ -638,7 +639,12 @@ const Grille = {
           }
           for (const o of T.objets) {
             if (o.c !== c || o.r !== r) continue;
-            if (o.type === "porte" && this.trouve(T, o) && this.etatPorte(T, o) === "fermee") { (T.etat.portes ||= {})[o.id] = "ouverte"; notes.push(`${p.nom} ouvre ${o.nom}`); }
+            if (o.type === "porte" && this.trouve(T, o) && this.etatPorte(T, o) === "fermee") {
+              // Pion posé SUR une porte fermée (« il écoute à la porte ») : il s'arrête devant au lieu de l'ouvrir ;
+              // une porte traversée en chemin s'ouvre (le MJ ouvre une porte sans passer avec [PORTE] … | ouverte)
+              if (i === cases.length - 1) { Object.assign(p, this.centreDe(pr.c, pr.r, nomCarte)); notes.push(`${p.nom} s'arrête devant ${o.nom} (fermée)`); devantPorte = true; break; }
+              (T.etat.portes ||= {})[o.id] = "ouverte"; notes.push(`${p.nom} ouvre ${o.nom}`);
+            }
             // Piège répétable (plancher pourri…) : se redéclenche à chaque fois qu'on y ENTRE, pas à chaque case parcourue dedans
             const repete = o.type === "piege" && o.repete && !T.etat.desamorces?.includes(o.id)
               && !T.objets.some(x => x.type === "piege" && x.repete && x.nom === o.nom && x.c === pr.c && x.r === pr.r);

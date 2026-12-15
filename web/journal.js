@@ -49,6 +49,9 @@ const Journal = {
     for (const e of Combat.ennemis()) j.ennemis[e.nom] = { pv: e.pv, pvMax: e.pvMax };
     j.roundMax = Math.max(j.roundMax || 0, d.round || 0);
     // Fin : [FIN_COMBAT] du MJ, ou deux réponses d'affilée sans ennemi debout (MJ qui a oublié [FIN_COMBAT])
+    // État des personnages à la mort du dernier ennemi : le bilan ne compte pas les soins donnés après le combat
+    if (!vivants.length && !j.photoFin) j.photoFin = this.photo();
+    if (vivants.length) j.photoFin = null;
     const fini = j.finDemandee || (!vivants.length && j.sansEnnemi);
     j.sansEnnemi = !vivants.length;
     if (!fini) return null;
@@ -81,9 +84,12 @@ const Journal = {
     if (vaincus.length) lignes.push(`⚔️ Vaincus : ${vaincus.join(", ")}`);
     if (debout.length) lignes.push(`🏃 Encore debout (enfuis ou épargnés) : ${debout.join(", ")}`);
     const persos = [];
-    for (const f of Partie.d.fiches || []) {
-      const a = avant.find(x => x.nom === f.nom);
+    for (const actuelle of Partie.d.fiches || []) {
+      const a = avant.find(x => x.nom === actuelle.nom);
       if (!a) continue;
+      // PV, sorts, capacités et états : à la fin des combats ; PX, pièces et objets : maintenant (butin ramassé juste après)
+      const fin = (j.photoFin || []).find(x => x.nom === actuelle.nom);
+      const f = fin ? { ...actuelle, pv: fin.pv, pvMax: fin.pvMax, emplacements: fin.emplacements, ressources: fin.ressources, etats: fin.etats } : actuelle;
       const parts = [];
       if (f.pvMax > 0) {
         const diff = (f.pv ?? 0) - (a.pv ?? 0);

@@ -958,7 +958,8 @@ function decouperSegments(texte) {
     while ((k = r.exec(brut))) { propre += brut.slice(der, k.index); sfx.push({ nom: k[1].trim(), pos: propre.replace(/⟪[^⟫]*⟫/g, "").replace(/^\s+/, "").length }); der = r.lastIndex; }
     propre = (propre + brut.slice(der)).replace(/[ \t]{2,}/g, " ").trim();
     const voix = /⟪/.test(propre) ? propre : null;     // tons pour ElevenLabs v3
-    propre = propre.replace(/⟪[^⟫]*⟫\s*/g, "").replace(/[ \t]{2,}/g, " ").trim();
+    // (un son retiré laisse parfois « torche , » : pas d'espace avant une virgule ou un point)
+    propre = propre.replace(/⟪[^⟫]*⟫\s*/g, "").replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([,.…])/g, "$1").trim();
     if (!propre) { (fin ? orphelins : enAttente).push(...sfx.map(x => ({ nom: x.nom, frac: 0 }))); return; }
     const n = Math.max(1, propre.length);
     segments.push({ role, texte: propre, ...(voix ? { voix } : {}), sfx: [...enAttente, ...sfx.map(x => ({ nom: x.nom, frac: Math.min(1, x.pos / n) }))] });
@@ -1075,6 +1076,34 @@ function extraireSuivi(texte, notifications) {
       d.fiches = [...recues, ...d.fiches.filter(a => !ficheParNom(recues, a.nom))];
       notifications.push("📜 Fiches des personnages mises à jour");
     }
+    return "";
+  });
+  // [OBJET] Nom | + objet gagné ; - objet perdu [/OBJET]
+  texte = texte.replace(bloc("OBJET"), (_, c) => {
+    const [nom, liste] = c.split("|").map(x => (x || "").trim());
+    const f = ficheParNom(d.fiches, nom);
+    if (!f || !liste) return "";
+    f.inventaire ||= [];
+    for (const brut of liste.split(/[;\n]/).map(x => x.trim()).filter(Boolean)) {
+      const signe = /^[-−–]/.test(brut) ? -1 : 1, objet = brut.replace(/^[+\-−–]\s*/, "").trim();
+      if (!objet) continue;
+      if (signe > 0) { f.inventaire.push(objet); notifications.push(`🎒 ${f.nom} : + ${objet}`); continue; }
+      const cle = sansAccentsMJ(objet), i = f.inventaire.findIndex(o => sansAccentsMJ(o) === cle) >= 0 ? f.inventaire.findIndex(o => sansAccentsMJ(o) === cle)
+        : f.inventaire.findIndex(o => sansAccentsMJ(o).includes(cle) || cle.includes(sansAccentsMJ(o)));
+      if (i >= 0) { f.inventaire.splice(i, 1); notifications.push(`🎒 ${f.nom} : − ${objet}`); }
+    }
+    return "";
+  });
+  // [PO] Nom | +12 [/PO] ou [PO] Groupe | +30 [/PO] (partagé à parts égales)
+  texte = texte.replace(bloc("PO"), (_, c) => {
+    const [nom, val] = c.split("|").map(x => (x || "").trim());
+    const n = parseInt(String(val).replace(/[−–]/, "-").replace(/\s/g, ""), 10);
+    if (!Number.isFinite(n) || !n) return "";
+    const cibles = /^(groupe|tous|le groupe)$/i.test(nom) ? d.fiches : [ficheParNom(d.fiches, nom)].filter(Boolean);
+    if (!cibles.length) return "";
+    const part = Math.trunc(n / cibles.length);
+    cibles.forEach((f, i) => { f.po = Math.max(0, (+f.po || 0) + part + (i === 0 ? n - part * cibles.length : 0)); });
+    notifications.push(`💰 ${cibles.length > 1 ? "Groupe" : cibles[0].nom} : ${n > 0 ? "+" : "−"}${Math.abs(n)} po${cibles.length > 1 ? ` (${part > 0 ? "+" : ""}${part} chacun)` : ""}`);
     return "";
   });
   texte = texte.replace(bloc("PV"), (_, c) => {
@@ -1297,7 +1326,8 @@ function extraireSuivi(texte, notifications) {
     }
     return "";
   });
-  texte = texte.replace(bloc("PNJ"), (_, c) => { const [nom, desc] = c.split("|").map(x => (x || "").trim()); if (nom) fusion(d.carnet.pnj, nom, { desc: desc || "" }); return ""; });
+  // Carnet : « [PNJ] Nom | description [/PNJ] » (avec « | ») ; « [pnj] réplique [/pnj] » est une réplique à lire, pas le carnet
+  texte = texte.replace(/\[PNJ\]([^\[\n]*\|[^\[]*?)\[\/PNJ\]/gi, (_, c) => { const [nom, desc] = c.split("|").map(x => (x || "").trim()); if (nom) fusion(d.carnet.pnj, nom, { desc: desc || "" }); return ""; });
   texte = texte.replace(bloc("LIEU"), (_, c) => { const [nom, desc] = c.split("|").map(x => (x || "").trim()); if (nom) fusion(d.carnet.lieux, nom, { desc: desc || "" }); return ""; });
   return texte;
 }
@@ -1540,7 +1570,7 @@ function carnetTexte() {
 // Les règles 3 et 4 des consignes d'origine (bot Python) faisaient monter de niveau au repos et
 // réécrire fiches et inventaire dans d'anciens formats : on les remplace par le système actuel.
 const NOUVELLES_REGLES_3_4 = `3. NIVEAUX : on monte de niveau grâce à l'expérience ou à une étape importante de l'histoire (objectif majeur atteint, donjon vaincu), JAMAIS grâce à un repos. Annonce-le uniquement avec le bloc [NIVEAU] décrit plus bas ; l'application guide le joueur. Ne réécris jamais toi-même une fiche pour une montée de niveau.
-4. FICHES ET INVENTAIRE : chaque personnage a sa fiche en JSON (inventaire et pièces d'or compris). Mets-les à jour UNIQUEMENT avec les blocs [FICHES] et [PV] décrits plus bas. N'utilise jamais d'autre format (pas de [MAJ_FICHE] ni de [MAJ_INVENTAIRE]).
+4. FICHES ET INVENTAIRE : chaque personnage a sa fiche en JSON (inventaire et pièces d'or compris). Mets-les à jour UNIQUEMENT avec les blocs décrits plus bas : [OBJET] et [PO] pour l'inventaire et l'or, [DEGATS]/[SOINS] pour les PV, [FICHES] pour le reste. N'utilise jamais d'autre format (pas de [MAJ_FICHE] ni de [MAJ_INVENTAIRE]).
 `;
 // Consignes de base du MJ, SANS la liste ni le guide des 186 cartes : ceux-ci sont envoyés selon la campagne (cartesTexte)
 const GUIDE_CARTES = (() => {
@@ -1697,7 +1727,7 @@ function verifierFiches(notifications = []) {
 function consignesRegles() {
   const maison = Reglages.lire().critiquesPartout === true;
   return `[RÈGLES DE D&D 5e À APPLIQUER — Manuel des joueurs]
-- ATTAQUES EN DEUX TEMPS : demande d'abord le jet d'attaque SEUL, puis ARRÊTE-TOI. Compare le total à la classe d'armure de la cible (sans la dire). Si l'attaque touche, demande ENSUITE le jet de dégâts avec les dés NORMAUX de l'arme ou du sort (ex. 1d8+3) : sur un coup critique, l'application double elle-même les dés, ne les double jamais toi-même. Si l'attaque rate, raconte le raté sans demander de dégâts. Même chose pour un sort à jet d'attaque.
+- ATTAQUES EN DEUX TEMPS : demande d'abord le jet d'attaque SEUL, puis ARRÊTE-TOI. Compare le total à la classe d'armure de la cible (sans la dire). Si l'attaque touche, demande ENSUITE le jet de dégâts avec les dés NORMAUX de l'arme ou du sort (ex. 1d8+3) : sur un coup critique, l'application double elle-même les dés, ne les double jamais toi-même. Pour une ARME, l'application demande elle-même les dégâts quand l'attaque touche : tu reçois alors l'attaque ET ses dégâts dans le même message (« Dégâts — Épée longue »), déjà retirés des PV ; ne redemande pas ces dégâts, raconte le coup. Si l'attaque rate, raconte le raté sans demander de dégâts. Même chose pour un sort à jet d'attaque.
 - 20 ET 1 NATURELS : sur un jet d'attaque, 20 naturel = coup critique (touche toujours), 1 naturel = raté automatique. ${maison
     ? "RÈGLE MAISON DE CETTE TABLE : sur les tests de caractéristique et les jets de sauvegarde aussi, un 20 naturel est une réussite remarquable et un 1 naturel un échec, quel que soit le total."
     : "Sur les tests de caractéristique et les jets de sauvegarde, il n'y a NI réussite NI échec automatique : seul le total compte face au DD (un 20 peut rater une tâche impossible ; tu peux juste rendre le moment plus spectaculaire)."}
@@ -1774,7 +1804,8 @@ const CONSIGNES_MENEUR = `[RÈGLES DE MENEUR — TRÈS IMPORTANT, elles passent 
 
 const CONSIGNES_SUIVI = `[SUIVI DES PERSONNAGES ET DU CARNET — OBLIGATOIRE, blocs jamais lus à voix haute]
 - Points de vie : utilise [DEGATS], [SOINS] et [PVTEMP] (voir les règles de combat) ; l'application tient les PV. [PV] Nom actuel/maximum [/PV] sert seulement à corriger une erreur.
-- Fiches : quand autre chose change sur une fiche (objet gagné ou perdu, pièces d'or, sort ou emplacement utilisé, état, capacité…), ajoute le bloc [FICHES] avec le JSON COMPLET de TOUS les personnages joueurs (garde les champs existants), sur ce modèle :
+- Objets : [OBJET] Nom | + objet gagné ; - objet perdu ou utilisé [/OBJET] (plusieurs objets séparés par « ; »). Pièces d'or : [PO] Nom | +12 [/PO] ou [PO] Nom | -3 [/PO] ; [PO] Groupe | +30 [/PO] partage à parts égales. N'envoie PAS [FICHES] pour un objet ou des pièces.
+- Fiches : seulement pour un autre changement durable (capacité ou langue gagnée, sort appris, correction d'une erreur), ajoute le bloc [FICHES] avec le JSON COMPLET de TOUS les personnages joueurs (garde les champs existants), sur ce modèle :
 [FICHES][{"nom":"Lorien","peuple":"Demi-elfe","classe":"Paladin","niveau":1,"historique":"Noble","alignement":"Loyal bon","pv":12,"pvMax":12,"desVie":"1/1 d10","ca":18,"caracs":{"FOR":16,"DEX":10,"CON":14,"INT":8,"SAG":12,"CHA":16},"sauvegardes":["Sagesse +3","Charisme +5"],"competences":["Athlétisme +5","Persuasion +5"],"capacites":["Sens divin : …","Imposition des mains : 5 PV de soins par jour"],"sorts":[],"emplacements":"","inventaire":["Cotte de mailles","Épée longue","Bouclier"],"po":25,"etats":[],"sousClasse":"","langues":["Commun","Elfique"],"perceptionPassive":11,"inspiration":false,"sens":"vision dans le noir 18 m","resistances":[]}][/FICHES] (pv, pvMax, pvTemp, niveau, ca, ressources, jetsMort et epuisement sont tenus par l'application : ne les change pas dans ce bloc)
 - Montée de niveau : quand l'histoire le justifie (fin d'une étape importante), annonce-le et ajoute [NIVEAU] Nom | nouveau niveau [/NIVEAU]. L'application guide alors le joueur puis t'envoie ses choix : ne modifie pas la fiche toi-même avant.
 - Carnet : quand un objectif apparaît ou change d'état : [QUETE] Objectif | en cours, accomplie ou échouée | précision courte [/QUETE]. Quand le groupe rencontre un personnage important : [PNJ] Nom | qui il est et ce qu'on sait de lui [/PNJ]. Quand il découvre un lieu : [LIEU] Nom | description courte [/LIEU].`;
@@ -1804,7 +1835,8 @@ function avecEtat(prompt) {
   const etat = vivants.length
     ? `COMBAT EN COURS — round ${Partie.d.round || 1}${Partie.d.tourPJ ? `, tour de ${Partie.d.tourPJ.nom}` : ""} ; ennemis encore debout : ${vivants.map(e => e.nom).join(", ")} (PV, états et règles : voir les blocs de combat plus haut).`
     : "Aucun combat en cours.";
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}\n`;
+  // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Un tour de MJ ----------
@@ -1820,7 +1852,7 @@ async function jouerTour(prompt, action) {
   let bilanCombat = null;
   try { if (typeof Journal !== "undefined") bilanCombat = Journal.apres(res, action); } catch (e) { console.warn("Journal :", e); }
   if (action) Partie.ajouterHistorique(`Joueur (Table): ${action}`);
-  Partie.ajouterHistorique(`MJ: ${brute}`);
+  Partie.ajouterHistorique(`MJ: ${brute.replace(/\[FICHES\][\s\S]*?(?:\[\/FICHES\]|$)/gi, "[FICHES mises à jour]")}`);
   const rep = { type: "narration", segments: res.segments, nomCarte: res.nomCarte, positions: res.positions,
                 sfx: res.sfx, notifications: res.notifications, options: [], aides: res.aides,
                 ...(res.resultatsCombat?.length ? { resultatsCombat: res.resultatsCombat, attendJets: res.attendJets } : {}),
@@ -1835,7 +1867,7 @@ async function jouerTour(prompt, action) {
 }
 
 // ---------- Mémoire longue : chronique et « Précédemment dans… » ----------
-const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|PNJ|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION)\][\s\S]*?\[\/\1\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
+const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
 const lignesHistorique = () => Partie.d.historique.split("\n").filter(Boolean);
 const toursNonResumes = () => lignesHistorique().slice(Partie.d.chroniqueLignes || 0).filter(l => l.startsWith("MJ:")).length;
 let chroniqueEnCours = null;

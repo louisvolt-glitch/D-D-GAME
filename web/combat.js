@@ -17,7 +17,14 @@ const Combat = {
     // « Gnome des profondeurs » pour « Gnome des profondeurs (svirfneblin) »
     for (const [cle, m] of INDEX_MONSTRES) if (cle.replace(/\s*\(.*\)$/, "") === n || cle.replace(/\s*\(.*\)$/, "") === singulier) return m;
     // Monstres hors SRD : bestiaire privé (fiches des livres d'aventure et bestiaire importé, web/bestiaire.js)
-    return typeof Bestiaire !== "undefined" ? Bestiaire.trouver(nom) : null;
+    if (typeof Bestiaire === "undefined") return null;
+    const b = Bestiaire.trouver(nom), livre = sansAccentsC(Partie.d?.trame?.livre || "");
+    // Nom anglais d'un monstre du SRD (le MJ lit le livre en anglais) : le profil SRD 2014, sauf si le livre joué a sa propre fiche
+    // (évite p. ex. le mille-pattes de « Heroes of the Borderlands », règles 2024, dans Ghosts of Saltmarsh)
+    const fr = Bestiaire.nomFrancais?.(nom.replace(/\s*(#?\d+|[ivx]+)$/i, "").trim());
+    const srd = fr && INDEX_MONSTRES.get(sansAccentsC(fr));
+    if (srd && !(b && livre && memeSource(b.source, livre))) return srd;
+    return b;
   },
   ennemis() { return (Partie.d.ennemis ||= []); },
   trouver(nom) {
@@ -693,6 +700,17 @@ Object.assign(Combat, {
   },
 });
 
+// Source d'un profil (« GoS p. 241 » du bestiaire, ou « Ghosts of Saltmarsh » d'un livre) = livre joué ?
+const CODES_LIVRES = { "dragon of icespire peak": "dip", "spelljammer academy": "sja" };
+function memeSource(source, livre) {
+  const s = sansAccentsC(source || ""), l = sansAccentsC(livre).replace(/^the /, "");
+  if (!s) return false;
+  if (s === l || s.startsWith(l)) return true;
+  const code = CODES_LIVRES[l] || l.split(/\s+/).map(m => m[0]).join("");
+  return s === code || s.startsWith(code + " ");
+}
+const ETATS_2024 = { poisoned: "Empoisonné", prone: "À terre", restrained: "Entravé", blinded: "Aveuglé", frightened: "Effrayé", charmed: "Charmé",
+  stunned: "Étourdi", incapacitated: "Neutralisé", deafened: "Assourdi", paralyzed: "Paralysé", petrified: "Pétrifié" };
 // Attaque d'un monstre : états, attaques multiples, actions légendaires, effets à sauvegarde
 const attaqueSimple = Combat.attaque.bind(Combat);
 Combat.attaque = function (texte) {
@@ -725,6 +743,15 @@ Combat.attaque = function (texte) {
       const dd = (a.texte.match(/(?:évasion|escape)\s*(?:DD|DC)\s*(\d+)/i) || [])[1];
       this.poserEtat(f, `Agrippé (par ${e.nom}${dd ? `, évasion DD ${dd}` : ""})`);
       r.texte += ` ${f.nom} est agrippé${dd ? ` (évasion DD ${dd})` : ""}.`;
+    } else {
+      // Profils 2024 : « the target has the Poisoned condition until the start of the centipede's next turn » (sans sauvegarde)
+      const cond = a.texte.match(/has the (\w+) condition(?:[^.]*?until the (start|end) of [^.]*?next turn)?/i);
+      const etat = cond && !/saving throw|sauvegarde/i.test(a.texte.slice(0, cond.index)) && ETATS_2024[cond[1].toLowerCase()];
+      if (etat) {
+        this.poserEtat(f, etat);
+        if (cond[2]) this.ajouterEffet({ cible: f.nom, etat, lanceur: e.nom, fin: { quand: cond[2].toLowerCase() === "start" ? "debut" : "fin", de: e.nom } });
+        r.texte += ` ${f.nom} est ${etat.toLowerCase()}${cond[2] ? ` jusqu'au ${cond[2].toLowerCase() === "start" ? "début" : "fin"} du prochain tour de ${e.nom}` : ""}.`;
+      }
     }
   }
   if (mods.raisons.length) r.texte += ` (${mods.raisons.join(", ")})`;
@@ -888,9 +915,12 @@ Object.assign(Combat, {
     } else if (s.soins) {
       let expr = s.soins.des;
       if (s.parNiveau && niv > s.niveau) expr += `+${(niv - s.niveau) * +s.parNiveau.split("d")[0]}d${s.parNiveau.split("d")[1]}`;
+      // Clerc du domaine de la Vie (Disciple de la Vie) : +2 + niveau du sort aux soins d'un sort de niveau 1 ou plus
+      const disciple = niv > 0 && (/disciple de la vie|disciple of life/.test(sansAccentsC((f.capacites || []).join(" "))) || /vie/.test(sansAccentsC(f.sousClasse || "")) && /clerc/.test(sansAccentsC(f.classe || ""))) ? 2 + niv : 0;
+      const bonus = (s.soins.mod ? l.mod : 0) + disciple, txtBonus = `${s.soins.mod ? signe(l.mod) : ""}${disciple ? `+${disciple} Disciple de la Vie` : ""}`;
       for (const c of cibles.length ? cibles : [f.nom]) {
-        const pj = ficheParNom(Partie.d.fiches, c), r = lancerJetMJ({ nom: "soins", expr: expr + (s.soins.mod ? signe(l.mod) : "") });
-        lignes.push(pj ? `${s.nom} (${expr}${s.soins.mod ? signe(l.mod) : ""} = ${r.total}) : ${this.soinsPJ(pj, r.total)}` : `${c} récupère ${r.total} PV`);
+        const pj = ficheParNom(Partie.d.fiches, c), r = lancerJetMJ({ nom: "soins", expr: expr + (bonus ? signe(bonus) : "") });
+        lignes.push(pj ? `${s.nom} (${expr}${txtBonus} = ${r.total}) : ${this.soinsPJ(pj, r.total)}` : `${c} récupère ${r.total} PV`);
         if (!pj) { const e = this.trouver(c); if (e) e.pv = Math.min(e.pvMax, e.pv + r.total); }
       }
     } else {
