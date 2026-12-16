@@ -992,8 +992,17 @@ function finSortsExpires(f, minutes, notifications) {
   f.etats = (f.etats || []).filter(e => {
     const conc = e.match(/^concentration\s*:\s*(.+)$/i);
     const s = Combat.sort(conc ? conc[1] : e.replace(/\s*\(.*$/, ""));
-    if (!s) return true;
     const note = e.match(/\((\d+\s*(?:round|minute|heure|jour)s?)\)/i);
+    // État écrit par le MJ avec sa durée (« Désavantage aux tests de caractéristique (1 heure) ») : il expire aussi
+    if (!s && note) {
+      const d = dureeSortMinutes(note[1]);
+      if (d == null || d > minutes) return true;
+      notifications.push(`⏳ ${f.nom} : ${e.replace(/\s*\(.*$/, "")} prend fin (durée écoulée)`);
+      return false;
+    }
+    // Inspiration bardique non utilisée : elle se perd au bout de 10 minutes
+    if (/^inspiration bardique/i.test(e) && minutes >= 10) return false;
+    if (!s) return true;
     const d = dureeSortMinutes(note ? note[1] : s.duree);
     if (d == null || d > minutes) return true;
     notifications.push(`⏳ ${f.nom} : ${s.nom} prend fin (durée écoulée)`);
@@ -1154,6 +1163,13 @@ function extraireSuivi(texte, notifications) {
     if (!Number.isFinite(n) || !n) return "";
     const cibles = /^(groupe|tous|le groupe)$/i.test(nom) ? d.fiches : [ficheParNom(d.fiches, nom)].filter(Boolean);
     if (!cibles.length) return "";
+    // Même récompense déjà versée au groupe il y a peu (le MJ re-raconte la remise de la bourse) : pas de doublon
+    const cle = `${cibles.length > 1 ? "groupe" : sansAccentsMJ(cibles[0].nom)}:${n}`, dejaPO = d.dernieresPO || [];
+    if (n >= 20 && dejaPO.some(x => x.cle === cle && (d.tours || 0) - x.tour <= 6)) {
+      resultatsCombat.push(`[PO] ${nom} | ${val} ignoré : cette somme a déjà été versée il y a peu (ne la redonne pas)`);
+      return "";
+    }
+    d.dernieresPO = [...dejaPO.filter(x => (d.tours || 0) - x.tour <= 6), { cle, tour: d.tours || 0 }];
     const part = Math.trunc(n / cibles.length);
     cibles.forEach((f, i) => { f.po = Math.max(0, (+f.po || 0) + part + (i === 0 ? n - part * cibles.length : 0)); });
     notifications.push(`💰 ${cibles.length > 1 ? "Groupe" : cibles[0].nom} : ${n > 0 ? "+" : "−"}${Math.abs(n)} po${cibles.length > 1 ? ` (${part > 0 ? "+" : ""}${part} chacun)` : ""}`);
@@ -1322,6 +1338,8 @@ function extraireSuivi(texte, notifications) {
       const r = Combat.utiliserRessource(pj, nom, nombre, qui2);
       if (r.ok && /fougue/i.test(nom)) { fougueCeTour.add(sansAccentsMJ(pj.nom)); const tp = Combat.tourEnCours(pj.nom); if (tp) tp.actionsMax = 2; }
       if (r.ok && /second souffle|^rage|ruse/i.test(sansAccentsMJ(nom))) Combat.utiliserAction(pj.nom, "bonus");
+      // Souffle draconique : c'est l'action du tour, et le MJ doit raconter les sauvegardes et les dégâts calculés
+      if (r.ok && /souffle draconique/i.test(nom)) { Combat.utiliserAction(pj.nom, "action"); resultatsCombat.push(r.texte); }
       if (r.ok) notifications.push(`🔋 ${r.texte}`); else resultatsCombat.push(r.texte + ". Raconte que ce n'est pas possible et laisse le joueur choisir une autre action.");
     }
     return "";
@@ -1410,10 +1428,11 @@ function extraireSuivi(texte, notifications) {
       d.trame.etape = n; d.trame.toursEtape = 0;
       const total = etapesTrame(d.trame);
       notifications.push(`📜 L'histoire avance… (étape ${Math.min(n, total || n)} sur ${total || "?"})`);
-      // Montée par jalons : le livre prévoit souvent un niveau entre deux parties (ex. Saltmarsh : niveau 2 après la maison, avant le navire)
+      // Montée par jalons : niveau prévu pour cette étape (plan ou palier du livre), appliqué par l'application
       if (d.trame.livre && !Options.xp()) {
+        try { appliquerNiveauLivre(niveauPrevuEtape(d.trame, n), `étape ${n}`, notifications); } catch { }
         const niv = Math.min(...(d.fiches || []).map(f => +f.niveau || 1));
-        Partie.d.noteMJ = [Partie.d.noteMJ, `NOUVELLE ÉTAPE : vérifie le niveau prévu par le livre pour la suite (les personnages sont niveau ${niv}). S'ils devraient déjà l'avoir dépassé, accorde maintenant la montée avec [NIVEAU] Nom | niveau [/NIVEAU] pour chacun ; sinon les rencontres suivantes risquent d'être mortelles.`].filter(Boolean).join(" ");
+        Partie.d.noteMJ = [Partie.d.noteMJ, `NOUVELLE ÉTAPE : vérifie les jalons de niveau du livre ([PROGRESSION DU LIVRE]) ; les personnages sont niveau ${niv}.`].filter(Boolean).join(" ");
       }
     }
     return "";
@@ -1424,11 +1443,13 @@ function extraireSuivi(texte, notifications) {
       d.trame.terminee = true;
       d.finAventure = { resume: c.trim(), le: new Date().toISOString(), livre: d.trame.livre || "", chapitre: d.trame.chapitre || "" };
       notifications.push("🏁 Aventure terminée !");
+      // Niveau atteint à la fin de l'aventure selon le livre (ou niveau de départ de l'aventure suivante)
+      try { const p = progressionLivre(d.trame); if (p?.fin) appliquerNiveauLivre(p.fin, "fin de l'aventure", notifications); } catch { }
     }
     return "";
   });
   // Carnet : « [PNJ] Nom | description [/PNJ] » (avec « | ») ; « [pnj] réplique [/pnj] » est une réplique à lire, pas le carnet
-  texte = texte.replace(/\[PNJ\]([^\[\n]*\|[^\[]*?)\[\/PNJ\]/gi, (_, c) => { const [nom, desc] = c.split("|").map(x => (x || "").trim()); if (nom) fusion(d.carnet.pnj, nom, { desc: desc || "" }); return ""; });
+  texte = texte.replace(/\[PNJ\]([^\[\n]*\|[^\[]*?)\[\/PNJ\]/gi, (_, c) => { const [nom0, desc] = c.split("|").map(x => (x || "").trim()); const nom = nomPNJDuLivre(nom0); if (nom) fusion(d.carnet.pnj, nom, { desc: desc || "" }); return ""; });
   texte = texte.replace(bloc("LIEU"), (_, c) => { const [nom, desc] = c.split("|").map(x => (x || "").trim()); if (nom) fusion(d.carnet.lieux, nom, { desc: desc || "" }); return ""; });
   return texte;
 }
@@ -1475,8 +1496,18 @@ function lirePositions(texte) {
 }
 
 let suiteApplication = false;
+// Le récit dit que le groupe prend des objets ou de l'or, mais sans bloc [OBJET] / [PO] : on le rappelle au MJ pour sa réponse suivante
+function rappelButin(brute) {
+  if (/\[(OBJET|PO|FICHES)\]/i.test(brute)) return;
+  const recit = sansAccentsMJ(brute.replace(/\[[A-Z_]+\][\s\S]*?\[\/[A-Z_]+\]/g, " "));
+  const verbe = /(recupere|ramasse|empoche|s.empare|met la main sur|glisse dans (son|sa|ses) (sac|poche|besace)|trouve|decouvre|devoilant|revelant)/;
+  const objet = /\b(fioles?|potions?|bourses?|cles?|parchemins?|cartes marines|anneaux?|amulettes?|gemmes?|bijoux|pieces d.or|pieces d.argent|antitoxine|missives?|lettres?|grimoires?|baguettes?|bagues?|dagues?|epees?|armures?|boucliers?|coffrets?)\b/;
+  const phrases = recit.split(/[.!?\n]+/).filter(p => verbe.test(p) && objet.test(p));
+  if (phrases.length) Partie.d.noteMJ = [Partie.d.noteMJ, "BUTIN : ta dernière réponse décrit des objets ou de l'or récupérés par le groupe sans bloc [OBJET] ni [PO]. Si les personnages les ont bien pris, ajoute maintenant les blocs [OBJET] Nom | + objet [/OBJET] et [PO] Nom | +n [/PO] (une seule fois)."].filter(Boolean).join(" ");
+}
 function analyserReponse(brute) {
   const notifications = [];
+  rappelButin(brute);
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
   resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
@@ -1636,6 +1667,62 @@ function analyserReponse(brute) {
 // ---------- Prompts ----------
 // Plan secret de la campagne (choisi avec l'option) : le MJ sait vers où va l'histoire, sans jamais forcer les joueurs
 // Nombre d'étapes du plan (lignes « 1. … », « 2. … »)
+// ---------- Progression et noms propres du livre ----------
+function livreDeTrame(t = Partie.d.trame) {
+  return t?.livre && typeof Livre !== "undefined" ? Livre.livres.find(l => l.titre === t.livre) || null : null;
+}
+// Ce que le livre prévoit pour les niveaux : phrases du livre, niveau de fin (ou niveau de départ de l'aventure suivante)
+function progressionLivre(t = Partie.d.trame) {
+  const livre = livreDeTrame(t);
+  if (!livre) return null;
+  const av = Livre.avancement(livre, t.chapitre || "");
+  const liste = t.chapitre ? Livre.aventures(livre) : null, i = liste ? liste.findIndex(a => a.titre === t.chapitre) : -1;
+  return { ...av, fin: av.fin || (i >= 0 && liste[i + 1] ? liste[i + 1].niveau : null), livre };
+}
+// Ligne du plan pour une étape (« 3. … — livre : The Sea Ghost — niveau : 2 »)
+function ligneEtape(t, n) { return ((t?.plan || "").split("\n").find(l => new RegExp(`^\\s*${n}[.)]\\s`).test(l)) || "").trim(); }
+// Niveau que le groupe doit avoir en arrivant à cette étape : annoncé par le plan (« niveau : 2 ») ou palier du livre
+function niveauPrevuEtape(t, n) {
+  const ligne = ligneEtape(t, n), duPlan = +((ligne.match(/niveau\s*:\s*(\d{1,2})/i) || [])[1] || 0);
+  const livre = livreDeTrame(t), ref = (ligne.match(/livre\s*:\s*([^—\n]+)/i) || [])[1]?.trim();
+  let duLivre = 0;
+  if (livre && ref) {
+    const sec = Livre.trouver(`${t.livre} :: ${ref}`) || (t.chapitre ? Livre.approx(livre, ref, t.chapitre) : Livre.approx(livre, ref));
+    duLivre = Livre.niveauPourSection(livre, t.chapitre || "", sec);
+  }
+  return Math.max(duPlan, duLivre);
+}
+// Monte tout le groupe au niveau prévu par le livre (progression par étapes seulement), avec une notification
+function appliquerNiveauLivre(niveau, raison, notifications) {
+  if (!niveau || Options.xp()) return;
+  const min = Math.min(...(Partie.d.fiches || []).map(f => +f.niveau || 1));
+  const attente = Math.min(...(Partie.d.fiches || []).map(f => Math.max(+f.niveau || 1, ...(Partie.d.niveauxEnAttente || []).filter(x => sansAccentsMJ(x.nom) === sansAccentsMJ(f.nom)).map(x => x.niveau))));
+  if (attente >= niveau) return;
+  monterAuNiveau(niveau);
+  notifications.push(`⭐ Progression du livre : le groupe passe au niveau ${niveau} (${raison})`);
+  if (min < niveau) Partie.d.noteMJ = [Partie.d.noteMJ, `L'application vient de faire monter le groupe au niveau ${niveau} comme le prévoit le livre (${raison}) : félicite les personnages en une phrase, sans bloc [NIVEAU].`].filter(Boolean).join(" ");
+}
+// Bloc pour le MJ : progression prévue par le livre et noms propres à garder tels quels
+function blocLivreMJ(t = Partie.d.trame) {
+  const livre = livreDeTrame(t);
+  if (!livre || t.terminee) return "";
+  let txt = "";
+  if (!Options.xp()) {
+    const p = progressionLivre(t), niv = Math.min(...(Partie.d.fiches || []).map(f => +f.niveau || 1));
+    if (p && (p.lignes.length || p.fin || p.parties.length)) txt += `\n[PROGRESSION DU LIVRE — niveaux par jalons] Les personnages sont niveau ${niv}.${p.parties.length ? ` Paliers par partie (appliqués par l'application) : ${p.parties.map(x => `« ${x.partie} » → niveau ${x.niveau}`).join(" ; ")}.` : ""}${p.fin ? ` Niveau à la fin de cette aventure : ${p.fin} (appliqué par l'application à la fin).` : ""}${p.lignes.length ? `\nCe que dit le livre (en anglais) :\n${p.lignes.slice(0, 12).map(l => "- " + l.slice(0, 260)).join("\n")}` : ""}\nQuand l'un de ces jalons vient d'être atteint dans l'histoire, accorde-le tout de suite à chaque personnage avec [NIVEAU] Nom | niveau [/NIVEAU], une seule fois.`;
+  }
+  const noms = Livre.nomsPropres(livre, t.chapitre || "");
+  if (noms.pnj.length || noms.lieux.length) txt += `\n[NOMS DU LIVRE — écris-les EXACTEMENT ainsi : ne les traduis pas, ne change pas un nom de famille, n'invente pas d'autre nom pour ces personnes et ces lieux]${noms.pnj.length ? `\nPersonnages : ${noms.pnj.slice(0, 45).join(", ")}` : ""}${noms.lieux.length ? `\nLieux : ${noms.lieux.slice(0, 40).join(", ")}` : ""}`;
+  return txt;
+}
+// Nom de PNJ corrigé d'après le livre (« Eliander Mason » → « Eliander Fireborn ») ; sinon inchangé
+function nomPNJDuLivre(nom) {
+  const livre = livreDeTrame();
+  if (!livre || !nom) return nom;
+  const pnj = Livre.nomsPropres(livre, Partie.d.trame.chapitre || "").pnj, prenom = sansAccentsMJ(nom.split(/\s+/)[0]);
+  const officiel = pnj.find(p => sansAccentsMJ(p.split(/\s+/)[0]) === prenom && p.split(/\s+/).length > 1);
+  return officiel && nom.split(/\s+/).length > 1 && sansAccentsMJ(officiel) !== sansAccentsMJ(nom) ? officiel : nom;
+}
 function etapesTrame(t) { return (t?.plan || "").split("\n").filter(l => /^\s*\d+[.)]\s/.test(l)).length; }
 function trameTexte() {
   const t = Partie.d.trame;
@@ -1657,7 +1744,8 @@ Comment t'en servir :
 - Dévoile les secrets et rebondissements seulement quand les joueurs les découvrent ou au moment prévu.
 - Quand le groupe termine l'étape en cours, ajoute [ETAPE] numéro de l'étape suivante [/ETAPE] (bloc invisible). Ne saute JAMAIS une étape de toi-même (lieux, rencontres, indices, trésors) : fais-la jouer, même brièvement ; on ne la passe que si les joueurs choisissent clairement d'aller ailleurs (raconte alors ce qu'ils laissent derrière eux). Quand il arrive dans le lieu d'une étape, utilise la carte indiquée si elle convient.
 ${t.livre ? "- MONTÉE DE NIVEAU PAR JALONS : quand le livre indique que les personnages gagnent un niveau (souvent à la fin d'un chapitre ou d'une étape), applique-le pour chaque personnage avec [NIVEAU] Nom | nouveau niveau [/NIVEAU], même si l'XP ne suffit pas.\n" : ""}- FIN DE L'AVENTURE : quand le but final est atteint (le méchant vaincu, chassé ou mis hors d'état de nuire, l'objectif accompli), ne laisse pas l'histoire continuer sans fin. Raconte un ÉPILOGUE : ce que deviennent les lieux et les PNJ, la reconnaissance et les récompenses (or, objets, faveurs), donne l'XP de fin d'aventure avec [XP], puis ajoute à la toute fin [FIN_AVENTURE] résumé de l'aventure en 2 ou 3 phrases [/FIN_AVENTURE]. Ce bloc n'apparaît qu'UNE fois, à la vraie fin ; si le groupe échoue ou abandonne, raconte aussi une fin et utilise ce bloc.
-${livre ? livre + "\n" : ""}`;
+${livre ? livre + "\n" : ""}${blocLivreMJ(t)}
+`;
 }
 
 // Aventures déjà vécues par ce groupe (gardées quand on lance le même groupe dans une nouvelle aventure)
@@ -1802,7 +1890,7 @@ function consignesCombat() {
 - Ressources de classe (Rage, Second souffle, Fougue, points de ki, Imposition des mains, Inspiration bardique, Canalisation divine, Forme sauvage, points de sorcellerie, Souffle draconique…) : à chaque utilisation, [RESSOURCE] Varga | Rage [/RESSOURCE] (avec « | 5 » pour 5 points). L'application refuse si la ressource est épuisée ; les restants sont dans "ressources" des fiches.
 - Épuisement : [EPUISEMENT] Varga | 1 [/EPUISEMENT] (−1 pour en retirer).
 - LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
-- CAPACITÉS DE CLASSE appliquées par l'application : Second souffle ([RESSOURCE] Varga | Second souffle) soigne 1d10 + niveau ; Imposition des mains ([RESSOURCE] Lorien | Imposition des mains | 5 | Varga) soigne la cible ; Inspiration bardique ([RESSOURCE] Lorien | Inspiration bardique | Varga) donne le dé à la cible, ajouté à son prochain jet raté ; Fougue ([RESSOURCE] Varga | Fougue) permet une action de plus. "attaquesParAction" (Attaque supplémentaire) limite les jets d'attaque d'une action Attaquer. Attaque sournoise : ajoutée automatiquement aux dégâts quand le roublard avait l'avantage ; si c'est grâce à un allié au contact de la cible, écris « sournoise » dans le nom du jet de dégâts. Châtiment divin : écris « + châtiment divin niv. 2 » dans le nom du jet de dégâts du paladin ; l'application dépense l'emplacement et ajoute les dés radiants. Critique amélioré du Champion, Critique brutal du barbare, arts martiaux du moine et style Arme à deux mains sont aussi appliqués.
+- CAPACITÉS DE CLASSE appliquées par l'application : Second souffle ([RESSOURCE] Varga | Second souffle) soigne 1d10 + niveau ; Imposition des mains ([RESSOURCE] Lorien | Imposition des mains | 5 | Varga) soigne la cible ; Inspiration bardique ([RESSOURCE] Lorien | Inspiration bardique | Varga) donne le dé à la cible, ajouté à son prochain jet raté ; Fougue ([RESSOURCE] Varga | Fougue) permet une action de plus ; Souffle draconique ([RESSOURCE] Vyrra | Souffle draconique | Cible 1, Cible 2) : l'application fait les sauvegardes des cibles et applique les dégâts, ne demande AUCUN jet. "attaquesParAction" (Attaque supplémentaire) limite les jets d'attaque d'une action Attaquer. Attaque sournoise : ajoutée automatiquement aux dégâts quand le roublard avait l'avantage ; si c'est grâce à un allié au contact de la cible, écris « sournoise » dans le nom du jet de dégâts. Châtiment divin : écris « + châtiment divin niv. 2 » dans le nom du jet de dégâts du paladin ; l'application dépense l'emplacement et ajoute les dés radiants. Critique amélioré du Champion, Critique brutal du barbare, arts martiaux du moine et style Arme à deux mains sont aussi appliqués.
 - Les bonus d'attaque et les dés de dégâts d'armes sont recalculés par l'application d'après la fiche : nomme l'arme dans le jet (« Attaque à la hache à deux mains »).
 - ARMURE PORTÉE : la CA vient de "armurePortee" et "bouclier" de la fiche, pas de tout l'inventaire. Quand un personnage enfile, retire ou change d'armure (1 à 10 minutes selon l'armure, pas en combat) ou prend / range son bouclier (une action) : [EQUIPER] Varga | Cotte de mailles | bouclier [/EQUIPER], ou « aucune armure », « sans bouclier ». Une armure non maîtrisée donne le désavantage aux attaques et aux jets de Force et de Dextérité, et empêche de lancer des sorts ; une armure lourde sans la Force requise réduit la vitesse de 3 m.
 - Dans la fiche : "sens" (vision dans le noir…), "resistances", "pvTemp", "jetsMort", "epuisement". Mets « (harmonisé) » après un objet magique harmonisé ; 3 au maximum. Respecte la vision dans le noir et la lumière, la portée des armes et la capacité de charge (Force × 7,5 kg).
@@ -2003,11 +2091,16 @@ function anglaisSuspects(texte) {
     || /^[a-z]{4,}ly$/.test(m)
     || (/w/.test(m) && !MOTS_FRANCAIS_EN_W.test(m))))];
 }
-async function relireFrancais(segments) {
-  const aRelire = (segments || []).map((g, i) => ({ i, t: g.texte || "" })).filter(x => anglaisSuspects(x.t).length);
-  if (!aRelire.length) return;
-  const r = Reglages.lire();
-  const consigne = `Tu relis le texte d'un jeu de rôle en français. Pour chaque passage du tableau JSON ci-dessous, remplace les mots anglais par leur équivalent français naturel et corrige les fautes d'orthographe évidentes. Ne change RIEN d'autre (ni le sens, ni le style, ni la ponctuation, ni les noms propres comme « Bloody Bjorn » ou « Sea Ghost »). Réponds uniquement par un tableau JSON de chaînes, de même longueur et dans le même ordre.\n${JSON.stringify(aRelire.map(x => x.t))}`;
+async function relireFrancais(segments, aides) {
+  const r = Reglages.lire(), toujours = r.relectureToujours !== false;
+  // Le récit et les suggestions (boutons) : chaque élément sait où remettre son texte corrigé
+  const elements = [
+    ...(segments || []).map(g => ({ t: g.texte || "", mettre: v => { g.texte = v; } })),
+    ...(aides?.suggestions || []).map((t, k) => ({ t: String(t || ""), mettre: v => { aides.suggestions[k] = v; } })),
+  ];
+  const aRelire = elements.filter(x => x.t.trim().length > 3 && (toujours || anglaisSuspects(x.t).length));
+  if (!aRelire.length || !r.gemini) return;
+  const consigne = `Tu relis le texte d'un jeu de rôle en français. Pour chaque passage du tableau JSON ci-dessous, remplace les mots anglais par leur équivalent français naturel, remplace les mots qui n'existent pas en français par le mot juste, et corrige les fautes d'orthographe, de grammaire et d'accord. Ne change RIEN d'autre (ni le sens, ni le style, ni la ponctuation, ni les noms propres comme « Bloody Bjorn » ou « Sea Ghost », ni les mots rares mais corrects du vocabulaire médiéval et du jeu de rôle : harnois, haubert, cimeterre, coutelas, drakéide, halfelin…). Réponds uniquement par un tableau JSON de chaînes, de même longueur et dans le même ordre.\n${JSON.stringify(aRelire.map(x => x.t))}`;
   try {
     const ctrl = new AbortController(), minuteur = setTimeout(() => ctrl.abort(), 6000);
     // Réflexion minimale (≈ 1 s au lieu de 7 à 10 s) ; un modèle qui ne connaît pas ce réglage est rappelé sans lui
@@ -2026,7 +2119,7 @@ async function relireFrancais(segments) {
     aRelire.forEach((x, k) => {
       const t = String(corr[k] || "").trim();
       // Garde-fou : une « correction » trop différente (texte réécrit ou tronqué) est ignorée
-      if (t && Math.abs(t.length - x.t.length) < Math.max(40, x.t.length * 0.25)) segments[x.i].texte = t;
+      if (t && Math.abs(t.length - x.t.length) < Math.max(40, x.t.length * 0.25)) x.mettre(t);
     });
   } catch { /* hors ligne, délai dépassé ou réponse illisible : on garde le texte tel quel */ }
 }
@@ -2043,7 +2136,7 @@ async function jouerTour(prompt, action) {
   suiteApplication = /^\[RÉSULTATS LANCÉS PAR L'APPLICATION/.test(action || "");
   const res = analyserReponse(brute);
   suiteApplication = false;
-  await relireFrancais(res.segments);
+  await relireFrancais(res.segments, res.aides);
   // Journal de combat ; bilan quand le combat se termine
   let bilanCombat = null;
   try { if (typeof Journal !== "undefined") bilanCombat = Journal.apres(res, action); } catch (e) { console.warn("Journal :", e); }
@@ -2289,7 +2382,7 @@ Ambiance : (quelques mots)
 But final : (ce que le groupe doit accomplir pour terminer l'aventure)
 Méchant : (nom — qui il est, ce qu'il veut et pourquoi)
 Étapes :
-1. (nom de l'étape) — (lieu) — (ce qui s'y passe et ce que le groupe doit y obtenir ou y apprendre pour avancer) — carte : (nom exact d'une carte de la liste qui convient, sinon « aucune »)${livre ? " — livre : (titre EXACT, en anglais, de la section du livre qui décrit cette étape)" : ""}
+1. (nom de l'étape) — (lieu) — (ce qui s'y passe et ce que le groupe doit y obtenir ou y apprendre pour avancer) — carte : (nom exact d'une carte de la liste qui convient, sinon « aucune »)${livre ? " — livre : (titre EXACT, en anglais, de la section du livre qui décrit cette étape) — niveau : (niveau que les personnages doivent avoir en ARRIVANT à cette étape, d'après la progression prévue par le livre)" : ""}
 2. …
 (${choix.chapitre ? "4 à 7 étapes, une par grande partie de cette aventure, dans l'ordre" : livre ? "une étape par grand chapitre ou grand lieu du livre, dans l'ordre" : "4 à 6 étapes"} ; la dernière est la confrontation finale)
 Secrets : (2 ou 3 vérités cachées que le groupe peut découvrir)
@@ -2311,6 +2404,7 @@ Parties de l'aventure : ${Livre.partiesAventure(livre, chap.titre).join(" ; ")}`
 ${Livre.resume(livre)}
 Chapitres du livre : ${Livre.chapitres(livre).join(" ; ")}`}
 Cartes de combat reliées à ce livre : ${Livre.cartesDuLivre(livre).join(" ; ") || "(aucune)"}
+${(() => { const av = Livre.avancement(livre, chap ? chap.titre : ""); return av.lignes.length || av.parties.length ? `Progression des personnages prévue par le livre (pour remplir « niveau : » de chaque étape) :\n${[...av.parties.map(x => `- en arrivant à « ${x.partie} » : niveau ${x.niveau}`), ...av.lignes.slice(0, 15).map(l => "- " + l.slice(0, 260))].join("\n")}${av.fin ? `\n- niveau à la fin : ${av.fin}` : ""}` : ""; })()}
 
 FORMAT STRICT, sans gras ni astérisques :
 ${formatOption(1)}

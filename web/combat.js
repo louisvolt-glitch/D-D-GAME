@@ -31,7 +31,9 @@ const Combat = {
     const n = sansAccentsC(nom), liste = this.ennemis();
     return liste.find(e => sansAccentsC(e.nom) === n) || liste.find(e => e.alias && sansAccentsC(e.alias) === n)
       || liste.find(e => sansAccentsC(e.nom).startsWith(n + " ") && liste.filter(x => sansAccentsC(x.nom).startsWith(n)).length === 1)
-      || liste.find(e => e.alias && sansAccentsC(e.alias).startsWith(n + " ") && liste.filter(x => x.alias && sansAccentsC(x.alias).startsWith(n)).length === 1) || null;
+      || liste.find(e => e.alias && sansAccentsC(e.alias).startsWith(n + " ") && liste.filter(x => x.alias && sansAccentsC(x.alias).startsWith(n)).length === 1)
+      // « Capitaine Sigurd 1 » pour le seul « Capitaine Sigurd » (le MJ numérote un ennemi unique)
+      || (/ 1$/.test(n) && !liste.some(e => sansAccentsC(e.nom) === n.replace(/ 1$/, " 2")) ? this.trouver(nom.replace(/\s*1$/, "")) : null) || null;
   },
   vivants() { return this.ennemis().filter(e => e.pv > 0); },
   // Une réaction par round et par créature (registre partagé avec les attaques d'opportunité de la grille)
@@ -109,7 +111,7 @@ const Combat = {
     else if (concerne(m.vulnerabilites)) { n *= 2; note = " (vulnérable : double)"; }
     const avant = e.pv;
     e.pv = Math.max(0, e.pv - n);
-    return { e, avant, n, note, texte: `${e.nom} : ${n} dégâts${note} → ${e.pv > 0 ? `${e.pv}/${e.pvMax} PV` : "0 PV, hors de combat"}` };
+    return { e, avant, n, note, texte: `${e.nom} : ${n} dégâts${note} → ${e.pv > 0 ? `${e.pv}/${e.pvMax} PV, ENCORE DEBOUT` : "0 PV, hors de combat"}` };
   },
 
   // Bonus d'un jet de sauvegarde (« Dex +6 » dans le SRD, sinon le modificateur)
@@ -378,6 +380,23 @@ Object.assign(Combat, {
     return { bon: true, texte: t, pourMJ: `${t}${dv ? ` (dés de vie restants : ${+dv[1] - 1}/${dv[2]})` : ""}` };
   },
 
+  souffleDraconique(f, ciblesTxt) {
+    const cap = (f.capacites || []).find(c => /^souffle draconique/i.test(c)) || "";
+    const m = cap.match(/\(([^,()]+),\s*sauvegarde\s+(FOR|DEX|CON|INT|SAG|CHA)\s+DD\s*(\d+),\s*(\d+d\d+)/i);
+    const niv = f.niveau || 1, prof = 2 + Math.floor((niv - 1) / 4);
+    const type = (m ? m[1] : "feu").trim().toLowerCase();
+    const carac = m ? m[2].toUpperCase() : (/froid|poison/.test(type) ? "CON" : "DEX");
+    const dd = m ? +m[3] : 8 + modificateur(f.caracs?.CON ?? 10) + prof;
+    const des = `${niv >= 16 ? 5 : niv >= 11 ? 4 : niv >= 6 ? 3 : 2}d6`;
+    const cibles = String(ciblesTxt || "").split(/\s*(?:,|;|&| et )\s*/).map(x => this.trouver(x.trim())).filter(Boolean);
+    if (!cibles.length) return ` ; aucune cible ennemie nommée : écris [RESSOURCE] ${f.nom} | Souffle draconique | Cible 1, Cible 2 [/RESSOURCE] (sauvegarde ${carac} DD ${dd}, ${des} ${type})`;
+    const r = lancerJetMJ({ nom: "dégâts", expr: des }), lignes = [`${des} = ${r.total} dégâts de ${type}, sauvegarde de ${NOMS_CARACS[carac]} DD ${dd} (moitié en cas de réussite)`];
+    for (const e of cibles) {
+      const sv = this.sauvegardeMonstre(e, carac, dd);
+      lignes.push(sv.texte, this.degats(e.nom, sv.reussi ? Math.floor(r.total / 2) : r.total, type, true).texte);
+    }
+    return " ; " + lignes.join(" ; ");
+  },
   // ================= Ressources de classe =================
   utiliserRessource(f, nom, n = 1, cible = null) {
     const r = f.ressources || {};
@@ -394,6 +413,8 @@ Object.assign(Combat, {
     // Effets appliqués par l'application
     if (/second souffle/i.test(cle)) { const r = lancerJetMJ({ nom: "soins", expr: `1d10+${niveauDe("guerrier")}` }); effet = ` ; 1d10+${niveauDe("guerrier")} = ${r.total} : ${this.soinsPJ(f, r.total)}`; }
     if (/imposition des mains/i.test(cle)) effet = ` ; ${this.soinsPJ(autre || f, n)}`;
+    // Souffle draconique (drakéide) : sauvegarde de chaque cible, dégâts lancés une fois, moitié en cas de réussite
+    if (/souffle draconique/i.test(cle)) effet = this.souffleDraconique(f, cible);
     if (/inspiration bardique/i.test(cle) && autre) {
       const de = deInspirationBardique(niveauDe("barde"));
       autre.etats = [...(autre.etats || []).filter(e => !/^inspiration bardique/i.test(e)), `Inspiration bardique (${de})`];
@@ -919,10 +940,13 @@ Object.assign(Combat, {
     } else if (s.sauvegarde) {
       const carac = NOMS_CARAC_LONGS[sansAccentsC(s.sauvegarde)], total = des ? lancerJetMJ({ nom: "dégâts", expr: des }).total : 0;
       lignes.push(`${s.nom} : sauvegarde de ${s.sauvegarde} DD ${l.dd}${des ? ` ; ${total} dégâts ${s.degats.type} (${des})${s.moitie ? ", la moitié en cas de réussite" : ""}` : ""}`);
+      let affecte = false;
       for (const c of cibles) {
         const e = this.trouver(c), pj = !e && ficheParNom(Partie.d.fiches, c);
+        if (!e) affecte = true;
         if (e) {
           const r = this.sauvegardeMonstre(e, carac, l.dd);
+          if (!r.reussi) affecte = true;
           lignes.push(r.texte);
           const n = r.reussi ? (s.moitie ? Math.floor(total / 2) : 0) : total;
           if (n) lignes.push(this.degats(e.nom, n, s.degats.type, true).texte);
@@ -935,6 +959,11 @@ Object.assign(Combat, {
           } else if (!r.reussi && !des) lignes.push(`${e.nom} subit l'effet du sort : applique-le avec [ETAT]`);
         } else if (pj && !s.degats) lignes.push(`${pj.nom} accepte l'effet de ${s.nom} (pas de sauvegarde : ${pj.nom === f.nom ? "c'est son propre sort" : "sort lancé par un allié"})`);
         else if (pj) jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: s.degats ? { type: s.degats.type } : null, moitie: !!s.moitie, etat: null }, s.nom, total));
+      }
+      // Sort de concentration sans effet (toutes les cibles ont réussi, pas de dégâts) : rien à maintenir
+      if (s.concentration && !s.degats && cibles.length && !affecte) {
+        f.etats = (f.etats || []).filter(e => sansAccentsC(e) !== sansAccentsC(`Concentration : ${s.nom}`));
+        lignes.push(`${s.nom} est sans effet : ${f.nom} n'a pas de concentration à maintenir`);
       }
     } else if (s.soins) {
       let expr = s.soins.des;

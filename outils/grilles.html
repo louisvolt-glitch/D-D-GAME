@@ -205,21 +205,51 @@
   <textarea id="sortie" readonly></textarea>
 </div>
 
-<script src="../web/constantes.js"></script>
-<script src="../web/grille.js"></script>
+<script>
+// Toujours la dernière version des fichiers du jeu (jamais une copie gardée par le navigateur)
+for (const f of ["constantes.js", "grille.js"]) document.write(`<script src="../web/${f}?t=${Date.now()}"><\/script>`);
+</script>
 <script src="../web/livre.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 // Le module de grille du jeu s'attend à une partie en cours : une partie vide suffit ici
 var Partie = { d: { fiches: [], lieux: {} } };
 const charger = cle => { try { return JSON.parse(localStorage.getItem(cle) || "{}"); } catch { return {}; } };
-const sauver = (cle, v) => { try { localStorage.setItem(cle, JSON.stringify(v)); } catch {} };
+const sauver = (cle, v) => { try { localStorage.setItem(cle, JSON.stringify(v)); } catch {} if (/^dnd_(grilles|zones|terrains)_perso$/.test(cle)) majBases(); };
 
 // ---------- Données : origine = grille.js ; perso = réglages faits ici ----------
 const ORIGINE = JSON.parse(JSON.stringify(ECHELLES_CARTES));
 const ZONES_ORIGINE = JSON.parse(JSON.stringify(typeof ZONES_CARTES !== "undefined" ? ZONES_CARTES : {}));
 const TERRAINS_ORIGINE = JSON.parse(JSON.stringify(typeof TERRAINS_CARTES !== "undefined" ? TERRAINS_CARTES : {}));
 let perso = charger("dnd_grilles_perso"), zonesPerso = charger("dnd_zones_perso"), terrainsPerso = charger("dnd_terrains_perso");
+// Les réglages faits ici ne valent que tant que web/grille.js n'a pas changé pour cette carte.
+// Dès que grille.js est plus récent (nouvelle version reçue, ou grille.js téléchargé ici puis remplacé), c'est lui qui s'ouvre :
+// plus besoin de cliquer sur « Revenir aux valeurs d'origine ».
+function empreinte(n) {
+  const s = JSON.stringify([ORIGINE[n] || null, ZONES_ORIGINE[n] || "", TERRAINS_ORIGINE[n] || null]);
+  let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+  return s.length + ":" + h;
+}
+let bases = charger("dnd_grilles_bases");
+function majBases() {
+  for (const n of Object.keys({ ...perso, ...zonesPerso, ...terrainsPerso })) if (!bases[n]) bases[n] = empreinte(n);
+  for (const n of Object.keys(bases)) if (!(n in perso) && !(n in zonesPerso) && !(n in terrainsPerso)) delete bases[n];
+  try { localStorage.setItem("dnd_grilles_bases", JSON.stringify(bases)); } catch {}
+}
+{
+  const perdues = [];
+  for (const n of Object.keys({ ...perso, ...zonesPerso, ...terrainsPerso })) {
+    const identique = (!perso[n] || JSON.stringify(perso[n]) === JSON.stringify(ORIGINE[n]))
+      && (!(n in zonesPerso) || zonesPerso[n] === (ZONES_ORIGINE[n] || ""))
+      && (!(n in terrainsPerso) || JSON.stringify(terrainsPerso[n]) === JSON.stringify(TERRAINS_ORIGINE[n] || null));
+    if (identique || bases[n] !== empreinte(n)) {
+      if (!identique && bases[n]) perdues.push(n);
+      delete perso[n]; delete zonesPerso[n]; delete terrainsPerso[n]; delete bases[n];
+    }
+  }
+  sauver("dnd_grilles_perso", perso); sauver("dnd_zones_perso", zonesPerso); sauver("dnd_terrains_perso", terrainsPerso);
+  if (perdues.length) setTimeout(() => alert(`web/grille.js a été mis à jour pour ${perdues.join(", ")} : la nouvelle version s'ouvre. Les réglages faits ici sur ${perdues.length > 1 ? "ces cartes" : "cette carte"} et pas encore téléchargés ont été remplacés.`), 300);
+}
 // Cartes dont l'image a été remplacée (cartes VTT de Lost Mine of Phandelver) : les réglages personnels de l'ancienne image ne s'appliquent plus
 const CARTES_REMPLACEES = { "vtt-lmop-1": ["road_ambush.jpg", "sleeping_giant.jpg", "tresendar_manor.jpg", "old_owl_well.jpg", "wyvern_tor.jpg"], "vtt-lmop-2": ["cragmaw_castle.jpg", "cragmaw_hideout.jpg", "redbrand_hideout.jpg", "thundertree_ruins.jpg", "wave_echo_cave.jpg"] };
 for (const [lot, noms] of Object.entries(CARTES_REMPLACEES)) {
@@ -370,10 +400,11 @@ const CHAPITRES = [
   [/^gos_(haunted_house|sea_ghost)/, "Ch. 2 — The Sinister Secret of Saltmarsh"],
   [/^gos_lizardfolk/, "Ch. 3 — Danger at Dunwater"],
   [/^gos_emperor/, "Ch. 4 — Salvage Operation"],
-  [/^gos_isle_of_abbey/, "Ch. 5 — Isle of the Abbey"],
+  [/^gos_(isle_of_abbey|skull_dunes)/, "Ch. 5 — Isle of the Abbey"],
   [/^gos_sahuagin/, "Ch. 6 — The Final Enemy"],
-  [/^gos_firewatch/, "Ch. 7 — Tammeraut's Fate"],
+  [/^gos_(firewatch|pit_of_hatred)/, "Ch. 7 — Tammeraut's Fate"],
   [/^gos_(dorys|landgraves|temple_of_tharizdun)/, "Ch. 8 — The Styes"],
+  [/^gos_(cove_reef|wreck_of_the_marshal|warthalkeel)/, "Annexe A — Lieux sous-marins"],
   // Rime of the Frostmaiden
   [/^idrf_(a_beautiful_mine|black_swords|holed_up|mountain_climb|the_mead|the_unseen|toil_and_trouble|town_hall|triglio|white_moose)/, "Ch. 1 — Ten-Towns"],
   [/^idrf_(angajuks|black_cabin|cackling|cave_of_the_berserkers|dark_duchess|id_ascendant|jarlmoot|karkolohk|lost_spire|reghed|revels_end|skytower|wyrmdoom)/, "Ch. 2 — Icewind Dale"],
@@ -1277,18 +1308,32 @@ $("reinit").onclick = () => {
 window.addEventListener("resize", () => { ajuster(); dessiner(); });
 
 // ---------- Sortie : les trois tableaux, et le fichier grille.js complet ----------
-function tableau() {
-  const noms = Object.keys({ ...ECHELLES_CARTES, ...perso }).sort(), lignes = [];
-  for (let i = 0; i < noms.length; i += 2) lignes.push("  " + noms.slice(i, i + 2).map(n => `"${n}": [${valeurs(n).join(", ")}],`).join(" "));
+function tableau(E = ECHELLES_CARTES) {
+  const val = n => perso[n] || E[n] || [0, 0, 0, 0, 0, 0, 0];
+  const noms = Object.keys({ ...E, ...perso }).sort(), lignes = [];
+  for (let i = 0; i < noms.length; i += 2) lignes.push("  " + noms.slice(i, i + 2).map(n => `"${n}": [${val(n).join(", ")}],`).join(" "));
   return `const ECHELLES_CARTES = {\n${lignes.join("\n")}\n};`;
 }
-function tableauZones() {
-  const noms = Object.keys({ ...ZONES_ORIGINE, ...zonesPerso }).filter(n => zoneTexte(n)).sort();
-  return `const ZONES_CARTES = {\n${noms.map(n => `  "${n}": "${zoneTexte(n)}",`).join("\n")}\n};`;
+function tableauZones(Z = ZONES_ORIGINE) {
+  const val = n => n in zonesPerso ? zonesPerso[n] : (Z[n] || "");
+  const noms = Object.keys({ ...Z, ...zonesPerso }).filter(n => val(n)).sort();
+  return `const ZONES_CARTES = {\n${noms.map(n => `  "${n}": "${val(n)}",`).join("\n")}\n};`;
 }
-function tableauTerrains() {
-  const noms = Object.keys({ ...TERRAINS_ORIGINE, ...terrainsPerso }).filter(n => terrainDef(n)).sort();
-  return `const TERRAINS_CARTES = {\n${noms.map(n => `  "${n}": ${JSON.stringify(terrainDef(n))},`).join("\n")}\n};`;
+function tableauTerrains(T = TERRAINS_ORIGINE) {
+  const val = n => n in terrainsPerso ? terrainsPerso[n] : (T[n] || null);
+  const noms = Object.keys({ ...T, ...terrainsPerso }).filter(n => val(n)).sort();
+  return `const TERRAINS_CARTES = {\n${noms.map(n => `  "${n}": ${JSON.stringify(val(n))},`).join("\n")}\n};`;
+}
+// Tableaux du grille.js actuellement sur le disque
+function lireTableaux(texte) {
+  const r = {};
+  for (const nom of ["ECHELLES_CARTES", "ZONES_CARTES", "TERRAINS_CARTES"]) {
+    const d = texte.indexOf(`const ${nom} = {`);
+    if (d < 0) { r[nom] = {}; continue; }
+    const f = texte.indexOf("\n};", d) + 3;
+    r[nom] = new Function(texte.slice(d, f).replace(`const ${nom} =`, "return"))();
+  }
+  return r;
 }
 function majSortie() { $("sortie").value = [tableau(), tableauZones(), tableauTerrains()].join("\n"); }
 $("copier").onclick = async () => { $("sortie").select(); try { await navigator.clipboard.writeText($("sortie").value); } catch { document.execCommand("copy"); } $("copier").textContent = "✔ Copié"; setTimeout(() => $("copier").textContent = "📋 Copier seulement les tableaux", 1500); };
@@ -1297,9 +1342,12 @@ $("telecharger").onclick = async () => {
   try { source = await (await fetch("../web/grille.js", { cache: "no-store" })).text(); }
   catch { alert("Le navigateur ne peut pas relire web/grille.js quand la page est ouverte comme un simple fichier. Ouvre-la avec regler_grilles.bat, ou copie les tableaux et colle-les à la place de ceux de web/grille.js."); return; }
   const remplacer = (texte, nom, bloc) => { const d = texte.indexOf(`const ${nom} = {`); if (d < 0) return texte.replace("const CASE = 1.5;", bloc + "\nconst CASE = 1.5;"); const f = texte.indexOf("\n};", d) + 3; return texte.slice(0, d) + bloc + texte.slice(f); };
-  let nouveau = remplacer(source, "ECHELLES_CARTES", tableau());
-  nouveau = remplacer(nouveau, "ZONES_CARTES", tableauZones());
-  nouveau = remplacer(nouveau, "TERRAINS_CARTES", tableauTerrains());
+  // Seules les cartes modifiées ici changent : toutes les autres gardent la version du disque (la plus récente)
+  let disque;
+  try { disque = lireTableaux(source); } catch { alert("web/grille.js n'a pas pu être relu. Recharge la page et réessaie."); return; }
+  let nouveau = remplacer(source, "ECHELLES_CARTES", tableau(disque.ECHELLES_CARTES));
+  nouveau = remplacer(nouveau, "ZONES_CARTES", tableauZones(disque.ZONES_CARTES));
+  nouveau = remplacer(nouveau, "TERRAINS_CARTES", tableauTerrains(disque.TERRAINS_CARTES));
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([nouveau], { type: "text/javascript" })); a.download = "grille.js"; a.click();
 };
 

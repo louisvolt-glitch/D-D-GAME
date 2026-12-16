@@ -387,6 +387,7 @@
           <button type="button" class="champ" id="optTourDeTable"></button>
           <button type="button" class="champ" id="optCritiques"></button>
           <button type="button" class="champ" id="optDD"></button>
+          <button type="button" class="champ" id="optRelecture"></button>
           <button type="button" class="champ" id="optMonstres"></button>
           <button type="button" class="champ" id="optMoral"></button>
           <button type="button" class="champ" id="optBrume"></button>
@@ -474,19 +475,19 @@
   </form>
 </div>
 
-<script src="web/constantes.js?v=15796a6f"></script>
+<script src="web/constantes.js?v=bfce7e7c"></script>
 <script src="web/monstres.js?v=4fdeb775"></script>
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=833067ff"></script>
+<script src="web/moteur.js?v=a5ba62eb"></script>
 <script src="web/regles.js?v=2fa13ef8"></script>
-<script src="web/combat.js?v=68365a1a"></script>
+<script src="web/combat.js?v=3c11a55b"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=58ed00b0"></script>
+<script src="web/grille.js?v=290b7682"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
-<script src="web/livre.js?v=443b5a65"></script>
+<script src="web/livre.js?v=6b965bcc"></script>
 <script src="web/visuels.js?v=ccebc5c5"></script>
 <script src="web/aide.js?v=82051767"></script>
 <script>
@@ -1077,6 +1078,10 @@ async function lancerJetGuide(i) {
     const moins = [];
     if ((f.epuisement || 0) >= 1) moins.push("épuisement");
     if ((f.etats || []).some(e => /empoisonn/i.test(e))) moins.push("empoisonné");
+    if ((f.etats || []).some(e => /^effray/i.test(e))) moins.push("effrayé");
+    // État écrit en toutes lettres par le MJ (« Désavantage aux tests de caractéristique (1 heure) », cri d'une âme en peine…)
+    const dTest = (f.etats || []).find(e => /d[ée]savantage aux tests/i.test(e));
+    if (dTest) moins.push(dTest.replace(/\s*\(.*$/, "").toLowerCase());
     // Armure : Discrétion désavantagée (armures bruyantes) ; armure non maîtrisée : tests de Force et de Dextérité
     const pen = penalitesArmure(f), tj = sansAccents(j.nom);
     if (pen.discretion && /discretion/.test(tj)) moins.push(`${pen.armure.nom.toLowerCase()} bruyante`);
@@ -1150,7 +1155,9 @@ async function lancerJetGuide(i) {
   // Inspiration bardique : ajoutée au jet s'il est raté et qu'elle peut le sauver
   const inspi = f && (f.etats || []).find(e => /^inspiration bardique/i.test(e));
   const seuil = type === "attaque" && ennemi ? ennemi.ca : j.dd || (j.effet ? j.effet.dd : null);
-  if (inspi && seuil && !res.echecAuto && res.total < seuil && res.naturel !== 1) {
+  const deInspi = inspi ? (inspi.match(/\d+d(\d+)/) || [0, "6"]) : null;
+  // (seulement si le maximum du dé peut combler l'écart : sinon on la garde pour plus tard)
+  if (inspi && seuil && !res.echecAuto && res.total < seuil && res.naturel !== 1 && seuil - res.total <= +deInspi[1]) {
     const de = (inspi.match(/\d+d\d+/) || ["1d6"])[0], bonus = lancerJetMJ({ nom: "inspiration", expr: de }).total;
     res.total += bonus; res.detail += ` + inspiration bardique ${de} = ${bonus}`;
     f.etats = f.etats.filter(e => e !== inspi);
@@ -2083,6 +2090,7 @@ const OPTIONS_REGLES = [
   { id: "optPortees", cle: "portees", vrai: true, faux: false, defaut: true, texte: v => `🎯 Déplacement et portée au tour d'un personnage : <b>${v ? "affichés" : "masqués"}</b><span class="vide"> — cases où il peut aller, portée de tir, ennemis atteignables</span>` },
   { id: "optMoral", cle: "moral", vrai: true, faux: false, defaut: true, texte: v => `🏳️ Moral des monstres : <b>${v ? "utilisé" : "non utilisé"}</b><span class="vide"> — jet de Sagesse pour fuir ou se rendre (Guide du maître)</span>` },
   { id: "optDD", cle: "ddVisible", vrai: true, faux: false, defaut: false, texte: v => `🎯 Difficulté des tests (DD) : <b>${v ? "affichée avant le jet" : "secrète"}</b><span class="vide"> — ${v ? "le bouton du jet montre le nombre à atteindre (« DD 12 »)" : "comme à une vraie table : le MJ la fixe en secret, l'application dit ensuite si c'est réussi"}</span>` },
+  { id: "optRelecture", cle: "relectureToujours", vrai: true, faux: false, defaut: true, texte: v => `✍️ Relecture du français : <b>${v ? "à chaque réponse" : "seulement si un mot anglais est repéré"}</b><span class="vide"> — ${v ? "corrige les fautes, les mots inventés et les mots anglais du MJ (environ 1 s de plus par réponse)" : "plus rapide, mais quelques fautes du MJ peuvent rester"}</span>` },
   { id: "optMonstres", cle: "monstresAuto", vrai: true, faux: false, defaut: true, texte: v => `🐉 Attaques des monstres : <b>${v ? "lancées par la table" : "lancées par le MJ"}</b><span class="vide"> — ${v ? "dés, CA et dégâts calculés par l'application" : "Gemini lance lui-même les dés des monstres"}</span>` },
   { id: "optDons", cle: "dons", texte: v => `🎖️ Dons : <b>${v ? "utilisés" : "non utilisés"}</b><span class="vide"> — un don au lieu d'une amélioration de caractéristiques</span>` },
   { id: "optHumain", cle: "humainVariante", texte: v => `🧑 Humain variante : <b>${v ? "proposé" : "non proposé"}</b><span class="vide"> — +1 à deux caractéristiques, une compétence et un don</span>` },

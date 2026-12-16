@@ -165,15 +165,88 @@ const Livre = {
   // Anthologies : livres faits de plusieurs aventures indépendantes. On joue une aventure à la fois.
   // [titre de la section dans le livre, niveau de départ conseillé]
   ANTHOLOGIES: {
-    ghostsofsaltmarsh: [["Chapter 2: The Sinister Secret of Saltmarsh", 1], ["Chapter 3: Danger at Dunwater", 3], ["Chapter 4: Salvage Operation", 5],
-      ["Chapter 5: Isle of the Abbey", 7], ["Chapter 6: The Final Enemy", 9], ["Chapter 7: Tammeraut's Fate", 9], ["Chapter 8: The Styes", 11]],
-    keysfromthegoldenvault: [["The Murkmire Malevolence", 1], ["The Stygian Gambit", 2], ["Reach for the Stars", 3], ["Prisoner 13", 3],
-      ["Tockworth's Clockworks", 4], ["Masterpiece Imbroglio", 5], ["Axe from the Grave", 6], ["Vidorant's Vault", 7], ["Shard of the Accursed", 8],
+    // niveaux de départ tels que le livre les annonce (« designed for four to six 4th-level characters »)
+    ghostsofsaltmarsh: [["Chapter 2: The Sinister Secret of Saltmarsh", 1], ["Chapter 3: Danger at Dunwater", 3], ["Chapter 4: Salvage Operation", 4],
+      ["Chapter 5: Isle of the Abbey", 5], ["Chapter 6: The Final Enemy", 7], ["Chapter 7: Tammeraut's Fate", 9], ["Chapter 8: The Styes", 11]],
+    keysfromthegoldenvault: [["The Murkmire Malevolence", 1], ["The Stygian Gambit", 2], ["Reach for the Stars", 3], ["Prisoner 13", 4],
+      ["Tockworth's Clockworks", 5], ["Masterpiece Imbroglio", 5], ["Axe from the Grave", 6], ["Vidorant's Vault", 7], ["Shard of the Accursed", 8],
       ["Heart of Ashes", 8], ["Affair on the Concordant Express", 9], ["Party at Paliset Hall", 10], ["Fire and Darkness", 11]],
-    questsfromtheinfinitestaircase: [["Chapter 2: The Lost City", 1], ["Chapter 3: When a Star Falls", 3], ["Chapter 4: Beyond the Crystal Cave", 4],
-      ["Chapter 5: Pharaoh", 6], ["Chapter 6: The Lost Caverns of Tsojcanth", 8], ["Chapter 7: Expedition to the Barrier Peaks", 9]],
+    questsfromtheinfinitestaircase: [["Chapter 2: The Lost City", 1], ["Chapter 3: When a Star Falls", 4], ["Chapter 4: Beyond the Crystal Cave", 6],
+      ["Chapter 5: Pharaoh", 7], ["Chapter 6: The Lost Caverns of Tsojcanth", 9], ["Chapter 7: Expedition to the Barrier Peaks", 11]],
     spelljammeracademy: [["Spelljammer Academy: Orientation", 1], ["Spelljammer Academy: Trial By Fire", 2],
       ["Spelljammer Academy: Realmspace Sortie!", 3], ["Spelljammer Academy: Behold H'Catha", 4]],
+  },
+  // Paliers que le livre décrit en prose, sans phrase « gain a level » exploitable : partie du livre → niveau à avoir en y arrivant
+  PALIERS: {
+    // « If the characters complete both portions, "The Haunted House" and "The Sea Ghost", they are likely to reach 3rd level. »
+    "Chapter 2: The Sinister Secret of Saltmarsh": { parties: [{ partie: "The Sea Ghost", niveau: 2 }], fin: 3 },
+    // « the characters gain a level for completing this adventure »
+    "Chapter 6: The Final Enemy": { fin: 8 },
+  },
+  // Progression des personnages prévue par le livre pour une aventure (ou tout le livre) :
+  // { lignes: phrases du livre sur les montées de niveau, fin: niveau à la conclusion, parties: paliers par partie }
+  avancement(livre, chapitre = "") {
+    const cle = `${livre.titre}::${chapitre}`;
+    if ((this._avancement ||= {})[cle]) return this._avancement[cle];
+    const racine = chapitre ? this.sectionAventure(livre, chapitre) : null;
+    const tous = []; const descendre = e => { tous.push(e); e.enfants.forEach(descendre); };
+    if (racine) descendre(racine); else tous.push(...livre.sections.filter(x => !/appendix|annexe|credits/i.test([...x.parents, x.titre].join(" "))));
+    const re = /[^.!?\n]*\b(gains? (?:1|one|a) level|advances? to (\d{1,2})(?:st|nd|rd|th) level|reach(?:es)? (\d{1,2})(?:st|nd|rd|th) level|should be (\d{1,2})(?:st|nd|rd|th) level|level advancement)[^.!?\n]*[.!?]?/gi;
+    const lignes = [], vus = new Set(), parties = []; let fin = null;
+    for (const x of tous) {
+      const t = x.texte || "", ou = [...new Set([x.parents[0], x.parents.at(-1), x.titre].filter(Boolean))].join(" > ");
+      for (const m of t.matchAll(re)) {
+        const ph = m[0].replace(/\*\*/g, "").replace(/\s+/g, " ").trim(), n = +(m[2] || m[3] || m[4] || 0);
+        if (/sidekick/i.test(ph)) continue;
+        // « The characters should be 2nd level when the chapter begins » : palier au début de ce chapitre
+        const debut = ph.match(/should be (\d{1,2})(?:st|nd|rd|th) level (?:when|at the start of|as) (?:the|this) (?:chapter|part|episode|act) (?:begins|starts)/i);
+        if (debut && x.parents[0]) parties.push({ partie: x.parents[0], niveau: +debut[1] });
+        if (n && (/conclusion|completing (?:this|the) adventure|complete both|by the end|end of the adventure|ready for|likely to reach/i.test(ph) || /ending|conclusion/i.test(x.titre))) fin = Math.max(fin || 0, n);
+        if (!vus.has(ph)) { vus.add(ph); lignes.push(`${ou} : ${ph}`); }
+      }
+      // Liste des étapes dans une section « Character Advancement » (« - **Entering the Tomb.** When… gain 1 level »)
+      if (/advancement/i.test(x.titre)) for (const l of t.split("\n")) if (/^\s*[-*]\s*\*\*/.test(l)) {
+        const ph = l.replace(/\*\*/g, "").replace(/^\s*[-*]\s*/, "").trim();
+        if (!vus.has(ph) && ![...vus].some(v => ph.includes(v) || v.includes(ph.replace(/^[^.]{3,60}\.\s*/, "")))) { vus.add(ph); lignes.push(`${ou} : ${ph}`); }
+      }
+    }
+    const connu = this.PALIERS[chapitre] || {};
+    return (this._avancement[cle] = { lignes: lignes.slice(0, 25), fin: connu.fin || fin, parties: [...(connu.parties || []), ...parties] });
+  },
+  // Niveau que le groupe doit avoir en arrivant à une section du livre (paliers par partie)
+  niveauPourSection(livre, chapitre, section) {
+    if (!section) return 0;
+    const chemin = [...(section.parents || []), section.titre].map(t => t.toLowerCase());
+    return Math.max(0, ...this.avancement(livre, chapitre).parties.filter(p => chemin.includes(p.partie.toLowerCase())).map(p => p.niveau));
+  },
+  // Noms propres de l'aventure, tels que le livre les écrit : PNJ (« Eda (CG female human noble) », titres « Eliander Fireborn »)
+  // et lieux numérotés du décor (« 13. The Snapping Line »). Le MJ ne doit ni les traduire ni les changer.
+  nomsPropres(livre, chapitre = "") {
+    const cle = `${livre.titre}::${chapitre}`;
+    if ((this._noms ||= {})[cle]) return this._noms[cle];
+    const anthologie = this.aventures(livre);
+    const titresAventures = new Set((anthologie || []).map(a => a.titre));
+    // Sections lues : l'aventure, plus le décor commun du livre (chapitres qui ne sont pas d'autres aventures), sans annexes
+    const dansAutreAventure = x => [...x.parents, x.titre].some(t => titresAventures.has(t) && t !== chapitre);
+    const lues = livre.sections.filter(x => !/appendix|annexe|credits|creature|statistic/i.test([...x.parents, x.titre].join(" ")) && !dansAutreAventure(x));
+    const pnj = new Map(), lieux = new Set();
+    const reNom = /\b([A-Z][a-zà-ÿ'’-]+(?: (?:of |the |de |du )?[A-Z][a-zà-ÿ'’-]+){0,2}) \((?:LG|NG|CG|LN|N|CN|LE|NE|CE|unaligned|any alignment)\b/g;
+    for (const x of lues) {
+      for (const m of (x.texte || "").matchAll(reNom)) if (!/^(The|A|An|If|When|This)$/.test(m[1])) pnj.set(m[1].split(" ")[0], m[1]);
+      const num = x.titre.match(/^\d{1,2}[a-z]?\.\s+(.{3,40})$/);
+      if (num && x.niveau >= 3 && !x.parents.some(t => titresAventures.has(t))) lieux.add(num[1].trim());
+    }
+    // Noms en gras qui reviennent souvent dans l'aventure (« **Sanbalet** ») : PNJ importants (les monstres sont en minuscules)
+    const gras = new Map();
+    const zoneAv = chapitre ? lues.filter(x => [...x.parents, x.titre].includes(chapitre)) : lues;
+    for (const x of zoneAv) for (const m of (x.texte || "").matchAll(/\*\*([A-Z][a-zà-ÿ'’-]+(?: [A-Z][a-zà-ÿ'’-]+){0,2})\*\*/g)) gras.set(m[1], (gras.get(m[1]) || 0) + 1);
+    for (const [nom, n] of gras) if (n >= 3 && !pnj.has(nom.split(" ")[0]) && !/^(Hit|Armor|Speed|Actions?|Reactions?|Bonus|Treasure|Note|Tip|Saving|Skills|Senses|Languages|Challenge|DC|Initiative|Damage|Immunities|Resistances|Vulnerabilities|Condition|Gear|Proficiency|Expert|Spellcaster|Warrior|Traits?|Legendary|Lair|Multiattack|Spellcasting|Roll|Level|Ability|Monster|Creature|Area|Development|Tactics|Roleplaying|Personality)\b/.test(nom)) pnj.set(nom.split(" ")[0], nom);
+    // Nom complet donné par un titre de section (« Eliander Fireborn ») pour un PNJ connu par son prénom
+    for (const x of lues) {
+      const t = x.titre.trim(), m = t.match(/^([A-Z][a-zà-ÿ'’-]+) ([A-Z][a-zà-ÿ'’-]+)$/);
+      if (m && pnj.has(m[1]) && pnj.get(m[1]).split(" ").length < 2) pnj.set(m[1], t);
+    }
+    return (this._noms[cle] = { pnj: [...pnj.values()], lieux: [...lieux] });
   },
   // Aventures d'une anthologie présentes dans le livre : [{ titre, niveau }] ; null pour un livre d'une seule aventure
   aventures(livre) {
