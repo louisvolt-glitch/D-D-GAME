@@ -480,11 +480,11 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=a5ba62eb"></script>
+<script src="web/moteur.js?v=7d81c2de"></script>
 <script src="web/regles.js?v=2fa13ef8"></script>
-<script src="web/combat.js?v=3c11a55b"></script>
+<script src="web/combat.js?v=53ee9db3"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=290b7682"></script>
+<script src="web/grille.js?v=b1c00dd2"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=6b965bcc"></script>
@@ -586,7 +586,8 @@ async function envoyer(texte, mode = "action") {
     }
     const t = sansAccents(texte);
     // « Je prépare mes sorts », « changer mes sorts »
-    if (/\b(prepare|preparer|changer|change|choisir)\b.*\bsorts?\b/.test(t)) {
+    // (une commande courte : « Sylvaë prépare un sort et surveille Ned » est une action de jeu, pas cette commande)
+    if (t.split(/\s+/).length <= 8 && /\b(prepare|preparer|changer|change|choisir)\s+(mes |ses |les |nos |tes |son |ses )?sorts?\b/.test(t)) {
       const qui = [orateur, ...pjNoms()].map(n => ficheParNom(Partie.d.fiches, n)).find(f => f && infoPreparation(f));
       if (qui) { ouvrirPreparation(qui.nom); return; }
     }
@@ -1269,7 +1270,9 @@ async function lancerJetGuide(i) {
         const ordre = Combat.ordreInitiative();
         if (ordre) texte += ` Ordre d'initiative calculé par l'application (ennemis compris) : ${ordre.map(x => `${x.nom} (${x.init})`).join(", ")}. Reprends cet ordre dans [INITIATIVE].`;
       }
-      envoyer(texte, "brut");
+      // Le MJ répond encore à autre chose : on attend qu'il ait fini (sinon les résultats étaient perdus)
+      const envoyerQuandLibre = (essais = 0) => { if (occupe && essais < 120) setTimeout(() => envoyerQuandLibre(essais + 1), 1000); else envoyer(texte, "brut"); };
+      envoyerQuandLibre();
     }
   }, 2600);
 }
@@ -2656,7 +2659,8 @@ function dessinerNiveau() {
       enPause = false;
       try { const rep = await validerNiveau(niv.nom, niv.niveau, niv.gainPV, niv.reponses.filter(x => !x.ignorer), Options.multiclasse() ? niv.classeChoisie?.id : null); statut(""); await afficher(rep, `${niv.nom} passe au niveau ${niv.niveau}`); }
       catch (err) { statut(""); afficher({ type: "erreur", message: err.message }); afficherGuide(Partie.d.dernier?.aides); }
-      finally { occupe = false; if (!zoneOuverte()) (premierJetEnAttente() || $("guide").querySelector(".niveau") || $("parler")).focus(); }
+      // Fiches du groupe (niveau, PV) et bande d'aide (montées de niveau des autres personnages) redessinées
+      finally { occupe = false; try { afficherGroupe(); afficherGuide(Partie.d.dernier?.aides); } catch { } if (!zoneOuverte()) (premierJetEnAttente() || $("guide").querySelector(".niveau") || $("parler")).focus(); }
     });
     $("nivRecommencer").addEventListener("click", () => { niv.reponses = []; niv.q = 0; niv.gainPV = 0; niv.etape = "gains"; dessinerNiveau(); });
     $("nivValider").focus();

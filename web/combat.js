@@ -111,7 +111,13 @@ const Combat = {
     else if (concerne(m.vulnerabilites)) { n *= 2; note = " (vulnérable : double)"; }
     const avant = e.pv;
     e.pv = Math.max(0, e.pv - n);
-    return { e, avant, n, note, texte: `${e.nom} : ${n} dégâts${note} → ${e.pv > 0 ? `${e.pv}/${e.pvMax} PV, ENCORE DEBOUT` : "0 PV, hors de combat"}` };
+    const reveil = n > 0 && e.pv > 0 ? this.reveiller(e.nom) : "";
+    return { e, avant, n, note, texte: `${e.nom} : ${n} dégâts${note} → ${e.pv > 0 ? `${e.pv}/${e.pvMax} PV, ENCORE DEBOUT` : "0 PV, hors de combat"}${reveil}` };
+  },
+  // Sommeil magique : des dégâts réveillent la créature
+  reveiller(nom) {
+    const fins = this.effets().filter(ef => ef.reveilDegats && sansAccentsC(ef.cible) === sansAccentsC(nom)).map(ef => this.finEffet(ef, "réveillé par les dégâts"));
+    return fins.length ? " ; " + fins.join(" ; ") : "";
   },
 
   // Bonus d'un jet de sauvegarde (« Dex +6 » dans le SRD, sinon le modificateur)
@@ -322,7 +328,8 @@ Object.assign(Combat, {
       else if ((f.ressources?.["Endurance implacable"]?.reste || 0) > 0) { f.pv = 1; f.ressources["Endurance implacable"].reste--; texte += " → Endurance implacable : il reste à 1 PV !"; }
       else { f.etats = [...new Set([...(f.etats || []).filter(e => !/^rage$/i.test(e)), "Inconscient"])]; f.jetsMort = { succes: 0, echecs: 0 }; texte += ", INCONSCIENT (jets contre la mort à ses tours)"; }
       f.etats = (f.etats || []).filter(e => !/concentration/i.test(e) || f.pv > 0);
-    } else if ((f.etats || []).some(e => /concentration/i.test(e)))
+    } else if (n > 0) texte += this.reveiller(f.nom);
+    if (f.pv > 0 && (f.etats || []).some(e => /concentration/i.test(e)))
       texte += ` ; il se concentre : sauvegarde de Constitution DD ${Math.max(10, Math.floor(n / 2))} (bouton 🎲 créé par l'application)`;
     return texte;
   },
@@ -471,6 +478,9 @@ Object.assign(Combat, {
   // Vérifie qu'un monstre peut faire cette action maintenant ; renvoie un message d'erreur sinon
   autoriser(e, action, legendaire) {
     const m = this.modele(e.modele) || {};
+    // Neutralisé (endormi par Sommeil, paralysé, étourdi…) : ni action, ni réaction, ni action légendaire
+    const neutre = ["inconscient", "paralyse", "etourdi", "petrifie", "neutralise"].find(k => aEtat(e.etats, k));
+    if (neutre) return `${e.nom} est ${({ inconscient: "inconscient (endormi)", paralyse: "paralysé", etourdi: "étourdi", petrifie: "pétrifié", neutralise: "neutralisé" })[neutre]} : il ne peut pas agir, action IMPOSSIBLE`;
     if (legendaire) {
       const l = this.modele(e.modele)?.legendaires?.find(x => sansAccentsC(x.nom).includes(sansAccentsC(action.nom)) || sansAccentsC(action.nom).includes(sansAccentsC(x.nom)));
       const cout = this.coutLegendaire(l?.nom || action.nom);
@@ -984,6 +994,35 @@ Object.assign(Combat, {
         delete pj.jetsMort;
         lignes.push(`${pj.nom} est stabilisé : inconscient à 0 PV, il ne fait plus de jets contre la mort (il reprend 1 PV dans 1d4 heures ou s'il est soigné)`);
       } else lignes.push(`${s.nom} : aucun effet (${pj ? `${pj.nom} n'est pas à 0 PV ou est mort` : "la cible doit être une créature à 0 PV"})`);
+    } else if (/^(sommeil|sleep)$/.test(sansAccentsC(s.nom))) {
+      // Sommeil : 5d8 (+2d8 par niveau au-delà du 1er) de PV de créatures endormies, des PV actuels les plus bas aux plus hauts,
+      // dans un rayon de 6 m du point visé (les cibles nommées, plus les autres ennemis à 6 m de la première). Pas de sauvegarde.
+      const expr = `${5 + 2 * Math.max(0, niv - 1)}d8`, reserve0 = lancerJetMJ({ nom: "sommeil", expr }).total;
+      const vues = new Set(), liste = [];
+      const ajouter = cr => { if (cr && !vues.has(cr.nom)) { vues.add(cr.nom); liste.push(cr); } };
+      for (const c of cibles) ajouter(this.trouver(c) || ficheParNom(Partie.d.fiches || [], c));
+      const centre = liste[0]?.nom;
+      if (centre && typeof Grille !== "undefined" && Grille.entre) for (const e of this.vivants()) { const d = Grille.entre(centre, e.nom); if (d != null && d <= 6) ajouter(e); }
+      const endormi = cr => (cr.etats || []).some(x => /^inconscient|^mort$|^stable$/i.test(x)) || (cr.pv ?? 1) <= 0;
+      const immunise = cr => {
+        if (Partie.d.fiches?.includes(cr)) return /elfe/.test(sansAccentsC(cr.peuple || cr.race || "")) ? "ascendance féerique" : null;
+        const m = this.modele(cr.modele) || {};
+        if (/mort-vivant/i.test(m.type || "")) return "mort-vivant";
+        if (/charm/i.test(sansAccentsC(m.immunitesEtats || ""))) return "immunisé contre l'état charmé";
+        return /ascendance feerique/.test(sansAccentsC(JSON.stringify(m.traits || m.capacites || ""))) ? "ascendance féerique" : null;
+      };
+      let reserve = reserve0;
+      const dorment = [], restent = [];
+      for (const cr of liste.filter(cr => !endormi(cr)).sort((a, b) => (a.pv ?? 0) - (b.pv ?? 0))) {
+        const imm = immunise(cr);
+        if (imm) { restent.push(`${cr.nom} (${imm})`); continue; }
+        if ((cr.pv ?? 0) > reserve) { restent.push(`${cr.nom} (${cr.pv} PV, trop pour les ${reserve} PV restants)`); reserve = 0; continue; }
+        reserve -= cr.pv ?? 0;
+        this.poserEtat(cr, "Inconscient");
+        this.ajouterEffet({ cible: cr.nom, etat: "Inconscient", lanceur: f.nom, sort: s.nom, conc: false, reveilDegats: true, finRound: (Partie.d.round || 0) + 10 });
+        dorment.push(cr.nom);
+      }
+      lignes.push(`${s.nom} (${expr} = ${reserve0} PV de créatures, sans jet de sauvegarde) : ${dorment.length ? `${dorment.join(", ")} ${dorment.length > 1 ? "s'endorment" : "s'endort"} (inconscient pendant 1 minute ; se réveille s'il subit des dégâts ou si quelqu'un le secoue par une action)` : "personne ne s'endort"}${restent.length ? ` ; restent éveillés : ${restent.join(", ")}` : ""}`);
     } else if (/^benediction$/.test(sansAccentsC(s.nom))) {
       // Bénédiction : +1d4 aux jets d'attaque et de sauvegarde des cibles (ajouté par l'application) tant que dure la concentration
       const benis = [];

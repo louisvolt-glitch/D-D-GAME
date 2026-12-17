@@ -617,6 +617,10 @@ const Grille = {
       // Chemin réel : contourne les murs, passe les portes non verrouillées, terrain difficile ×2
       const ch = T ? this.chemin(T, A, B, phrase) : null;
       let cases = ch ? ch.cases : null;
+      // Personnage emmené de force (capturé, ligoté, jeté dans une cellule…) hors combat : il ne marche pas, on le pose où dit le MJ
+      const emmene = ch && !ch.atteint && !enCombat && this.estPJ(p) && (/\b(ligot|captur|prisonni|enferm|enchain|emprisonn|transport|traine|emmene|jete|jetes|hisse|portes? par|porte jusqu)/.test(t)
+        || (ficheParNom(Partie.d.fiches || [], p.nom)?.etats || []).some(e => /^(stable|inconscient|ligote|entrave)/i.test(e)));
+      if (emmene) { cases = null; notes.push(`${p.nom} est emmené de force jusqu'à sa nouvelle place (sans chemin à parcourir)`); continue; }
       if (ch && !ch.atteint) {
         // Arrêt au plus près, mais pas sur la case d'un autre pion (sinon tout le groupe s'empile au même endroit)
         const occupees = new Set(positions.filter(q => q !== p).map(q => { const x = this.celluleDe(q, nomCarte); return x.r * T.cols + x.c; }));
@@ -625,7 +629,20 @@ const Grille = {
         cases = cases.slice(0, i + 1);
         const der = cases[cases.length - 1];
         Object.assign(p, this.centreDe(der.c, der.r, nomCarte));
-        notes.push(`${p.nom} ne peut pas atteindre l'endroit voulu (mur, porte verrouillée, vide ou dénivelé à escalader) : arrêt au plus près`);
+        // Une porte secrète pas encore découverte barre peut-être le chemin : on la nomme au MJ (il ne la connaît pas si elle est loin)
+        let secrete = null;
+        if (T && this.estPJ(p)) {
+          const cachees = T.objets.filter(o => o.type === "porte" && o.cache && !this.trouve(T, o) && this.etatPorte(T, o) !== "ouverte");
+          if (cachees.length) {
+            const sauve = { ...(T.etat.portes || {}) };
+            T.etat.portes ||= {};
+            for (const o of cachees) T.etat.portes[o.id] = "ouverte";
+            const ch2 = this.chemin(T, A, B, phrase);
+            T.etat.portes = sauve;
+            if (ch2?.atteint) secrete = cachees.find(o => ch2.cases.some((q, i) => i && this.portesCoupees(T, ch2.cases[i - 1].c - 0.5, ch2.cases[i - 1].r - 0.5, q.c - 0.5, q.r - 0.5).includes(o)) || ch2.cases.some(q => q.c === o.c && q.r === o.r));
+          }
+        }
+        notes.push(`${p.nom} ne peut pas atteindre l'endroit voulu (mur, porte verrouillée, vide ou dénivelé à escalader) : arrêt au plus près${secrete ? ` — le passage se fait par « ${secrete.nom} », pas encore découverte : si le récit la fait trouver et ouvrir, écris [PORTE] ${secrete.nom} | ouverte [/PORTE]` : ""}`);
       }
       const d = cases ? cases[cases.length - 1].cout : this.distance(ancien, p, nomCarte);
       if (!d) continue;
@@ -691,11 +708,20 @@ const Grille = {
                 res.jets.push(Combat.jetSauvegardePJ(fiche, { carac: o.carac || "DEX", dd: +o.dd, degats: deg ? { des: `${nd}d6`, type: "contondants" } : null, moitie: false, etat: null,
                   chute: ch ? { ...ch, de: nomCarte, c, r } : null }, o.nom, deg));
                 Partie.d.noteMJ = [Partie.d.noteMJ, `PIÈGE DÉCLENCHÉ : ${p.nom} passe sur ${o.nom}${o.note ? ` (${o.note})` : ""}. L'application a créé son jet de sauvegarde de ${NOMS_CARACS[o.carac || "DEX"]} DD ${o.dd} : n'en demande pas d'autre${ch ? ` ; s'il le rate, l'application compte la chute et le pose ${ch.zone ? `en ${ch.zone}` : "à l'étage du dessous"} (${this.titreCarte(ch.carte)})` : ""}.`].filter(Boolean).join(" ");
-                if (ch) arret = pr;
+                if (ch && o.effondre) arret = pr;   // sol qui s'effondre : il s'arrête au bord ; sinon, réussi il passe, raté il tombe (l'application le déplace)
               } else Partie.d.noteMJ = [Partie.d.noteMJ, `PIÈGE DÉCLENCHÉ : ${p.nom} passe sur ${o.nom}${o.note ? ` (${o.note})` : ""}. Résous-le maintenant : jet de sauvegarde avec [JET] et le DD, puis dégâts avec [DEGATS]${ch ? ` ; s'il tombe, il n'est plus sur cette carte : il est ${ch.zone ? `en ${ch.zone}` : "à l'étage du dessous"} (${this.titreCarte(ch.carte)})` : ""}.`].filter(Boolean).join(" ");
             }
           }
-          if (arret) { Object.assign(p, this.centreDe(arret.c, arret.r, nomCarte)); notes.push(`${p.nom} s'arrête là où le sol cède`); break; }
+          if (arret) {
+            // Au bord du trou, mais pas sur la case d'un autre pion (deux personnages s'arrêtaient au même endroit)
+            const prise = (c, r) => positions.some(q => q !== p && (({ c: qc, r: qr }) => qc === c && qr === r)(this.celluleDe(q, nomCarte)));
+            let ici = arret;
+            if (prise(ici.c, ici.r)) for (let d = 1; d <= 3 && ici === arret; d++) for (let dc = -d; dc <= d && ici === arret; dc++) for (let dr = -d; dr <= d && ici === arret; dr++) {
+              const c2 = arret.c + dc, r2 = arret.r + dr;
+              if ((Math.abs(dc) === d || Math.abs(dr) === d) && this.caseLibre(T, nomCarte, c2, r2) && !prise(c2, r2) && !T.objets.some(x => x.type === "piege" && x.c === c2 && x.r === r2)) ici = { c: c2, r: r2 };
+            }
+            Object.assign(p, this.centreDe(ici.c, ici.r, nomCarte)); notes.push(`${p.nom} s'arrête là où le sol cède`); break;
+          }
           const chute = this.hauteur(T, pr.c, pr.r) - this.hauteur(T, c, r);
           if (fiche && chute >= 3 && this.typeCase(T, c, r) !== "s" && !/vole|leviti|feuille morte/.test(phrase)) {
             const nd = Math.min(20, Math.floor(chute / 3)), jet = lancerJetMJ({ nom: "chute", expr: `${nd}d6` });
@@ -1041,6 +1067,9 @@ Object.assign(Grille, {
     // (le coût réel, lui, sert au budget de déplacement)
     const poids = new Float32Array(n).fill(Infinity), DETOUR_PORTE = 4 * CASE;
     const portesCases = new Set((T.objets || []).filter(o => o.type === "porte" && this.etatPorte(T, o) === "fermee").map(o => o.r * cols + o.c));
+    // Piège connu (visible ou déjà repéré, encore actif) : on le contourne quand c'est possible, comme le ferait un joueur prudent
+    const piegesCases = new Set((T.objets || []).filter(o => o.type === "piege" && this.trouve(T, o) && !T.etat?.desamorces?.includes(o.id)
+      && (o.repete || !T.etat?.declenches?.includes(o.id))).map(o => o.r * cols + o.c)), DETOUR_PIEGE = 6 * CASE;
     // Trou apparu pendant la partie (plancher effondré) : on peut le franchir d'un saut si le MJ le raconte
     const saute = /saute|bondit|bond\b|elan/.test(texte), trou = (c, r) => saute && !!T.etat?.vides?.includes(r * cols + c);
     const passable = (c, r) => { const t = this.typeCase(T, c, r); return (t !== "#" && t !== "L" && t !== "v") || trou(c, r); };
@@ -1067,7 +1096,7 @@ Object.assign(Grille, {
         const j = rr * cols + cc;
         let pas = (trou(cc, rr) ? 2 : TYPES_TERRAIN[this.typeCase(T, cc, rr)]?.cout || 1) * CASE;
         if (dh > 1.5) pas *= 2;
-        let detour = portesCases.has(j) && j !== B.r * cols + B.c ? DETOUR_PORTE : 0;
+        let detour = (portesCases.has(j) && j !== B.r * cols + B.c ? DETOUR_PORTE : 0) + (piegesCases.has(j) && j !== B.r * cols + B.c ? DETOUR_PIEGE : 0);
         if (T.segs && this.portesCoupees(T, c - 0.5, r - 0.5, cc - 0.5, rr - 0.5).some(o => this.etatPorte(T, o) === "fermee")) detour += DETOUR_PORTE;
         if (poids[i] + pas + detour < poids[j]) { poids[j] = poids[i] + pas + detour; cout[j] = cout[i] + pas; prec[j] = i; pousser([poids[j], j]); }
       }
@@ -1527,8 +1556,12 @@ Object.assign(Grille, {
       if (A.c === c && A.r === r) continue;       // déjà dessus avant ce tour : il n'a pas pris l'escalier
       // (hors combat aussi : « Sariel recule d'un pas » ne doit pas faire remonter tout le groupe par l'escalier)
       if (!yPasse(p)) continue;
+      // Un PNJ ou un ennemi posé près de quelqu'un ne change pas d'étage parce que sa case est une trappe :
+      // il faut que le MJ l'y envoie (escalier=…)
+      if (!this.estPJ(p) && !p._viaEscalier) continue;
       partis.push({ p, o, lien: this.lienExterne(o, nomCarte) });
     }
+    for (const p of positions) delete p._viaEscalier;
     if (!partis.length) return { positions, nom: nomCarte };
     const A = this.ailleurs();
     const arriver = (lien, pions) => {
@@ -1576,6 +1609,17 @@ Object.assign(Grille, {
       || zones.find(o => n.length >= 4 && sansAccentsG(o.nom).includes(n))
       || zones.find(o => nomSeul(o).length >= 4 && n.includes(nomSeul(o)))
       || null;
+  },
+  // Nom de zone inventé par le MJ (« salle_taverne », « cabine du capitaine ») : la zone dont le nom partage le mot
+  // le plus distinctif, si elle est la seule ; sinon rien
+  zoneApprochee(T, txt) {
+    const generiques = new Set(["salle", "piece", "zone", "pont", "etage", "niveau", "cote", "partie", "grande", "petite", "grand", "petit", "entree", "coin", "fond", "centre", "milieu", "lieu", "endroit"]);
+    const mots = x => sansAccentsG(x).replace(/\(.*?\)/g, " ").split(/[^a-z0-9]+/).filter(m => m.length >= 4 && !generiques.has(m)).map(m => m.replace(/(s|x)$/, ""));
+    const voulus = mots(txt);
+    if (!voulus.length) return null;
+    const pareil = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && (a.startsWith(b.slice(0, 5)) && b.startsWith(a.slice(0, 5))));
+    const notes = T.objets.filter(o => o.type === "zone").map(o => ({ o, n: voulus.filter(v => mots(o.nom).some(m => pareil(v, m))).length })).filter(x => x.n > 0).sort((a, b) => b.n - a.n);
+    return notes.length && (notes.length === 1 || notes[0].n > notes[1].n) ? notes[0].o : null;
   },
   trouverObjet(T, txt, types) {
     const n = sansAccentsG(txt);
@@ -1644,21 +1688,56 @@ Object.assign(Grille, {
     const cellDe = nom => { const q = positions.find(p => p.nom !== undefined && sansAccentsG(p.nom) === sansAccentsG(nom) && aXY(p) && !p.ordre) || this.pion(nom, positions.filter(p => aXY(p) && !p.ordre)) || ancien(nom); return q ? this.celluleDe(q, nomCarte) : null; };
     // Ordres simples d'abord (zone, porte, escalier, objet), puis ceux qui visent un autre pion
     const ordre = p => p.ordre && (p.ordre.contact || p.ordre.vers) ? 1 : 0;
-    for (const p of positions.filter(p => p.ordre).sort((a, b) => ordre(a) - ordre(b))) {
+    // … et un pion qui en suit un autre (« vers=Torvin ») passe après lui, pour aller vers sa NOUVELLE place
+    const cibleDe = p => sansAccentsG(p.ordre.contact || p.ordre.vers || "");
+    const restants = positions.filter(p => p.ordre).sort((a, b) => ordre(a) - ordre(b)), trie = [];
+    while (restants.length) {
+      const i = restants.findIndex(p => !ordre(p) || !restants.some(q => q !== p && sansAccentsG(q.nom) === cibleDe(p)));
+      trie.push(restants.splice(i < 0 ? 0 : i, 1)[0]);
+    }
+    for (const p of trie) {
       const o = p.ordre, a = ancien(p.nom), depuis = a ? this.celluleDe(a, nomCarte) : null;
       let x = null, quoi = "";
       if (o.zone || o.salle) {
-        const z = this.trouverZone(T, o.zone || o.salle);
+        // « zone=Council Hall » : le nom du lieu lui-même (nom de la carte) désigne sa salle principale
+        const nomLieu = sansAccentsG(nomCarte.replace(/\.[a-z]+$/, "").replace(/^[a-z]+_/, "").replace(/_/g, " "));
+        const vise = sansAccentsG(o.zone || o.salle).replace(/[_-]/g, " ");
+        const z = this.trouverZone(T, o.zone || o.salle) || (nomLieu.length > 4 && (vise.includes(nomLieu) || nomLieu.includes(vise)) ? T.objets.find(x => x.type === "zone") : null);
         // Seule zone de la carte (toute l'auberge, tout le navire…) : un pion déjà sur la carte n'a pas à bouger
         // (sinon il partait vers l'étiquette de la zone, parfois dans une chambre, en ouvrant des portes)
         const zoneUnique = z && T.objets.filter(ob => ob.type === "zone").length === 1;
         if (z && zoneUnique && depuis && !occ.has(depuis.r * T.cols + depuis.c)) { x = depuis; quoi = ""; }
-        else if (z) { x = this.caseDansZone(T, nomCarte, z, occ, depuis && this.zoneProche(T, depuis.c, depuis.r) === z ? depuis : null); quoi = `zone « ${o.zone || o.salle} »`; }
-        else quoi = `zone « ${o.zone || o.salle} » inconnue sur cette carte`;
+        else if (z) {
+          x = this.caseDansZone(T, nomCarte, z, occ, depuis && this.zoneProche(T, depuis.c, depuis.r) === z ? depuis : null);
+          // Zone trop petite (déjà pleine) : la case libre la plus proche de la zone
+          if (!x) x = this.caseAuContact(T, nomCarte, { c: z.c, r: z.r }, occ, null, false);
+          // (cellule d'une ou deux cases fermée par des murs, hors combat : plusieurs personnages s'y serrent)
+          if (!x && !Combat.vivants().length) { const zz = this.caseDansZone(T, nomCarte, z, new Set(), null); if (zz) x = zz; }
+          quoi = `zone « ${o.zone || o.salle} »`;
+        }
+        else {
+          const proche = this.zoneApprochee(T, o.zone || o.salle);
+          const liste = T.objets.filter(ob => ob.type === "zone").map(ob => ob.nom);
+          if (proche) {
+            x = this.caseDansZone(T, nomCarte, proche, occ, null) || this.caseAuContact(T, nomCarte, { c: proche.c, r: proche.r }, occ, null, false);
+            notes.push(`${p.nom} : la zone « ${o.zone || o.salle} » n'existe pas sur cette carte, l'application a pris « ${proche.nom} » (utilise les noms exacts des zones)`);
+            quoi = x ? "" : `zone « ${proche.nom} » pleine`;
+          } else quoi = `zone « ${o.zone || o.salle} » inconnue sur cette carte (zones existantes : ${liste.slice(0, 30).join(", ")}${liste.length > 30 ? "…" : ""} ; utilise un de ces noms exacts)`;
+        }
       } else if (o.escalier || o.passage) {
-        const ob = this.trouverObjet(T, o.escalier || o.passage, ["passage"]);
+        p._viaEscalier = true;   // seul un ordre « escalier= » fait changer d'étage un PNJ ou un ennemi
+        let ob = this.trouverObjet(T, o.escalier || o.passage, ["passage"]);
+        // Nom de l'escalier de DÉPART (« Escalier vers la cave » alors qu'on est déjà dans la cave) : on arrive par l'escalier relié
+        if (!ob) {
+          const liens = T.objets.filter(x => x.type === "passage" && x.lien);
+          ob = liens.find(x => { const [c2, n2] = x.lien.split(">").map(v => v.trim()); const T2 = c2 !== nomCarte && this.aDisposition(c2) && this.terrain(c2); const o2 = T2 && this.trouverObjet(T2, o.escalier || o.passage, ["passage"]); return o2 && sansAccentsG(o2.nom) === sansAccentsG(n2 || ""); })
+            || (avant.nom && avant.nom !== nomCarte ? liens.find(x => x.lien.split(">")[0].trim() === avant.nom) : null) || null;
+        }
         if (ob) x = this.caseAuContact(T, nomCarte, ob, occ, depuis, true);
-        quoi = ob ? "" : `escalier « ${o.escalier || o.passage} » introuvable`;
+        // « escalier=Escalier secret vers les grottes » qui est en fait le nom d'une salle de la carte : on y va
+        const zEsc = !ob && this.trouverZone(T, o.escalier || o.passage);
+        if (zEsc) x = this.caseDansZone(T, nomCarte, zEsc, occ, depuis && this.zoneProche(T, depuis.c, depuis.r) === zEsc ? depuis : null);
+        quoi = ob || zEsc ? "" : `escalier « ${o.escalier || o.passage} » introuvable`;
       } else if (o.porte || o.objet) {
         const ob = this.trouverObjet(T, o.porte || o.objet, o.porte ? ["porte"] : null);
         if (ob) x = this.caseAuContact(T, nomCarte, ob, occ, depuis, false);
@@ -1670,7 +1749,9 @@ Object.assign(Grille, {
         if (!cible) quoi = `pion « ${o.contact || o.vers} » introuvable`;
         else {
           const m = parseFloat(String(o.m || "").replace(",", "."));
-          if (o.vers && m > 0 && depuis) {
+          // Hors combat, un personnage qui suit un autre personnage de près (« vers=Torvin, m=1.5 ») le rejoint, où qu'il soit
+          const suit = o.vers && m <= 3 && !Combat.vivants().length && this.estPJ(p) && !zc && this.estPJ(this.pion(nomCible, positions) || { nom: nomCible });
+          if (o.vers && m > 0 && depuis && !suit) {
             // Avance de m mètres vers la cible par le vrai chemin, sans finir sur une case occupée
             const ch = this.chemin(T, depuis, cible, texte);
             const cases = ch ? ch.cases.filter(q => q.cout <= m + 0.01 && !(q.c === cible.c && q.r === cible.r)) : [];
