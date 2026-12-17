@@ -1081,6 +1081,11 @@ function lancerJetMJ(jet, doubler = false, avEtats = 0) {
     return d ? { signe: d[1] === "-" ? -1 : 1, n: +d[2] || 1, f: +d[3] } : { valeur: +t || 0 };
   });
   const des = termes.filter(t => t.f);
+  // Dégâts ou soins fixes, sans dé (coup à mains nues « 1 + Force », « 2 ») : c'est la valeur, pas un d20
+  if (!des.length && /d[eé]g[aâ]ts|soins?\b|gu[eé]ri|regagne/i.test(jet.nom || "")) {
+    const v = termes.reduce((a, t) => a + t.valeur, 0);
+    return { total: Math.max(0, v), naturel: null, doubler, desLances: [], detail: `${v} (valeur fixe${doubler ? ", pas de dé à doubler" : ""})` };
+  }
   if (des.length && !(des.length === 1 && des[0].f === 20 && des[0].n === 1)) {
     let total = 0; const morceaux = [];
     if (DES_IMPOSES?.length) {
@@ -1236,7 +1241,7 @@ function extraireSuivi(texte, notifications) {
   texte = texte.replace(bloc("ENNEMIS"), (_, c) => {
     // Nouveau combat sans [FIN_COMBAT] au précédent (le MJ l'oublie souvent) : on repart du round 1 et on retire les ennemis morts
     if (!Combat.vivants().length) {
-      d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null; d.toursRound = null;
+      d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null; d.toursRound = null; d.combatNo = (d.combatNo || 0) + 1;
       d.ennemis = (d.ennemis || []).filter(e => e.pv > 0);
     }
     const inconnus = Combat.ajouter(c, notifications);
@@ -1409,7 +1414,7 @@ function extraireSuivi(texte, notifications) {
     Combat.memoriserSurvivants();
     d.ennemis = [];
     // Le prochain combat repart du round 1 (réactions et déplacements remis à zéro)
-    d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null; d.toursRound = null;
+    d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null; d.toursRound = null; d.combatNo = (d.combatNo || 0) + 1;
     return "";
   });
   verifierFiches(notifications);
@@ -1511,6 +1516,8 @@ function rappelButin(brute) {
   if (phrases.length) Partie.d.noteMJ = [Partie.d.noteMJ, "BUTIN : ta dernière réponse décrit des objets ou de l'or récupérés par le groupe sans bloc [OBJET] ni [PO]. Si les personnages les ont bien pris, ajoute maintenant les blocs [OBJET] Nom | + objet [/OBJET] et [PO] Nom | +n [/PO] (une seule fois)."].filter(Boolean).join(" ");
 }
 function analyserReponse(brute) {
+  // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
+  brute = brute.replace(/\[FIN_COMBAT\](?!\s*\[\/FIN_COMBAT\])/gi, "[FIN_COMBAT] [/FIN_COMBAT]");
   const notifications = [];
   rappelButin(brute);
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
@@ -1523,6 +1530,9 @@ function analyserReponse(brute) {
   const pjsOrdre = (ordre || []).filter(x => ficheParNom(Partie.d.fiches || [], x.nom));
   const premierPJ = (pjsOrdre.find(x => !horsJeu(ficheParNom(Partie.d.fiches || [], x.nom))) || pjsOrdre[0])?.nom;
   // Même personnage qu'avant : nouveau tour s'il a dit avoir fini, ou si des ennemis ont agi entre-temps (groupe d'un seul personnage)
+  // (tour d'un personnage resté d'un combat précédent : on l'oublie, son action n'a rien à voir avec ce combat)
+  if (Partie.d.tourPJ && (Partie.d.tourPJ.combat ?? 0) !== (Partie.d.combatNo || 0)) Partie.d.tourPJ = null;
+  if (Partie.d.toursRound && (Partie.d.toursRound.combat ?? 0) !== (Partie.d.combatNo || 0)) Partie.d.toursRound = null;
   const tpAvant = Partie.d.tourPJ, memePJ = !!(tpAvant && tourDe && sansAccentsMJ(tpAvant.nom) === sansAccentsMJ(tourDe));
   const ennemisOntAgi = [...brute.matchAll(/\[(ATTAQUE|CAPACITE)\]([\s\S]*?)\[\/\1\]/gi)].some(m => { const qui = m[2].split("|")[0].trim(); return Combat.trouver(qui) && !/reaction|opportunit|parade/.test(sansAccentsMJ(m[2])); });
   // (pas dans une suite automatique : le MJ y raconte à nouveau les actions des ennemis déjà comptées, avec le même [TOUR])
@@ -1544,7 +1554,7 @@ function analyserReponse(brute) {
     // (sauvé sous le round où il a été joué : sinon le dernier personnage de l'initiative retrouverait au round suivant
     //  son action et son action bonus « déjà utilisées »)
     if (roundAvant === (Partie.d.round || 0)) {
-      const tr = Partie.d.toursRound?.round === roundAvant ? Partie.d.toursRound : (Partie.d.toursRound = { round: roundAvant, economies: {} });
+      const tr = Partie.d.toursRound?.round === roundAvant ? Partie.d.toursRound : (Partie.d.toursRound = { round: roundAvant, combat: Partie.d.combatNo || 0, economies: {} });
       tr.economies[cleTour(tpAvant.nom)] = tpAvant;
     }
   }
@@ -1617,8 +1627,9 @@ function analyserReponse(brute) {
   // Le tour d'un personnage commence quand [TOUR] le nomme (ou le renomme après son tour fini) ; il dure jusqu'au suivant
   const fTour = ordreFin && tourDe && ficheParNom(Partie.d.fiches || [], tourDe);
   if (!ordreFin) Partie.d.tourPJ = null;
-  else if (fTour && reprise) Partie.d.tourPJ = reprise;
-  else if (fTour && (!memePJ || nouveauTourMemePJ)) { Partie.d.tourPJ = { nom: fTour.nom, attaques: 0, autres: 0, bonus: false, actionsMax: 1 }; Partie.d.touchesEnAttente = {}; }
+  // (reprise lue avant les blocs : si ce message a ouvert un nouveau combat, elle appartient à l'ancien)
+  else if (fTour && reprise && (reprise.combat ?? 0) === (Partie.d.combatNo || 0) && Partie.d.round > 0) Partie.d.tourPJ = reprise;
+  else if (fTour && (!memePJ || nouveauTourMemePJ || (Partie.d.tourPJ?.combat ?? 0) !== (Partie.d.combatNo || 0) || reprise)) { Partie.d.tourPJ = { nom: fTour.nom, attaques: 0, autres: 0, bonus: false, actionsMax: 1, combat: Partie.d.combatNo || 0 }; Partie.d.touchesEnAttente = {}; }
   // Sauvegardes créées par l'application (souffle, poison, mise à terre…) : boutons 🎲 pour les joueurs
   aides.jets.push(...jetsCombat);
   // Effets sonores : marqueurs gardés à leur place dans le récit, joués au bon moment
