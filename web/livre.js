@@ -248,6 +248,33 @@ const Livre = {
     }
     return (this._noms[cle] = { pnj: [...pnj.values()], lieux: [...lieux] });
   },
+  // Nombre de joueurs prévu par le livre (« designed for four to six 1st-level characters ») : { min, max } ou null.
+  // Pour une aventure d'un recueil, d'abord son chapitre, sinon la règle générale du livre.
+  joueurs(livre, chapitre = "") {
+    const cle = `${livre.titre}::${chapitre}`;
+    if (cle in (this._joueurs ||= {})) return this._joueurs[cle];
+    const N = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 }, nb = x => N[x.toLowerCase()] || +x;
+    const NB = "(one|two|three|four|five|six|seven|eight|\\d)", AVANT = "\\b(?:designed|intended|optimized|built|balanced|is|adventure|run[^.\\n]{0,60}?)\\s+for\\s+(?:a (?:group|party) of\\s+)?\\**";
+    const formes = [
+      new RegExp(`${AVANT}${NB}\\s+(?:to|or|-|–)\\s+${NB}\\b[^.\\n]{0,40}?\\b(?:characters|players|adventurers)`, "i"),   // « designed for four to six 1st-level characters »
+      new RegExp(`\\bas few as ${NB} players?\\b[^.\\n]{0,20}?\\bas many as ${NB}\\b`, "i"),                                // « for as few as one player or as many as five players »
+      new RegExp(`${AVANT}${NB}\\s+(?:[^.\\n\\s]+\\s+)?(?:characters|players|adventurers)`, "i"),                                     // « optimized for five characters »
+    ];
+    let sections = [];
+    if (chapitre) { const r = this.sectionAventure(livre, chapitre); const d = e => { sections.push(e); (e.enfants || []).forEach(d); }; if (r) d(r); }
+    else sections = livre.sections;
+    let res = null;
+    for (const re of formes) {
+      for (const s of sections.slice(0, 400)) {
+        const m = (s.texte || "").match(re);
+        const a = m && nb(m[1]), b = m && (m[2] ? nb(m[2]) : a);
+        if (a && b && a <= b && b <= 10) { res = { min: a, max: b }; break; }
+      }
+      if (res) break;
+    }
+    if (!res && chapitre) res = this.joueurs(livre, "");
+    return (this._joueurs[cle] = res);
+  },
   // Aventures d'une anthologie présentes dans le livre : [{ titre, niveau }] ; null pour un livre d'une seule aventure
   aventures(livre) {
     const cle = t => (t || "").toLowerCase().replace(/[^a-z0-9]/g, "");

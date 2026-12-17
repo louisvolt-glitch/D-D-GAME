@@ -55,6 +55,7 @@
   .carte-option .titre { font-size:1.45em; font-weight:bold; margin:.2em 0 .25em; color:#fff3dc; line-height:1.25; }
   .carte-option .ambiance { color:var(--or); font-style:italic; margin-bottom:.7em; }
   .carte-option .desc { font-style:italic; }
+  .carte-option .joueurs { display:block; font-size:.8em; opacity:.85; margin:-.4em 0 .6em; }
   .carte-option:focus { transform:scale(1.015); }
   /* Assistant de création de personnage */
   .progression { font-size:1.2vw; color:var(--or); letter-spacing:.1em; text-transform:uppercase; margin-bottom:.4vw; }
@@ -487,7 +488,7 @@
 <script src="web/grille.js?v=b1c00dd2"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
-<script src="web/livre.js?v=6b965bcc"></script>
+<script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=ccebc5c5"></script>
 <script src="web/aide.js?v=82051767"></script>
 <script>
@@ -1877,12 +1878,14 @@ function proposerChapitres() {
       <span class="num">📚 Recueil d'aventures</span>
       <span class="titre">${echapper(l.titre)}</span>
       <span class="ambiance">${l.aventures.length} aventures · niveaux ${l.aventures[0].niveau} à ${l.aventures.at(-1).niveau}</span>
+      ${ligneJoueurs(Livre.livres.find(x => x.titre === l.titre))}
       <span class="desc">Des aventures indépendantes : vous en jouez une à la fois, puis la suivante.</span>
     </button>` : `
     <button type="button" class="carte-option" data-livre="${echapper(l.titre)}">
       <span class="num">📖 Aventure du livre</span>
       <span class="titre">${echapper(l.titre)}</span>
       <span class="ambiance">Niveau de départ ${l.niveau}${l.chapitres ? ` · ${l.chapitres} chapitre${l.chapitres > 1 ? "s" : ""}` : ""}</span>
+      ${ligneJoueurs(Livre.livres.find(x => x.titre === l.titre))}
       ${l.niveau > niveau ? `<span class="desc">⚠️ Votre groupe est de niveau ${niveau} : cette aventure est prévue pour le niveau ${l.niveau}. Le MJ adaptera les rencontres, mais elle sera plus dangereuse.</span>` : ""}
     </button>`).join("")}
     ${livres.length ? "" : `<div class="chargement" style="grid-column:2 / span 3">Aucun livre d'aventure n'est chargé sur cet appareil${Livre.etatIntegres ? " : " + echapper(Livre.etatIntegres) : " (entre ta clé Gemini dans les Réglages pour déverrouiller les livres intégrés)"}.</div>`}`;
@@ -1891,6 +1894,15 @@ function proposerChapitres() {
   statut("");
   ajusterTaille(liste, ".carte-option", 1.3);
   liste.querySelector(".carte-option").focus();
+}
+
+// Nombre de joueurs recommandé par le livre pour la difficulté prévue (petite ligne sur la carte de l'aventure)
+function ligneJoueurs(livre, chapitre = "") {
+  const j = livre && Livre.joueurs(livre, chapitre);
+  const groupe = Preparation.d.garderPersonnages ? (Partie.d.fiches || []).length : 0;
+  const n = j ? (j.min === j.max ? `${j.min}` : `${j.min} à ${j.max}`) : "";
+  const hors = j && groupe && (groupe < j.min || groupe > j.max) ? ` · votre groupe : ${groupe} (${groupe < j.min ? "plus difficile" : "plus facile"})` : "";
+  return `<span class="joueurs">👥 ${j ? `${n} joueurs recommandés` : "Nombre de joueurs non précisé par le livre"}${hors}</span>`;
 }
 
 // Recueil d'aventures (Ghosts of Saltmarsh…) : on choisit l'aventure à jouer
@@ -1908,6 +1920,7 @@ function ouvrirAnthologie(titre) {
       <span class="num">Aventure ${k + 1}</span>
       <span class="titre">${echapper(nomAventureLivre(a.titre))}</span>
       <span class="ambiance">Niveau de départ conseillé : ${a.niveau}</span>
+      ${ligneJoueurs(livre, a.titre)}
       ${a.niveau > niveau ? `<span class="desc">⚠️ Votre groupe est de niveau ${niveau} : cette aventure est prévue pour le niveau ${a.niveau}. Le MJ adaptera les rencontres, mais elle sera plus dangereuse.</span>` : ""}
     </button>`).join("");
   el.querySelectorAll("[data-chapitre]").forEach(b => b.addEventListener("click", () => ouvrirDebut(titre, b.dataset.chapitre)));
@@ -2762,7 +2775,7 @@ function ouvrirFinAventure() {
   $("resumeFin").innerHTML = `${f.resume ? echapper(f.resume) : "Le groupe a atteint le but de l'aventure."}${niveaux ? `<br><small>${echapper(niveaux)}</small>` : ""}`;
   $("menuFin").innerHTML = `
     ${suivante && niveauMax < suivante.niveau ? `<button type="button" id="finNiveau">⭐ Monter le groupe au niveau ${suivante.niveau}<small>Le niveau conseillé pour l'aventure suivante : chaque personnage fera ses choix de montée de niveau</small></button>` : ""}
-    ${suivante ? `<button type="button" id="finSuivante" class="principal">➡️ Aventure suivante du livre : ${echapper(nomAventureLivre(suivante.titre))}<small>${echapper(suivante.livre)} · niveau de départ conseillé ${suivante.niveau} · le même groupe, avec ses fiches${niveauMax < suivante.niveau ? `<br>⚠️ Votre groupe est de niveau ${niveauMax} : cette aventure est prévue pour le niveau ${suivante.niveau}. Le MJ adaptera les rencontres, mais elle sera plus dangereuse.` : ""}</small></button>` : ""}
+    ${suivante ? `<button type="button" id="finSuivante" class="principal">➡️ Aventure suivante du livre : ${echapper(nomAventureLivre(suivante.titre))}<small>${echapper(suivante.livre)} · niveau de départ conseillé ${suivante.niveau}${(() => { const j = Livre.joueurs(Livre.livres.find(x => x.titre === suivante.livre) || { titre: "", sections: [] }, suivante.titre); return j ? ` · 👥 ${j.min} à ${j.max} joueurs recommandés` : ""; })()} · le même groupe, avec ses fiches${niveauMax < suivante.niveau ? `<br>⚠️ Votre groupe est de niveau ${niveauMax} : cette aventure est prévue pour le niveau ${suivante.niveau}. Le MJ adaptera les rencontres, mais elle sera plus dangereuse.` : ""}</small></button>` : ""}
     <button type="button" id="finNouvelle"${suivante ? "" : ` class="principal"`}>🗺️ Nouvelle aventure<small>Le même groupe, avec ses fiches, dans une autre histoire</small></button>
     <button type="button" id="finExplorer">🧭 Continuer à explorer librement<small>Rester dans ce monde, sans nouvelle grande intrigue</small></button>
     <button type="button" id="finPasFini">↩️ Ce n'est pas fini<small>Le MJ a déclaré la fin trop tôt : l'aventure reprend là où elle en était</small></button>
