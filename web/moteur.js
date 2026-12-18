@@ -2380,7 +2380,50 @@ Réponds UNIQUEMENT par du JSON valide, sans texte autour, sur ce modèle :
   const res = lireJSON(brut);
   const choix = Array.isArray(res?.choix) ? res.choix.filter(c => c?.options?.length) : [];
   marquerConseils(fiche, choix, classe);
+  limiterSortsAppris(fiche, choix, niveauClasse || niveau, classe);
   return { gains: Array.isArray(res?.gains) ? res.gains : [], choix };
+}
+// Nom d'un terrain du Cercle de la Terre → sa clé dans SORTS_CERCLE_TERRE (ou null)
+function terrainCercle(valeur) {
+  const v = sansAccentsMJ(String(valeur || "")).replace(/^(l'|le |la |les )/, "");
+  const alias = { cote: "littoral", cotes: "littoral", plaines: "plaine", prairie: "plaine", montagnes: "montagne", forets: "foret", marecage: "marais", "desert": "desert", toundra: "arctique" };
+  const k = alias[v] || v;
+  return typeof SORTS_CERCLE_TERRE !== "undefined" && SORTS_CERCLE_TERRE[k] ? k : null;
+}
+// Le nom est-il un vrai sort (SRD ou liste de l'application) ?
+function estSortConnu(valeur) {
+  if (typeof DESC_SORTS === "undefined") return true;
+  const n = sansAccentsMJ(String(valeur || "").replace(/\s*\(.*\)\s*$/, "")).replace(/[’']/g, "'");
+  return Object.keys(DESC_SORTS).some(k => sansAccentsMJ(k).replace(/[’']/g, "'") === n);
+}
+// Druide du Cercle de la Terre : ses sorts de cercle (niveaux 3, 5, 7, 9) sont ajoutés « toujours préparé »
+function ajouterSortsCercle(f) {
+  if (!/terre/i.test(f.sousClasse || "") || typeof SORTS_CERCLE_TERRE === "undefined") return;
+  let terrain = f.terrainCercle;
+  if (!terrain) { for (const x of [...(f.capacites || []), ...(f.sorts || [])]) { terrain = terrainCercle(String(x).split(/ — | : /)[1] || x); if (terrain) break; } }
+  if (!terrain) return;
+  f.terrainCercle = terrain;
+  f.sorts = (f.sorts || []).filter(x => !terrainCercle(nomSort(x)));   // un terrain enregistré par erreur comme sort
+  const nivDruide = (typeof classesDeFiche === "function" && classesDeFiche(f).find(c => c.id === "druide")?.niveau) || f.niveau || 1;
+  for (const [n, liste] of Object.entries(SORTS_CERCLE_TERRE[terrain])) if (+n <= nivDruide) for (const s of liste) {
+    if (!(f.sorts || []).some(x => sansAccentsMJ(nomSort(x)) === sansAccentsMJ(s))) f.sorts = [...(f.sorts || []), `${s} (toujours préparé)`];
+  }
+}
+// Sorts appris à ce niveau : pas plus que la table de la classe (le modèle pose parfois deux fois la même question :
+// « Nouveau sort appris » puis « Nouveau sort connu » → un rôdeur de niveau 3 se retrouvait avec un sort de trop)
+function limiterSortsAppris(fiche, choix, niveauClasse, classe = null) {
+  const id = (classe ? (typeof REGLES !== "undefined" && REGLES.classes.find(c => sansAccentsMJ(c.nom) === sansAccentsMJ(classe))?.id) : null)
+    || (typeof classesDeFiche === "function" && classesDeFiche(fiche)[0]?.id) || "";
+  const table = typeof SORTS_CONNUS !== "undefined" && SORTS_CONNUS[id];
+  if (!table || !niveauClasse) return;
+  let reste = Math.max(0, (table[niveauClasse - 1] || 0) - (table[niveauClasse - 2] || 0));
+  for (let i = 0; i < choix.length; i++) {
+    const t = sansAccentsMJ(choix[i].titre || "");
+    if (!/\bsorts?\b/.test(t) || /tour|remplac|echange|prepar/.test(t)) continue;
+    const n = Math.max(1, +choix[i].nombre || 1);
+    if (reste <= 0) { choix.splice(i--, 1); continue; }
+    choix[i].nombre = Math.min(n, reste); reste -= choix[i].nombre;
+  }
 }
 // ⭐ dans les choix de montée de niveau : sorts conseillés de la classe, style de combat qui va avec l'équipement
 // (sans ⭐, « le premier de la liste » était souvent un mauvais choix : trois châtiments pour un paladin, aucun soin)
@@ -2444,6 +2487,16 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
     // Sorts et tours de magie appris, sous-classe : ajoutés tout de suite (sans attendre que le MJ renvoie la fiche)
     for (const c of choixFaits.filter(x => !x.carac && !x.don && x.valeur)) {
       const t = sansAccentsMJ(c.titre || "");
+      // Terrain du Cercle de la Terre (« Arctique »…) : une capacité, pas un sort
+      const terrain = terrainCercle(c.valeur);
+      if (terrain && (/terrain|cercle|environnement|sort/.test(t) || !estSortConnu(c.valeur))) {
+        f.terrainCercle = terrain;
+        if (!(f.capacites || []).some(x => /^terrain du cercle/i.test(x))) f.capacites = [...(f.capacites || []), `Terrain du cercle — ${String(c.valeur).trim()} : ses sorts de cercle sont toujours préparés`];
+        continue;
+      }
+      if ((/tour(s)? de magie/.test(t) || /\bsort/.test(t)) && !estSortConnu(c.valeur)) {
+        f.capacites = [...(f.capacites || []), `${c.titre} — ${String(c.valeur).trim()}`]; continue;
+      }
       if (/tour(s)? de magie/.test(t) || /\bsort/.test(t)) {
         const nom = String(c.valeur).trim(), deja = (f.sorts || []).some(x => sansAccentsMJ(nomSort(x)) === sansAccentsMJ(nom));
         if (!deja) f.sorts = [...(f.sorts || []), /tour(s)? de magie/.test(t) ? `${nom} (tour de magie)` : nom];
@@ -2456,6 +2509,7 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
       }
     }
   }
+  ajouterSortsCercle(f);
   Partie.d.niveauxEnAttente = Partie.d.niveauxEnAttente.filter(x => !(sansAccentsMJ(x.nom) === sansAccentsMJ(nom) && x.niveau === niveau));
   Partie.sauver();
   const choix = [ameliorations && `Amélioration de caractéristiques (déjà appliquée par l'application) : ${ameliorations}`,

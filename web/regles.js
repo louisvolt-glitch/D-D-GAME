@@ -422,16 +422,25 @@ const SORTS_1 = {
   magicien: ["Alarme", "Appel de familier", "Armure du mage", "Bouclier", "Charme-personne", "Compréhension des langues", "Couleurs dansantes", "Déguisement", "Détection de la magie", "Disque flottant de Tenser", "Feuille morte", "Fou rire de Tasha", "Graisse", "Grande foulée", "Identification", "Image silencieuse", "Mains brûlantes", "Nappe de brouillard", "Orbe chromatique", "Projectile magique", "Protection contre le mal et le bien", "Rayon empoisonné", "Repli expéditif", "Saut", "Serviteur invisible", "Simulacre de vie", "Sommeil", "Texte illusoire", "Trait ensorcelé", "Vague tonnante"],
   occultiste: ["Armure d'Agathys", "Bras d'Hadar", "Charme-personne", "Compréhension des langues", "Maléfice", "Protection contre le mal et le bien", "Repli expéditif", "Représailles infernales", "Serviteur invisible", "Texte illusoire", "Trait ensorcelé"],
 };
+// Sorts de cercle du druide du Cercle de la Terre, par terrain et niveau de druide (SRD 5.1) : toujours préparés
+const SORTS_CERCLE_TERRE = {"arctique": {"3": ["Immobilisation de personne", "Croissance d’épines"], "5": ["Tempête de neige", "Lenteur"], "7": ["Liberté de mouvement", "Tempête de grêle"], "9": ["Communion avec la nature", "Cône de froid"]}, "littoral": {"3": ["Image miroir", "Foulée brumeuse"], "5": ["Respiration aquatique", "Marche sur l’onde"], "7": ["Contrôle de l’eau", "Liberté de mouvement"], "9": ["Invocation d’élémentaire", "Scrutation"]}, "desert": {"3": ["Flou", "Silence"], "5": ["Création de nourriture et d’eau", "Protection contre l’énergie"], "7": ["Flétrissement", "Terrain hallucinatoire"], "9": ["Fléau d’insectes", "Mur de pierre"]}, "foret": {"3": ["Peau d’écorce", "Pattes d’araignée"], "5": ["Appel de la foudre", "Croissance végétale"], "7": ["Divination", "Liberté de mouvement"], "9": ["Communion avec la nature", "Passage par les arbres"]}, "plaine": {"3": ["Invisibilité", "Passage sans trace"], "5": ["Lumière du jour", "Hâte"], "7": ["Divination", "Liberté de mouvement"], "9": ["Songe", "Fléau d’insectes"]}, "montagne": {"3": ["Pattes d’araignée", "Croissance d’épines"], "5": ["Éclair", "Fusion dans la pierre"], "7": ["Façonnage de la pierre", "Peau de pierre"], "9": ["Passe-muraille", "Mur de pierre"]}, "marais": {"3": ["Ténèbres", "Flèche acide"], "5": ["Marche sur l’onde", "Nuage nauséabond"], "7": ["Liberté de mouvement", "Localisation de créature"], "9": ["Fléau d’insectes", "Scrutation"]}};
+// Sorts connus (hors tours de magie) par niveau de classe, pour les classes qui apprennent leurs sorts (SRD 5.1)
+const SORTS_CONNUS = {
+  barde: [4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 19, 19, 20, 22, 22, 22],
+  ensorceleur: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12, 13, 13, 14, 14, 15, 15, 15, 15],
+  occultiste: [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 11, 11, 12, 12, 13, 13, 14, 14, 15, 15],
+  rodeur: [0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11],
+};
 // (dans l'ordre de priorité : « ⭐ Choix conseillés » prend les premiers, et le magicien prépare d'abord les premiers de son grimoire)
-const CONSEIL_SORTS = {
-  barde: ["Moquerie cruelle", "Illusion mineure", "Mot de guérison", "Sommeil", "Murmures dissonants", "Fou rire de Tasha"],
-  clerc: ["Flamme sacrée", "Assistance", "Épargner les mourants", "Soins", "Bénédiction", "Mot de guérison", "Bouclier de la foi", "Éclair traçant", "Injonction"],
-  druide: ["Gourdin magique", "Assistance", "Soins", "Mot de guérison", "Enchevêtrement", "Lueurs féeriques", "Baies nourricières"],
-  ensorceleur: ["Trait de feu", "Rayon de givre", "Main du mage", "Lumière", "Projectile magique", "Bouclier"],
-  magicien: ["Trait de feu", "Main du mage", "Lumière", "Projectile magique", "Bouclier", "Sommeil", "Armure du mage", "Mains brûlantes", "Détection de la magie"],
-  occultiste: ["Décharge occulte", "Main du mage", "Maléfice", "Armure d'Agathys"],
-  paladin: ["Bénédiction", "Soins", "Bouclier de la foi", "Faveur divine", "Injonction", "Héroïsme"],
-  rodeur: ["Marque du chasseur", "Soins", "Grande foulée", "Baies nourricières", "Alarme"],
+const CONSEIL_SORTS = {   // niveau 1 d'abord, puis niveaux 2 et 3
+  barde: ["Moquerie cruelle", "Illusion mineure", "Mot de guérison", "Sommeil", "Murmures dissonants", "Fou rire de Tasha", "Immobilisation de personne", "Invisibilité", "Fracassement", "Restauration partielle", "Motif hypnotique", "Dissipation de la magie", "Terreur"],
+  clerc: ["Flamme sacrée", "Assistance", "Épargner les mourants", "Soins", "Bénédiction", "Mot de guérison", "Bouclier de la foi", "Éclair traçant", "Injonction", "Arme spirituelle", "Aide", "Restauration partielle", "Immobilisation de personne", "Esprits gardiens", "Retour à la vie", "Dissipation de la magie"],
+  druide: ["Gourdin magique", "Assistance", "Soins", "Mot de guérison", "Enchevêtrement", "Lueurs féeriques", "Baies nourricières", "Rayon de lune", "Passage sans trace", "Peau d’écorce", "Croissance d’épines", "Restauration partielle", "Appel de la foudre", "Dissipation de la magie", "Croissance végétale"],
+  ensorceleur: ["Trait de feu", "Rayon de givre", "Main du mage", "Lumière", "Projectile magique", "Bouclier", "Rayon ardent", "Foulée brumeuse", "Image miroir", "Invisibilité", "Toile d’araignée", "Boule de feu", "Contresort", "Hâte", "Éclair"],
+  magicien: ["Trait de feu", "Main du mage", "Lumière", "Projectile magique", "Bouclier", "Sommeil", "Armure du mage", "Mains brûlantes", "Détection de la magie", "Rayon ardent", "Foulée brumeuse", "Image miroir", "Invisibilité", "Toile d’araignée", "Boule de feu", "Contresort", "Hâte", "Dissipation de la magie"],
+  occultiste: ["Décharge occulte", "Main du mage", "Maléfice", "Armure d'Agathys", "Foulée brumeuse", "Immobilisation de personne", "Invisibilité", "Fracassement", "Contresort", "Terreur"],
+  paladin: ["Bénédiction", "Soins", "Bouclier de la foi", "Faveur divine", "Injonction", "Héroïsme", "Aide", "Arme magique", "Restauration partielle", "Dissipation de la magie", "Retour à la vie"],
+  rodeur: ["Marque du chasseur", "Soins", "Grande foulée", "Baies nourricières", "Alarme", "Passage sans trace", "Croissance d’épines", "Silence", "Restauration partielle", "Protection contre l’énergie", "Lumière du jour"],
 };
 
 // ================= Données de classe : sauvegardes, compétences, sorts du niveau 1 =================

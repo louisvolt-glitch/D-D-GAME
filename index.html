@@ -481,8 +481,8 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=dd942f4d"></script>
-<script src="web/regles.js?v=91fbd113"></script>
+<script src="web/moteur.js?v=ee8e54c9"></script>
+<script src="web/regles.js?v=bebb9f44"></script>
 <script src="web/combat.js?v=4b20ad35"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
 <script src="web/grille.js?v=ba142b8d"></script>
@@ -2719,7 +2719,9 @@ function dessinerNiveau() {
   if (niv.etape === "recap" && niv.mode === "prep") {
     e.innerHTML = `${titre}<h1 class="question">Sorts préparés aujourd'hui</h1>
       <ul class="gains">${niv.reponses.map(x => `<li><b>${echapper(x.valeur)}</b>${DESC_SORTS[x.valeur] ? ` — ${echapper(DESC_SORTS[x.valeur])}` : ""}</li>`).join("")}</ul>
-      <p class="recap">Il garde aussi ses tours de magie${niv.info?.classe.id === "clerc" ? " et les sorts de son domaine, toujours préparés" : ""}.</p>
+      ${(() => { const f = niv.fiche, tours = (f.sorts || []).some(x => /tour de magie/i.test(x)), toujours = (f.sorts || []).filter(x => /toujours préparé/i.test(x)).map(nomSort);
+        const parts = [tours && "ses tours de magie", toujours.length && `ses sorts toujours préparés (${toujours.join(", ")})`].filter(Boolean);
+        return parts.length ? `<p class="recap">Il garde aussi ${echapper(parts.join(" et "))}.</p>` : ""; })()}
       <div class="ligne"><button type="button" id="nivValider" class="principal">✔ Valider</button><button type="button" id="nivRecommencer">🔄 Recommencer</button></div>${pied}`;
     $("nivValider").addEventListener("click", () => {
       niv.fiche.sortsPrepares = niv.reponses.map(x => x.valeur);
@@ -2777,9 +2779,12 @@ async function ouvrirPreparation(nom) {
     }
     liste = liste.filter((x, i) => !toujours.includes(x.nom) && liste.findIndex(y => y.nom === x.nom) === i);
     const actuels = f.sortsPrepares || [], n = Math.min(info.nombre, liste.length);
+    // ⭐ = préparé hier ; pour un niveau de sort tout neuf (aucun préparé hier), les sorts conseillés de la classe
+    const conseils = CONSEIL_SORTS[info.classe.id] || [], niveauxHier = new Set(liste.filter(x => actuels.includes(x.nom)).map(x => x.niveau));
+    const conseille = x => actuels.includes(x.nom) || (x.niveau > 1 && !niveauxHier.has(x.niveau) && conseils.includes(x.nom));
     for (let k = 0; k < n; k++) niv.questions.push({ titre: "Sort préparé", rang: k + 1, total: n,
-      aide: `${info.classe.id === "magicien" ? "Il prépare, parmi les sorts de son grimoire," : `Un ${info.classe.nom.toLowerCase()} prépare, dans toute sa liste,`} ${n} sorts pour la journée (${NOMS_CARACS[info.carac]} + niveau). ⭐ = préparé hier.`,
-      options: liste.map(x => ({ nom: x.nom, conseil: actuels.includes(x.nom), desc: [x.niveau ? `niveau ${x.niveau}` : "", DESC_SORTS[x.nom] || ""].filter(Boolean).join(" — ") })) });
+      aide: `${info.classe.id === "magicien" ? "Il prépare, parmi les sorts de son grimoire," : `Un ${info.classe.nom.toLowerCase()} prépare, dans toute sa liste,`} ${n} sorts pour la journée (${NOMS_CARACS[info.carac]} + niveau). ⭐ = préparé hier (ou conseillé, pour un nouveau niveau de sorts).`,
+      options: liste.map(x => ({ nom: x.nom, conseil: conseille(x), desc: [x.niveau ? `niveau ${x.niveau}` : "", DESC_SORTS[x.nom] || ""].filter(Boolean).join(" — ") })) });
     niv.etape = n ? "choix" : "erreur"; if (!n) niv.erreur = "Aucun sort à préparer.";
   } catch (e) { niv.etape = "erreur"; niv.erreur = e.message; }
   if (ouvert("ecranNiveau")) dessinerNiveau();
