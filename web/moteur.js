@@ -1401,6 +1401,11 @@ function extraireSuivi(texte, notifications) {
       d.fiches.forEach(f => f.xp = (+f.xp || 0) + part);
       if (part) notifications.push(`✨ Ennemis vaincus : chacun gagne ${part} PX`);
     }
+    // États de combat qui ne durent qu'une minute ou un round (Rage, Esquiver, Béni…) : finis avec le combat
+    for (const f of d.fiches || []) {
+      const finis = (f.etats || []).filter(e => /^(rage|esquive|esquiver|beni|benie|benediction)\b/i.test(sansAccentsMJ(e)));
+      if (finis.length) { f.etats = f.etats.filter(e => !finis.includes(e)); notifications.push(`⏳ ${f.nom} : ${finis.join(", ")} prend fin avec le combat`); }
+    }
     // Sorts de concentration d'une minute ou moins (Bénédiction, Bouclier…) : le combat terminé, ils ont expiré
     for (const f of d.fiches || []) {
       const c = (f.etats || []).find(e => /^concentration\s*:/i.test(e));
@@ -2340,7 +2345,29 @@ Réponds UNIQUEMENT par du JSON valide, sans texte autour, sur ce modèle :
 - "gains" : chaque nouveauté de ce niveau, expliquée simplement pour un débutant en une ou deux phrases (nouvelles capacités, emplacements de sorts, bonus de maîtrise s'il change, attaque supplémentaire…). N'inclus pas les points de vie : l'application s'en charge.
 - "choix" : seulement les choix que les règles imposent à ce niveau (archétype ou sous-classe, nouveaux sorts ou tours de magie appris, style de combat, invocations…). "nombre" = combien d'options choisir. Pour les sorts, propose de 4 à 8 sorts adaptés au personnage. N'inclus JAMAIS l'amélioration de caractéristiques : l'application la propose elle-même. Liste vide s'il n'y a aucun choix.`);
   const res = lireJSON(brut);
-  return { gains: Array.isArray(res?.gains) ? res.gains : [], choix: Array.isArray(res?.choix) ? res.choix.filter(c => c?.options?.length) : [] };
+  const choix = Array.isArray(res?.choix) ? res.choix.filter(c => c?.options?.length) : [];
+  marquerConseils(fiche, choix, classe);
+  return { gains: Array.isArray(res?.gains) ? res.gains : [], choix };
+}
+// ⭐ dans les choix de montée de niveau : sorts conseillés de la classe, style de combat qui va avec l'équipement
+// (sans ⭐, « le premier de la liste » était souvent un mauvais choix : trois châtiments pour un paladin, aucun soin)
+function marquerConseils(fiche, choix, classe = null) {
+  const idClasse = (typeof classesDeFiche === "function" && classesDeFiche(fiche)[0]?.id) || sansAccentsMJ(classe || fiche.classe || "").split(" ")[0];
+  const conseilsSorts = (typeof CONSEIL_SORTS !== "undefined" && CONSEIL_SORTS[idClasse]) || [];
+  const inv = sansAccentsMJ((fiche.inventaire || []).join(" ; "));
+  const style = /bouclier/.test(inv) || fiche.bouclier ? "defense"
+    : /deux mains|grande hache|hache a deux|epee a deux|maillet|hallebarde|coutille|pique|morgenstern/.test(inv) ? "armes lourdes"
+    : (fiche.caracs?.DEX || 10) > (fiche.caracs?.FOR || 10) && /arc|arbalete/.test(inv) ? "archerie" : "defense";
+  for (const c of choix) {
+    if (c.options.some(o => o.conseil)) continue;   // le modèle a déjà marqué ses conseils
+    const t = sansAccentsMJ(c.titre || "");
+    if (/style/.test(t)) { const o = c.options.find(o => sansAccentsMJ(o.nom || "").includes(style)); if (o) o.conseil = true; continue; }
+    if (/sort|tour/.test(t) && conseilsSorts.length) {
+      const rang = o => { const i = conseilsSorts.findIndex(n => sansAccentsMJ(n) === sansAccentsMJ(String(o.nom || "").replace(/\s*\(.*\)\s*$/, ""))); return i < 0 ? 999 : i; };
+      c.options.sort((a, b) => rang(a) - rang(b));
+      c.options.forEach(o => { if (rang(o) < 999) o.conseil = true; });
+    }
+  }
 }
 
 async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = null) {

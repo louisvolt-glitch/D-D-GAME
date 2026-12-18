@@ -151,7 +151,11 @@
     }
     // Cadrage
     let x0 = 0, y0 = 0, w = off.width, h = off.height;
-    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    // Forme de la ZONE d'affichage (le cadre), pas du canevas : le canevas prend la forme de la dernière image dessinée,
+    // et sa forme reprise d'une fois sur l'autre enfermait la carte dans une bande étroite (carte en hauteur, puis toutes les suivantes)
+    const boite = canvas.parentElement, sb = boite && getComputedStyle(boite), bord = parseFloat(getComputedStyle(canvas).borderLeftWidth) || 0;
+    const cw = boite?.clientWidth ? boite.clientWidth - parseFloat(sb.paddingLeft) - parseFloat(sb.paddingRight) - 2 * bord : canvas.clientWidth;
+    const ch = boite?.clientHeight ? boite.clientHeight - parseFloat(sb.paddingTop) - parseFloat(sb.paddingBottom) - 2 * bord : canvas.clientHeight;
     if (H.cadrage && positions.length && cw > 0 && ch > 0) {
       const xs = positions.map(p => p.x / 100 * off.width), ys = positions.map(p => p.y / 100 * off.height);
       const marge = (pas || off.width / 30) * 7;
@@ -518,6 +522,19 @@
   H.ajusterBarre = () => { if (!barreEnAttente) { barreEnAttente = true; requestAnimationFrame(ajusterBarre); } };
   new MutationObserver(H.ajusterBarre).observe(document.querySelector(".barre") || document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
   window.addEventListener("resize", H.ajusterBarre);
+  // Fenêtre agrandie ou rétrécie (panneau, télé, rotation) : le cadrage de la carte est refait à la nouvelle forme du cadre
+  // (sinon l'ancienne image, faite pour un cadre en hauteur, reste une bande étroite au milieu d'un cadre large)
+  let minuterieCadre = null, formeCadre = 0;
+  const surRedimension = () => {
+    clearTimeout(minuterieCadre);
+    minuterieCadre = setTimeout(() => {
+      const b = $h("canvas")?.parentElement; if (!b || !b.clientWidth || !b.clientHeight) return;
+      const forme = b.clientWidth / b.clientHeight;
+      if (Math.abs(forme - formeCadre) / (formeCadre || 1) > 0.03) { formeCadre = forme; H.redessiner(); }
+    }, 300);
+  };
+  window.addEventListener("resize", surRedimension);
+  if (typeof ResizeObserver !== "undefined") setTimeout(() => { const c = $h("canvas"); if (c?.parentElement) new ResizeObserver(surRedimension).observe(c.parentElement); }, 0);
   document.fonts?.ready?.then(H.ajusterBarre);
   H.redessiner = () => { const d = H.dernierDessin; if (d) Carte.dessiner($h("canvas"), d[0], d[1], d[2]).catch(() => {}); };
   // Un réglage changé s'applique tout de suite : on redessine la carte et la bande d'aide

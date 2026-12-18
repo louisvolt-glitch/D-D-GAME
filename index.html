@@ -481,11 +481,11 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=0dcd9bbc"></script>
-<script src="web/regles.js?v=2fa13ef8"></script>
+<script src="web/moteur.js?v=07bb8728"></script>
+<script src="web/regles.js?v=91fbd113"></script>
 <script src="web/combat.js?v=53ee9db3"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=b1c00dd2"></script>
+<script src="web/grille.js?v=ba142b8d"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
@@ -1539,7 +1539,7 @@ function questionBrute() {
       options: REGLES.alignements.map(a => ({ id: a.id, nom: a.nom, desc: a.desc, conseil: a.id === peuple.alignement })) };
     case "nom": return { etape, titre: "Comment s'appelle ton personnage ?", libre: true,
       aide: `Choisis une idée de nom ${peuple.nom.toLowerCase()}, ou dis le tien avec 🎙️.`,
-      options: peuple.noms.filter((n, i) => c.genre === "femme" ? i % 2 === 1 : c.genre === "homme" ? i % 2 === 0 : true).map(n => ({ id: n, nom: n, desc: "" })) };
+      options: peuple.noms.filter((n, i) => c.genre === "femme" ? i % 2 === 1 : c.genre === "homme" ? i % 2 === 0 : true).filter(n => !nomDejaPris(n)).map(n => ({ id: n, nom: n, desc: "" })) };
     case "passe": return { etape, titre: "Que lui est-il arrivé avant l'aventure ?", libre: true,
       aide: `Raconte son passé en une ou deux phrases avec 🎙️, ou choisis une idée pour un ${(hist?.nom || "aventurier").toLowerCase()}. Exemple : « Mon village a brûlé et je cherche le coupable. »`,
       options: (hist?.passes || []).map(t => ({ id: t, nom: t, desc: "" })) };
@@ -1602,7 +1602,9 @@ function questionSerie(c, etape, prefixe, k) {
   const conseils = CONSEIL_SORTS[classe.id] || [];
   const fixes = sortsFixes(c).filter(x => prefixe === "tour" ? TOURS_TOUS.has(x) : !TOURS_TOUS.has(x));
   return { etape, serie: prefixe, titre: q.titre, aide: `${q.aide}${fixes.length ? ` Il connaît déjà : ${fixes.join(", ")}.` : ""}`,
-    options: q.liste.filter(x => !pris.includes(x)).map(x => ({ id: x, nom: x, desc: DESC_SORTS[x] || "", conseil: conseils.includes(x) })) };
+    // (sorts conseillés en tête, dans l'ordre de priorité : « ⭐ Choix conseillés » prend les plus utiles d'abord)
+    options: q.liste.filter(x => !pris.includes(x)).map(x => ({ id: x, nom: x, desc: DESC_SORTS[x] || "", conseil: conseils.includes(x) }))
+      .sort((a, b) => (a.conseil ? conseils.indexOf(a.id) : 999) - (b.conseil ? conseils.indexOf(b.id) : 999)) };
 }
 
 // « ⭐ Choix conseillés » : remplit le reste de la série (compétences, langues, sorts…) et passe à la suite
@@ -1618,8 +1620,14 @@ function completerSerie() {
   dessinerQuestion();
 }
 
+// Deux personnages du groupe ne peuvent pas porter le même nom (l'application les confondrait : PV, sorts, tours)
+function nomDejaPris(nom) {
+  const cle = sansAccents(String(nom || "").trim().split(/\s+/)[0] || "");
+  return !!cle && prep.choix.some((x, k) => k !== prep.i && x?.nom && sansAccents(String(x.nom).trim().split(/\s+/)[0]) === cle);
+}
 function repondre(valeur) {
   const c = choixCourant(), q = questionCourante();
+  if (q.etape === "nom" && nomDejaPris(valeur)) { statut(`⚠️ « ${valeur} » : un autre personnage du groupe porte déjà ce nom. Choisis-en un autre.`); return; }
   const dependants = {
     peuple: /^(sousRace|libre\d+|comp\d+|langue\d+|tour\d+|carac\d+|don)$/, sousRace: /^(libre\d+|comp\d+|langue\d+|tour\d+|don)$/,
     classe: /^(equip\d+|sousClasse|ancetre|comp\d+|langue\d+|tour\d+|sort\d+|style|expertise\d+)$/, sousClasse: /^(ancetre|comp\d+|langue\d+|tour\d+|sort\d+|equip\d+)$/,
@@ -2963,6 +2971,6 @@ document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended")
   if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");
 })();
 </script>
-<script src="web/habillage.js?v=ce54bef5"></script>
+<script src="web/habillage.js?v=0bee1d81"></script>
 </body>
 </html>

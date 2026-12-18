@@ -1612,13 +1612,17 @@ Object.assign(Grille, {
   },
   // Nom de zone inventé par le MJ (« salle_taverne », « cabine du capitaine ») : la zone dont le nom partage le mot
   // le plus distinctif, si elle est la seule ; sinon rien
-  zoneApprochee(T, txt) {
+  zoneApprochee(T, txt) { return this.objetApproche(T, txt, "zone"); },
+  // Même chose pour un type d'objet (zone, passage…) ; pour un passage, le nom de l'escalier relié compte aussi
+  // (« escalier=Escalier de la cave » dans la cave : « Escalier vers l'arrière-cuisine », relié à « Escalier vers la cave »)
+  objetApproche(T, txt, type = "zone") {
     const generiques = new Set(["salle", "piece", "zone", "pont", "etage", "niveau", "cote", "partie", "grande", "petite", "grand", "petit", "entree", "coin", "fond", "centre", "milieu", "lieu", "endroit"]);
     const mots = x => sansAccentsG(x).replace(/\(.*?\)/g, " ").split(/[^a-z0-9]+/).filter(m => m.length >= 4 && !generiques.has(m)).map(m => m.replace(/(s|x)$/, ""));
     const voulus = mots(txt);
     if (!voulus.length) return null;
     const pareil = (a, b) => a === b || (a.length >= 5 && b.length >= 5 && (a.startsWith(b.slice(0, 5)) && b.startsWith(a.slice(0, 5))));
-    const notes = T.objets.filter(o => o.type === "zone").map(o => ({ o, n: voulus.filter(v => mots(o.nom).some(m => pareil(v, m))).length })).filter(x => x.n > 0).sort((a, b) => b.n - a.n);
+    const nomsDe = o => mots(o.nom + (o.lien ? " " + (o.lien.split(">")[1] || "") : ""));
+    const notes = T.objets.filter(o => o.type === type).map(o => ({ o, n: voulus.filter(v => nomsDe(o).some(m => pareil(v, m))).length })).filter(x => x.n > 0).sort((a, b) => b.n - a.n);
     return notes.length && (notes.length === 1 || notes[0].n > notes[1].n) ? notes[0].o : null;
   },
   trouverObjet(T, txt, types) {
@@ -1731,6 +1735,7 @@ Object.assign(Grille, {
         if (!ob) {
           const liens = T.objets.filter(x => x.type === "passage" && x.lien);
           ob = liens.find(x => { const [c2, n2] = x.lien.split(">").map(v => v.trim()); const T2 = c2 !== nomCarte && this.aDisposition(c2) && this.terrain(c2); const o2 = T2 && this.trouverObjet(T2, o.escalier || o.passage, ["passage"]); return o2 && sansAccentsG(o2.nom) === sansAccentsG(n2 || ""); })
+            || this.objetApproche(T, o.escalier || o.passage, "passage")
             || (avant.nom && avant.nom !== nomCarte ? liens.find(x => x.lien.split(">")[0].trim() === avant.nom) : null) || null;
         }
         if (ob) x = this.caseAuContact(T, nomCarte, ob, occ, depuis, true);
@@ -1852,7 +1857,14 @@ Object.assign(Grille, {
       const pjs = pos.filter(q => this.estPJ(q)).map(q => this.celluleDe(q, carte));
       const portes = T ? T.objets.filter(o => o.type === "porte" && (o.cache || /secret/.test(sansAccentsG(o.nom))) && this.etatPorte(T, o) !== "ouverte") : [];
       const dist = o => Math.min(...pjs.map(c => Math.max(Math.abs(c.c - o.c), Math.abs(c.r - o.r))));
-      const o = pjs.length && portes.filter(o => dist(o) <= 8).sort((a, b) => dist(a) - dist(b))[0];
+      // (le récit dit souvent où mène le passage : « vers des cavernes » → la porte secrète voisine d'une zone « grottes/cavernes »)
+      const racine = m => m.replace(/(s|x)$/, "").slice(0, 6);
+      const motsTexte = new Set(t.split(/[^a-z]+/).filter(m => m.length >= 5).map(racine));
+      const syn = { grotte: "cavern", cavern: "grotte" };
+      const voisins = o => T.objets.filter(z => z.type === "zone" && Math.max(Math.abs(z.c - o.c), Math.abs(z.r - o.r)) <= 3).map(z => z.nom).concat(o.nom);
+      const indice = o => new Set(voisins(o).flatMap(n => sansAccentsG(n).split(/[^a-z]+/)).filter(m => m.length >= 5).map(racine)
+        .filter(m => !/^(porte|secret|salle|piece)/.test(m) && (motsTexte.has(m) || motsTexte.has(syn[m])))).size;
+      const o = pjs.length && portes.filter(o => dist(o) <= 8 || (dist(o) <= 12 && indice(o) > 0)).sort((a, b) => indice(b) - indice(a) || dist(a) - dist(b))[0];
       if (o) {
         if (o.cache) { const d = this.decouvrir(o.nom, carte); if (d) notifications.push(`🔎 Découvert : ${d}`); }
         const r = this.porte(o.nom, "ouverte", carte); if (r) notifications.push(`🚪 ${r}`);

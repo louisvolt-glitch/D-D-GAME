@@ -422,13 +422,16 @@ const SORTS_1 = {
   magicien: ["Alarme", "Appel de familier", "Armure du mage", "Bouclier", "Charme-personne", "Compréhension des langues", "Couleurs dansantes", "Déguisement", "Détection de la magie", "Disque flottant de Tenser", "Feuille morte", "Fou rire de Tasha", "Graisse", "Grande foulée", "Identification", "Image silencieuse", "Mains brûlantes", "Nappe de brouillard", "Orbe chromatique", "Projectile magique", "Protection contre le mal et le bien", "Rayon empoisonné", "Repli expéditif", "Saut", "Serviteur invisible", "Simulacre de vie", "Sommeil", "Texte illusoire", "Trait ensorcelé", "Vague tonnante"],
   occultiste: ["Armure d'Agathys", "Bras d'Hadar", "Charme-personne", "Compréhension des langues", "Maléfice", "Protection contre le mal et le bien", "Repli expéditif", "Représailles infernales", "Serviteur invisible", "Texte illusoire", "Trait ensorcelé"],
 };
+// (dans l'ordre de priorité : « ⭐ Choix conseillés » prend les premiers, et le magicien prépare d'abord les premiers de son grimoire)
 const CONSEIL_SORTS = {
-  barde: ["Moquerie cruelle", "Illusion mineure", "Mot de guérison", "Murmures dissonants", "Sommeil", "Fou rire de Tasha"],
-  clerc: ["Flamme sacrée", "Assistance", "Épargner les mourants", "Soins", "Bénédiction", "Éclair traçant", "Mot de guérison", "Bouclier de la foi", "Injonction"],
-  druide: ["Gourdin magique", "Assistance", "Soins", "Enchevêtrement", "Baies nourricières", "Mot de guérison", "Lueurs féeriques"],
-  ensorceleur: ["Trait de feu", "Rayon de givre", "Main du mage", "Lumière", "Bouclier", "Projectile magique"],
-  magicien: ["Trait de feu", "Main du mage", "Lumière", "Projectile magique", "Bouclier", "Armure du mage", "Sommeil", "Détection de la magie", "Mains brûlantes"],
+  barde: ["Moquerie cruelle", "Illusion mineure", "Mot de guérison", "Sommeil", "Murmures dissonants", "Fou rire de Tasha"],
+  clerc: ["Flamme sacrée", "Assistance", "Épargner les mourants", "Soins", "Bénédiction", "Mot de guérison", "Bouclier de la foi", "Éclair traçant", "Injonction"],
+  druide: ["Gourdin magique", "Assistance", "Soins", "Mot de guérison", "Enchevêtrement", "Lueurs féeriques", "Baies nourricières"],
+  ensorceleur: ["Trait de feu", "Rayon de givre", "Main du mage", "Lumière", "Projectile magique", "Bouclier"],
+  magicien: ["Trait de feu", "Main du mage", "Lumière", "Projectile magique", "Bouclier", "Sommeil", "Armure du mage", "Mains brûlantes", "Détection de la magie"],
   occultiste: ["Décharge occulte", "Main du mage", "Maléfice", "Armure d'Agathys"],
+  paladin: ["Bénédiction", "Soins", "Bouclier de la foi", "Faveur divine", "Injonction", "Héroïsme"],
+  rodeur: ["Marque du chasseur", "Soins", "Grande foulée", "Baies nourricières", "Alarme"],
 };
 
 // ================= Données de classe : sauvegardes, compétences, sorts du niveau 1 =================
