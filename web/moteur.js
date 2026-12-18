@@ -1401,11 +1401,7 @@ function extraireSuivi(texte, notifications) {
       d.fiches.forEach(f => f.xp = (+f.xp || 0) + part);
       if (part) notifications.push(`✨ Ennemis vaincus : chacun gagne ${part} PX`);
     }
-    // États de combat qui ne durent qu'une minute ou un round (Rage, Esquiver, Béni…) : finis avec le combat
-    for (const f of d.fiches || []) {
-      const finis = (f.etats || []).filter(e => /^(rage|esquive|esquiver|beni|benie|benediction)\b/i.test(sansAccentsMJ(e)));
-      if (finis.length) { f.etats = f.etats.filter(e => !finis.includes(e)); notifications.push(`⏳ ${f.nom} : ${finis.join(", ")} prend fin avec le combat`); }
-    }
+    finEtatsCombat(d, notifications);
     // Sorts de concentration d'une minute ou moins (Bénédiction, Bouclier…) : le combat terminé, ils ont expiré
     for (const f of d.fiches || []) {
       const c = (f.etats || []).find(e => /^concentration\s*:/i.test(e));
@@ -1422,6 +1418,9 @@ function extraireSuivi(texte, notifications) {
     d.round = 0; d.reactions = {}; d.mouvements = {}; d.tourPJ = null; d.toursRound = null; d.combatNo = (d.combatNo || 0) + 1;
     return "";
   });
+  // Combat fini sans [FIN_COMBAT] (tous les ennemis à terre) : les états de combat prennent fin quand même
+  // (une seule fois par combat : une Bénédiction lancée ensuite, avant d'ouvrir une porte, reste active)
+  if (!Combat.vivants().length && d.round > 0 && d.etatsCombatFinis !== (d.combatNo || 0)) { finEtatsCombat(d, notifications); d.etatsCombatFinis = d.combatNo || 0; }
   verifierFiches(notifications);
   const fusion = (liste, nom, donnees) => {
     const ex = liste.find(x => sansAccentsMJ(x.nom) === sansAccentsMJ(nom));
@@ -2151,6 +2150,14 @@ async function relireFrancais(segments, aides) {
       if (t && Math.abs(t.length - x.t.length) < Math.max(40, x.t.length * 0.25)) x.mettre(t);
     });
   } catch { /* hors ligne, délai dépassé ou réponse illisible : on garde le texte tel quel */ }
+}
+
+// États de combat qui ne durent qu'une minute ou un round (Rage, Esquiver, Béni…) : finis avec le combat
+function finEtatsCombat(d, notifications) {
+  for (const f of d.fiches || []) {
+    const finis = (f.etats || []).filter(e => /^(rage|esquive|esquiver|beni|benie|benediction)\b/i.test(sansAccentsMJ(e)));
+    if (finis.length) { f.etats = f.etats.filter(e => !finis.includes(e)); notifications.push(`⏳ ${f.nom} : ${finis.join(", ")} prend fin avec le combat`); }
+  }
 }
 
 // ---------- Contrôle de la réponse du MJ en combat ----------

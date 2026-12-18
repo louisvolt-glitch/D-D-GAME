@@ -481,7 +481,7 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=07bb8728"></script>
+<script src="web/moteur.js?v=a00422b0"></script>
 <script src="web/regles.js?v=91fbd113"></script>
 <script src="web/combat.js?v=53ee9db3"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
@@ -2511,8 +2511,17 @@ $("fermerCarnet").addEventListener("click", () => fermerEcranLecture("ecranCarne
 
 // ================= Montée de niveau guidée =================
 const niv = { etape: "", nom: "", niveau: 0, fiche: null, gains: [], questions: [], q: 0, reponses: [], gainPV: 0, de: 8, modCON: 0 };
+// Le MJ est en train de répondre : on attend qu'il ait fini (avant, le bouton ne faisait rien, sans rien dire)
+async function attendreMJLibre(quoi) {
+  if (!occupe) return true;
+  statut(`⏳ Le Maître du Jeu termine sa réponse : ${quoi} s'ouvre juste après.`);
+  const t0 = Date.now();
+  while (occupe && Date.now() - t0 < 180000) await new Promise(r => setTimeout(r, 400));
+  return !occupe;
+}
 async function ouvrirNiveau(n) {
-  if (!n || occupe) return;
+  if (!n) return;
+  if (occupe && !(await attendreMJLibre("la montée de niveau"))) return;
   retourEcran = document.activeElement;
   const f = ficheParNom(Partie.d.fiches, n.nom) || { nom: n.nom, niveau: n.niveau - 1 };
   const classes = classesDeFiche(f);
@@ -2696,7 +2705,8 @@ function questionValide(k, sens) {
 // ================= Sorts préparés (après un repos long) =================
 async function ouvrirPreparation(nom) {
   const f = ficheParNom(Partie.d.fiches, nom), info = f && infoPreparation(f);
-  if (!info || occupe) { if (f && !info) statut(`${echapper(f.nom)} ne prépare pas ses sorts.`); return; }
+  if (!info) { if (f) statut(`${echapper(f.nom)} ne prépare pas ses sorts.`); return; }
+  if (occupe && !(await attendreMJLibre("la préparation des sorts"))) return;
   retourEcran = document.activeElement;
   Object.assign(niv, { mode: "prep", etape: "chargement", nom: f.nom, niveau: f.niveau, fiche: f, info, gains: [], questions: [], q: 0, reponses: [] });
   $("ecranNiveau").classList.add("ouvert"); cacherGroupe(); Son.musiqueMenu();
