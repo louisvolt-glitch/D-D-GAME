@@ -477,16 +477,16 @@
   </form>
 </div>
 
-<script src="web/constantes.js?v=bfce7e7c"></script>
+<script src="web/constantes.js?v=8e53f766"></script>
 <script src="web/monstres.js?v=4fdeb775"></script>
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=dd3bfbcd"></script>
-<script src="web/regles.js?v=bebb9f44"></script>
-<script src="web/combat.js?v=002691c4"></script>
+<script src="web/moteur.js?v=852de1b8"></script>
+<script src="web/regles.js?v=88fdb90f"></script>
+<script src="web/combat.js?v=c9796116"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=a871a9c3"></script>
+<script src="web/grille.js?v=1010ed7c"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
@@ -1061,7 +1061,7 @@ async function lancerJetGuide(i) {
     }
   }
   // Marque du chasseur / Maléfice : la cible marquée (concentration toujours active) reçoit 1d6 de plus à chaque coup
-  if (f && ennemi && type === "degats" && f.marque && sansAccents(f.marque.cible) === sansAccents(ennemi.nom)
+  if (f && ennemi && type === "degats" && f.marque && (sansAccents(f.marque.cible) === sansAccents(ennemi.nom) || Combat.trouver(f.marque.cible) === ennemi)
       && (f.etats || []).some(e => sansAccents(e) === sansAccents(`Concentration : ${f.marque.sort}`))
       && !/marque du chasseur|malefice/.test(sansAccents(j.nom))) {
     j.expr = `${j.expr} + 1d6`; j.nom = `${j.nom} + ${f.marque.sort}`; notes.push(`${f.marque.sort} : +1d6`);
@@ -1427,6 +1427,11 @@ function terminerRemplacement() {
   if (or) fiche.po = (+fiche.po || 0) + or;
   if (Options.xp()) fiche.xp = SEUILS_XP[niveau - 1] || 0;
   Partie.d.fiches = [...(Partie.d.fiches || []), fiche];
+  // Portrait encore en train d'être peint (validé vite) : il rejoint la fiche dès qu'il est prêt (sinon, pas de portrait du tout)
+  if (!fiche.portrait && typeof Portraits !== "undefined") Portraits.lancer(c).then(id => {
+    const f = ficheParNom(Partie.d.fiches || [], fiche.nom);
+    if (id && f && !f.portrait) { f.portrait = id; if (c.apparence && !f.apparence) f.apparence = c.apparence; Partie.sauver(); try { afficherGroupe(); } catch { } }
+  }).catch(() => { });
   Partie.d.joueurs = [...(Partie.d.joueurs || []), prep.descriptions[0] || resumePersonnage(c)];
   // Montée niveau par niveau jusqu'au niveau du groupe : les écrans habituels (PV, capacités, choix)
   for (let n = 2; n <= niveau; n++) (Partie.d.niveauxEnAttente ||= []).push({ nom: fiche.nom, niveau: n });

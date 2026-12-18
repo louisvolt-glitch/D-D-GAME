@@ -29,7 +29,11 @@ const Partie = {
   },
   index() { try { return JSON.parse(localStorage.getItem("dnd_campagnes") || "[]"); } catch { return []; } },
   ecrireIndex(liste) { try { localStorage.setItem("dnd_campagnes", JSON.stringify(liste)); } catch {} },
-  lire(id) { try { return Object.assign(this.vide(), JSON.parse(localStorage.getItem("dnd_campagne_" + id) || "null")); } catch { return null; } },
+  lire(id) {
+    let d; try { d = Object.assign(this.vide(), JSON.parse(localStorage.getItem("dnd_campagne_" + id) || "null")); } catch { return null; }
+    try { if (typeof Grille !== "undefined" && Grille.migrerCartes) Grille.migrerCartes(d); } catch (e) { console.warn("Cartes :", e); }
+    return d;
+  },
   nouvelId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); },
 
   async charger() {
@@ -65,6 +69,11 @@ const Partie = {
   },
   enregistrer(id, d) {
     d.majLe = new Date().toISOString();
+    // Un personnage mort et remplacé (🪦) ne fait plus partie du groupe décrit au MJ ni de « Nouvelle aventure »
+    if (d.tombes?.length && Array.isArray(d.joueurs)) {
+      const n = x => sansAccentsMJ(String(x || "").split(" — ")[0]);
+      d.joueurs = d.joueurs.filter(j => !(d.tombes.some(t => n(t.nom) === n(j)) && !(d.fiches || []).some(f => n(f.nom) === n(j))));
+    }
     const ecrire = () => localStorage.setItem("dnd_campagne_" + id, JSON.stringify(d));
     try { ecrire(); }
     catch {
@@ -173,6 +182,7 @@ function titreDepuisHistorique(h) {
 }
 // Noms des personnages : fiches (« Nom : … ») sinon descriptions de l'assistant (« Nom — … »)
 function nomsGroupe(d) {
+  if (d.fiches?.length) return d.fiches.map(f => f.nom).filter(Boolean).join(", ");
   const fiches = [...(d.personnages || "").matchAll(/(?:^|\n)\s*(?:\*\*)?Nom(?:\*\*)?\s*:\s*\**([^\n*]+)/gi)].map(m => m[1].trim());
   if (fiches.length) return fiches.join(", ");
   return (d.joueurs || []).map(j => j.includes(" — ") ? j.split(" — ")[0] : "").filter(Boolean).join(", ");
@@ -1539,6 +1549,21 @@ function rappelCarte(brute) {
   if (voyage.test(recit) && depart.test(recit))
     Partie.d.noteMJ = [Partie.d.noteMJ, `CARTE : ta dernière réponse fait voyager le groupe loin du lieu de la carte affichée (${actuelle}), mais la carte n'a pas changé. Dans cette réponse, écris le bloc [CARTE: <carte du nouveau lieu>] avec les positions, ou « [CARTE] aucune » si ce lieu n'a pas de carte.`].filter(Boolean).join(" ");
 }
+// Décor générique d'un lieu sans carte, d'après les mots du récit (le mot le plus présent l'emporte)
+function decorDevine(texte) {
+  const t = sansAccentsMJ(String(texte || "").replace(/\[[^\]]*\]/g, " "));
+  const MOTS = { taverne: /\b(taverne|auberge|comptoir|chopes?|tavernier)\b/g, chateau: /\b(manoir|chateau|demeure|salon|grand hall|salle du conseil|conseil|palais|bureau)\b/g,
+    temple: /\b(temple|sanctuaire|chapelle|autel|pretre|pretresse)\b/g, port: /\b(port|quais?|docks?|embarcadere|jetee)\b/g,
+    navire: /\b(navire|bateau|pont du|cale|mat|voiles?|equipage|traversee)\b/g, marche: /\b(marche|etals?|marchands?)\b/g,
+    ville: /\b(rues?|ruelles?|ville|cite|place)\b/g, village: /\b(village|hameau|chaumieres?)\b/g, foret: /\b(foret|bois|sous-bois|clairiere)\b/g,
+    marais: /\b(marais|marecages?|tourbieres?)\b/g, riviere: /\b(riviere|fleuve|rive|berges?)\b/g, cote: /\b(plage|cote|falaises?|greve|rivage)\b/g,
+    montagne: /\b(montagnes?|col|sommet|pics?)\b/g, grotte: /\b(grotte|caverne)\b/g, route: /\b(route|chemin|sentier)\b/g,
+    camp: /\b(campement|bivouac|feu de camp|tentes?)\b/g, ruines: /\b(ruines?|vestiges)\b/g, souterrain: /\b(souterrain|tunnels?|galeries?)\b/g,
+    donjon: /\b(donjon|crypte|cachots?|caveau)\b/g, desert: /\b(desert|dunes?)\b/g, neige: /\b(neige|glace|toundra)\b/g, plaine: /\b(plaines?|collines?|champs?|prairies?)\b/g };
+  let meilleur = null, max = 0;
+  for (const [cle, re] of Object.entries(MOTS)) { const n = (t.match(re) || []).length; if (n > max && (MJ.DECORS_GENERIQUES || {})[cle]) { max = n; meilleur = cle; } }
+  return meilleur ? { cle: meilleur, description: "" } : null;
+}
 function analyserReponse(brute) {
   // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
   brute = brute.replace(/\[FIN_COMBAT\](?!\s*\[\/FIN_COMBAT\])/gi, "[FIN_COMBAT] [/FIN_COMBAT]");
@@ -1687,6 +1712,8 @@ function analyserReponse(brute) {
   // Sans nouveau [DECOR], le lieu sans carte garde son décor ; une vraie carte l'efface
   if (nomCarte !== "aucune") decor = null;
   else if (!decor) decor = Partie.d.dernier?.nomCarte === "aucune" ? Partie.d.dernier.decor || null : null;
+  // Lieu sans carte et le MJ n'a pas donné de [DECOR] : décor générique deviné d'après le récit (jamais un écran vide)
+  if (nomCarte === "aucune" && !decor) decor = decorDevine(texte);
   // Ambiance : un nouveau lieu efface l'ambiance imposée ; le décor du lieu sans carte choisit la sienne
   if (nomCarte !== Partie.d.dernier?.nomCarte || (decor?.cle || null) !== (Partie.d.decorAmbiance || null)) Partie.d.ambianceMJ = null;
   Partie.d.decorAmbiance = nomCarte === "aucune" ? decor?.cle || null : null;
@@ -2311,7 +2338,9 @@ async function jouerTour(prompt, action) {
   try { if (typeof Journal !== "undefined") bilanCombat = Journal.apres(res, action); } catch (e) { console.warn("Journal :", e); }
   if (action) Partie.ajouterHistorique(`Joueur (Table): ${action}`);
   Partie.ajouterHistorique(`MJ: ${brute.replace(/\[FICHES\][\s\S]*?(?:\[\/FICHES\]|$)/gi, "[FICHES mises à jour]")}`);
-  const rep = { type: "narration", segments: res.segments, nomCarte: res.nomCarte, positions: res.positions,
+  // (le décor du lieu sans carte voyage avec la réponse : sans lui, « Pas de carte pour ce lieu » malgré le [DECOR] du MJ)
+  if (res.decor) Decors.preparer(res.decor);
+  const rep = { type: "narration", segments: res.segments, nomCarte: res.nomCarte, positions: res.positions, ...(res.decor ? { decor: res.decor } : {}),
                 sfx: res.sfx, notifications: res.notifications, options: [], aides: res.aides,
                 ...(res.resultatsCombat?.length ? { resultatsCombat: res.resultatsCombat, attendJets: res.attendJets } : {}),
                 ...(!dejaFinie && Partie.d.trame?.terminee ? { finAventure: Partie.d.finAventure } : {}),
@@ -2729,8 +2758,26 @@ async function lancerAventure(num) {
   if (garder) groupe.niveauxEnAttente = [...(Partie.d.niveauxEnAttente || [])];
   groupe.fiches = garder ? JSON.parse(JSON.stringify(Partie.d.fiches || []))
     : (Preparation.d.persos || []).filter(Boolean).map(c => ficheDepuisChoix(c));
+  // Même groupe, nouvelle aventure : du temps a passé (repos, voyage) → chacun repart reposé
+  // (l'aventure suivante commençait avec les PV et les emplacements de la fin de la précédente)
+  if (garder) for (const f of groupe.fiches) {
+    f.pv = f.pvMax ?? f.pv; f.pvTemp = 0; f.epuisement = 0; delete f.jetsMort; delete f.marque;
+    f.etats = (f.etats || []).filter(e => !/^(rage|concentration|agripp|empoisonn|effray|charm|paralys|etourdi|étourdi|aveugl|assourdi|entrav|a terre|à terre|inconscient|stable|esquive|b[eé]ni|sanctuaire)/i.test(e));
+    Object.values(f.ressources || {}).forEach(x => { if (x && x.max != null) x.reste = x.max; });
+    const dv = String(f.desVie || "").match(/(\d+)\s*\/\s*(\d+)/);
+    if (dv) f.desVie = f.desVie.replace(/^(\s*)\d+/, `$1${dv[2]}`);
+    try { normaliserEmplacements(f, true); } catch { }
+  }
   Partie.nouvelle({ titre: opt.titre || `Campagne du ${new Date().toLocaleDateString("fr-CA")}`, ...groupe, souvenirs, carnet,
     trame: opt.plan ? { plan: opt.plan, etape: 1, toursEtape: 0, livre: opt.livre || "", chapitre: opt.chapitre || "", debut: opt.debut || "" } : null });
+  // Portraits encore en train d'être peints : ils rejoignent les fiches dès qu'ils sont prêts
+  if (!garder && typeof Portraits !== "undefined") for (const c of (Preparation.d.persos || []).filter(Boolean)) {
+    if (c.portrait || !c.nom) continue;
+    Portraits.lancer(c).then(id => {
+      const f = ficheParNom(Partie.d.fiches || [], c.nom);
+      if (id && f && !f.portrait) { f.portrait = id; if (c.apparence && !f.apparence) f.apparence = c.apparence; Partie.sauver(); try { afficherGroupe(); } catch { } }
+    }).catch(() => { });
+  }
   Preparation.d = { joueurs: [], garderPersonnages: false, options: [], persos: [] }; Preparation.sauver();
   // Nouveau groupe : le magicien (et les autres lanceurs qui préparent) choisit ses sorts du jour dès le début (bouton 📖)
   if (!garder) Partie.d.preparationsEnAttente = (Partie.d.fiches || []).filter(f => infoPreparation(f) && f.sortsPrepares && (f.sorts || []).filter(x => !/tour de magie|toujours préparé/i.test(x)).length > f.sortsPrepares.length).map(f => f.nom);

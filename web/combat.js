@@ -77,12 +77,14 @@ const Combat = {
         if (numeroter) {
           const memes = this.ennemis().filter(e => baseDe(e) === base);
           if (nombre > 1 || memes.length) {
-            if (memes.length === 1 && memes[0].nom === base) { memes[0].nom = `${base} 1`; if (memes[0].alias) memes[0].alias = `${memes[0].modele} 1`; const k0 = ajoutes.indexOf(base); if (k0 >= 0) ajoutes[k0] = `${base} 1`; }
+            if (memes.length === 1 && memes[0].nom === base) { memes[0].nom = `${base} 1`; if (memes[0].alias) memes[0].alias = `${memes[0].alias.replace(/\s+\d+$/, "")} 1`; const k0 = ajoutes.indexOf(base); if (k0 >= 0) ajoutes[k0] = `${base} 1`; }
             let k = memes.length + 1; while (this.trouver(`${base} ${k}`)) k++;
             nom = `${base} ${k}`;
           }
         }
-        const alias = nomFr ? nom.replace(base, modele.nom) : null;
+        // … et le nom que le MJ a écrit (« Ghast » pour « Blême ») : ses positions « Ghast 1 » désignent bien « Blême 1 »
+        const alias = nomFr ? nom.replace(base, modele.nom)
+          : !nomPropre && !/\(/.test(part) && sansAccentsC(part) !== sansAccentsC(base) ? nom.replace(base, part.trim()) : null;
         // Initiative : un seul jet par groupe de monstres identiques arrivés ensemble (Guide du maître)
         groupe ||= this.lancerInitiative({ modele: modele.nom });
         this.ennemis().push({ nom, base, ...(alias ? { alias } : {}), modele: modele.nom, nomPropre: !!nomPropre, pv: modele.pv, pvMax: modele.pv, ca: modele.ca, etats: [], initiative: groupe.total });

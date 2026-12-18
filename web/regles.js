@@ -250,7 +250,7 @@ function resumePersonnage(choix) {
     `Caractéristiques (${methode}, bonus raciaux compris) : ${CARACS.map(c => `${c} ${caracs[c]} (${signe(modificateur(caracs[c]))})`).join(", ")}. ` +
     `Points de vie niveau 1 : ${pv} (dé de vie d${de}). Classe d'armure : ${f.ca}. Sauvegardes : ${f.sauvegardes.join(", ")}. Compétences : ${f.competences.join(", ")}. ` +
     `Langues : ${f.langues.join(", ")}. ${f.sorts.length ? `Sorts choisis par le joueur : ${f.sorts.map(x => x.split(" — ")[0]).join(", ")} (emplacements : ${f.emplacements}). ` : ""}` +
-    `${choix.don ? `Don : ${choix.don} (le joueur l'a choisi ; applique ses effets). ` : ""}${choix.apparence ? `Apparence : ${choix.apparence}. ` : ""}Trait de caractère : ${choix.trait || "à définir"}. ${choix.passe ? `Son passé : ${choix.passe}. ` : ""}` +
+    `${choix.don ? `Don : ${choix.don} (le joueur l'a choisi ; applique ses effets). ` : ""}${apparenceChoix(choix) ? `Apparence : ${apparenceChoix(choix)}. ` : ""}Trait de caractère : ${choix.trait || "à définir"}. ${choix.passe ? `Son passé : ${choix.passe}. ` : ""}` +
     `Équipement de départ : ${[...equipementPersonnage(choix).classe, equipementPersonnage(choix).historique].filter(Boolean).join(" ; ")}.`;
 }
 
@@ -998,3 +998,11 @@ const STYLES_COMBAT = [
   { nom: "Combat à deux armes", desc: "Ajoute son modificateur aux dégâts de l'attaque de sa seconde arme." },
   { nom: "Protection", desc: "Avec un bouclier, impose le désavantage à un ennemi qui attaque un allié proche (réaction)." },
 ];
+
+// Apparence (et surtout le genre) donnée au MJ même si le portrait n'a pas encore été peint (ou a échoué) :
+// un remplaçant validé vite arrivait sans « une jeune femme… » et le MJ parlait d'elle au masculin
+function apparenceChoix(choix) {
+  if (choix.apparence) return choix.apparence;
+  if (!choix.genre || typeof Portraits === "undefined") return "";
+  try { return (choix.apparence = Portraits.apparence(choix).texte); } catch { return ""; }
+}
