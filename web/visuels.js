@@ -375,5 +375,20 @@ const VISUELS = (() => {
       <text x="380" y="180" text-anchor="middle" font-size="14" fill="${DOUX}">sort de concentration (1 heure) ; si la cible tombe, la marque passe à une autre en action bonus</text>
     </svg>`, "Marque du chasseur (rôdeur) et Maléfice (occultiste, dégâts nécrotiques) : +1d6 à chaque coup qui touche la cible."),
 
+
+    // Lire « niv. 1 : 2/4 » sur la fiche
+    lireEmplacements: (() => {
+      const rang = (y, niv, reste, max, coul) => `<text x="40" y="${y + 6}" font-size="17" fill="${TEXTE}">niv. ${niv}</text>` +
+        Array.from({ length: max }, (_, i) => `<circle cx="${130 + i * 42}" cy="${y}" r="15" fill="${i < reste ? coul : "none"}" stroke="${coul}" stroke-width="2.5"/>`).join("") +
+        `<text x="${130 + max * 42 + 10}" y="${y + 6}" font-size="17" fill="${OR}" font-weight="bold">${reste}/${max}</text>`;
+      return figure(`<svg viewBox="0 0 760 200">
+        <text x="40" y="34" font-size="17" fill="${DOUX}">Sur la fiche : « Emplacements : niv. 1 : 2/4 · niv. 2 : 3/3 »</text>
+        ${rang(80, 1, 2, 4, BLEU)}${rang(130, 2, 3, 3, VERT)}
+        <text x="470" y="86" font-size="15" fill="${TEXTE}">2 restants sur 4 (2 déjà utilisés)</text>
+        <text x="470" y="136" font-size="15" fill="${TEXTE}">tous disponibles</text>
+        <text x="380" y="185" text-anchor="middle" font-size="15" fill="${DOUX}">🌙 Repos long : tous les emplacements reviennent (4/4 et 3/3)</text>
+      </svg>`, "Cercle plein : emplacement disponible ; cercle vide : déjà dépensé.");
+    })(),
+
   };
 })();

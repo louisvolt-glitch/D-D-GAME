@@ -66,6 +66,18 @@
   .carte-choix .nom { font-size:1.3em; font-weight:bold; color:#fff3dc; margin-bottom:.2em; padding-right:2.2em; }
   .carte-choix .desc { color:#d9ccb6; font-size:.95em; }
   .carte-choix .conseil { position:absolute; top:.7vw; right:.9vw; color:var(--or); font-size:1.1em; }
+  /* Fiche d'un sort : s'affiche quand un sort est sélectionné (manette) ou survolé (souris), sans clic */
+  #infoSort { position:fixed; right:1.2vw; bottom:1.2vw; width:31vw; max-height:46vh; overflow:hidden; z-index:900; pointer-events:none;
+    background:linear-gradient(#241b12f2, #15100bf5); border:2px solid #8a6d2e; border-radius:1vw; padding:1vw 1.3vw; color:#e9dfcc; font-size:1.02vw; line-height:1.45;
+    box-shadow:0 .6vw 2.4vw #000c; opacity:0; transform:translateY(.6vw); transition:opacity .18s, transform .18s; }
+  #infoSort.visible { opacity:1; transform:none; }
+  #infoSort h4 { margin:0 0 .15em; font-size:1.35em; color:#fff3dc; }
+  #infoSort .sous { color:var(--or); font-size:.92em; margin-bottom:.5em; }
+  #infoSort .stats { display:grid; grid-template-columns:auto 1fr; gap:.1em .7em; font-size:.92em; margin-bottom:.5em; }
+  #infoSort .stats b { color:#cdb98f; font-weight:normal; }
+  #infoSort .texte { color:#d9ccb6; }
+  #infoSort .badges span { display:inline-block; margin:0 .3em .3em 0; padding:0 .45em; border-radius:.4em; background:#3a2c1c; color:#f3d99a; font-size:.85em; }
+  [data-sort] { cursor:help; }
   .carte-choix.recommande { border-color:#8a6d2e; }
   .reglages .boite { max-height:96vh; overflow-y:auto; }
   .fiche { display:grid; grid-template-columns:1.2fr 1fr; grid-template-rows:minmax(0, 1fr); gap:2vw; flex:1; min-height:0; }
@@ -178,6 +190,7 @@
   .fiche-chiffres .bloc.pv { min-width:16vw; }
   .aide-texte .caracs { margin:.6em 0; }
   .aide-texte h3 { color:var(--or); font-size:1.05em; margin:1em 0 .3em; letter-spacing:.05em; }
+  .aide-texte table.emplacements { width:auto; font-size:.85em; margin:.3em 0 .8em; } .aide-texte table.emplacements td { text-align:center; padding:.15em .55em; }
   .aide-texte p.table-fait { border-left:.3vw solid var(--or); padding:.2em 0 .2em .8em; background:#1d1813; border-radius:.3vw; }
   .etiquette { display:inline-block; font-size:.75em; padding:.1em .6em; border-radius:1em; margin-left:.5em; vertical-align:middle; }
   .etiquette.en-cours { background:#3a2c18; color:var(--or); } .etiquette.accomplie { background:#1f2b1a; color:#8fd18f; } .etiquette.echouee { background:#3b1f14; color:#ff9b8a; }
@@ -482,16 +495,16 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=852de1b8"></script>
-<script src="web/regles.js?v=88fdb90f"></script>
+<script src="web/moteur.js?v=88cf5b2f"></script>
+<script src="web/regles.js?v=3a66c673"></script>
 <script src="web/combat.js?v=c9796116"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=1010ed7c"></script>
+<script src="web/grille.js?v=46c13cad"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
-<script src="web/visuels.js?v=a12567a0"></script>
-<script src="web/aide.js?v=51428af6"></script>
+<script src="web/visuels.js?v=09f733dc"></script>
+<script src="web/aide.js?v=a2994cbb"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -2519,7 +2532,7 @@ function htmlFiche(f) {
     ${listeFiche("Compétences maîtrisées", f.competences)}
     ${f.langues?.length ? `<h3>Langues</h3><p>${f.langues.map(echapper).join(", ")}</p>` : ""}
     ${listeFiche("Capacités", f.capacites)}
-    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li>${formater(x)}</li>`).join("")}</ul>` : ""}
+    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li${sortConnuSRD(x) ? ` tabindex="0" data-sort="${echapper(nomSort(x))}"` : ""}>${formater(x)}</li>`).join("")}</ul>` : ""}
     ${listeFiche("Inventaire", f.inventaire)}
     ${f.trait || f.passe || f.apparence ? `<h3>Personnalité</h3>${f.apparence ? `<p><b>Apparence :</b> ${echapper(f.apparence)}</p>` : ""}${f.trait ? `<p><b>Trait :</b> ${echapper(f.trait)}</p>` : ""}${f.passe ? `<p><b>Passé :</b> ${echapper(f.passe)}</p>` : ""}` : ""}
     ${!f.ca && !f.competences?.length ? `<p class="recap">Le Maître du Jeu complétera cette fiche (classe d'armure, compétences, sorts…) au fil de la partie.</p>` : ""}`;
@@ -3042,6 +3055,48 @@ function reprendreSuite() {
   Partie.d.suiteEnAttente = null; Partie.sauver();
   setTimeout(() => envoyer(m, "brut-auto"), 400);
 }
+
+// ================= Fiche d'un sort (choix de sorts, fiches) =================
+// Un sort sélectionné à la manette ou survolé à la souris affiche ce qu'il fait : niveau, école, temps, portée, durée, effet
+const cleSort = t => sansAccents(String(t || "").replace(/⭐/g, "").replace(/\s*\(.*?\)\s*$/, "").split(" — ")[0].trim()).replace(/[’']/g, "'");
+const INDEX_SORTS_INFO = new Map((typeof SORTS_SRD !== "undefined" ? SORTS_SRD : []).map(s => [cleSort(s.nom), s]));
+function sortConnuSRD(nom) {
+  const brut = String(nom || "").replace(/⭐/g, "").split(" — ")[0].replace(/\s*\(.*?\)\s*$/, "").trim();
+  return INDEX_SORTS_INFO.get(cleSort(brut)) || INDEX_SORTS_INFO.get(cleSort(typeof renommerSort === "function" ? renommerSort(brut) : brut)) || null;
+}
+function htmlInfoSort(s) {
+  const niveau = s.niveau ? `Sort de niveau ${s.niveau}` : "Tour de magie (à volonté)";
+  const court = t => { t = String(t || "").replace(/\s+/g, " ").trim(); if (t.length <= 420) return t; const k = t.lastIndexOf(". ", 420); return t.slice(0, k > 200 ? k + 1 : 420) + " …"; };
+  const effet = s.degats?.des ? `${s.degats.des} dégâts ${s.degats.type || ""}`.trim() : "";
+  const badges = [s.concentration && "🧠 Concentration", s.rituel && "📿 Rituel", s.sauvegarde && `🛡️ Sauvegarde de ${s.sauvegarde}`, effet && `💥 ${effet}`].filter(Boolean);
+  return `<h4>✨ ${echapper(s.nom)}</h4><div class="sous">${niveau} · ${echapper(s.ecole || "")}</div>
+    ${badges.length ? `<div class="badges">${badges.map(b => `<span>${echapper(b)}</span>`).join("")}</div>` : ""}
+    <div class="stats"><b>Incantation</b><span>${echapper(s.temps || "")}</span><b>Portée</b><span>${echapper(s.portee || "")}</span>
+      <b>Durée</b><span>${echapper(s.duree || "")}</span><b>Composantes</b><span>${echapper(String(s.composantes || "").replace(/\s*\(.*\)/, ""))}</span>
+      ${s.classes?.length ? `<b>Classes</b><span>${echapper(s.classes.join(", "))}</span>` : ""}</div>
+    <div class="texte">${echapper(court(s.texte))}</div>`;
+}
+(() => {
+  const boite = document.createElement("div"); boite.id = "infoSort"; boite.setAttribute("aria-live", "polite"); document.body.appendChild(boite);
+  let actuel = null, minuterie = null;
+  const nomDe = el => el.dataset.sort || el.querySelector(".nom")?.textContent || "";
+  const montrer = el => {
+    const s = el && sortConnuSRD(nomDe(el));
+    if (!s) { cacher(); return; }
+    if (actuel === s) return;
+    actuel = s; boite.innerHTML = htmlInfoSort(s); boite.classList.add("visible");
+    // Pas par-dessus la carte choisie : en haut si elle est en bas à droite
+    const r = el.getBoundingClientRect();
+    boite.style.bottom = r.bottom > innerHeight * .55 && r.right > innerWidth * .6 ? "auto" : "";
+    boite.style.top = boite.style.bottom === "auto" ? "1.2vw" : "";
+  };
+  const cacher = () => { actuel = null; boite.classList.remove("visible"); };
+  const cible = e => e.target?.closest?.("[data-sort], .carte-choix");
+  document.addEventListener("focusin", e => { clearTimeout(minuterie); const el = cible(e); if (el) montrer(el); else cacher(); });
+  document.addEventListener("mouseover", e => { const el = cible(e); if (el) { clearTimeout(minuterie); montrer(el); } });
+  document.addEventListener("mouseout", e => { if (cible(e) && !cible({ target: e.relatedTarget })) minuterie = setTimeout(() => { if (!cible({ target: document.activeElement })) cacher(); }, 150); });
+  document.addEventListener("click", () => setTimeout(() => { if (!cible({ target: document.activeElement })) cacher(); }, 50), true);
+})();
 
 // Le son ne peut démarrer qu'après une première touche de la manette
 document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended") Son.ctx.resume(); }, true);

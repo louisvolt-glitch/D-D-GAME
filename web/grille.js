@@ -955,8 +955,32 @@ Object.assign(Grille, {
     // État de la partie : portes ouvertes ou fermées, objets découverts, lumière
     const etat = ((Partie.d.lieux ||= {})[carte] ||= {});
     T.etat = etat;
+    this.synchroniserJumelles(T, carte);
     T.lumiere = etat.lumiere || T.lumiereDefaut;
     return T;
+  },
+  // Deux versions du même lieu (« …_pieuvre.jpg » pendant l'attaque, « …_nuit.jpg » la nuit) : ce qui a été découvert,
+  // désamorcé ou déclenché sur l'une l'est aussi sur l'autre, et une porte ouverte le reste (objets reconnus par leur nom)
+  jumelles(carte) {
+    const m = (this._jumelles ||= {});
+    if (m[carte]) return m[carte];
+    const base = carte.replace(/_(pieuvre|nuit)(?=\.jpg$)/, "");
+    return (m[carte] = Object.keys(ECHELLES_CARTES).filter(k => k !== carte && k.replace(/_(pieuvre|nuit)(?=\.jpg$)/, "") === base));
+  },
+  synchroniserJumelles(T, carte) {
+    for (const autre of this.jumelles(carte)) {
+      const E2 = Partie.d.lieux?.[autre];
+      const def = typeof TERRAINS_CARTES !== "undefined" && TERRAINS_CARTES[autre];
+      if (!E2 || !def?.objets) continue;
+      const parNom = new Map(def.objets.map((o, i) => [`${o.type}|${sansAccentsG(o.nom)}`, i]));
+      for (const o of T.objets) {
+        const i2 = parNom.get(`${o.type}|${sansAccentsG(o.nom)}`);
+        if (i2 === undefined) continue;
+        for (const k of ["trouves", "desamorces", "declenches"])
+          if (E2[k]?.includes(i2) && !(T.etat[k] ||= []).includes(o.id)) T.etat[k].push(o.id);
+        if (o.type === "porte" && E2.portes?.[i2] && !T.etat.portes?.[o.id]) (T.etat.portes ||= {})[o.id] = E2.portes[i2];
+      }
+    }
   },
   aDisposition(carte) { const e = ECHELLES_CARTES[carte]; return !!(e && e[2] && ((typeof TERRAINS_CARTES !== "undefined" && TERRAINS_CARTES[carte]) || ZONES_CARTES[carte])); },
   etatPorte(T, o) { return T.etat.portes?.[o.id] || o.etat || "fermee"; },

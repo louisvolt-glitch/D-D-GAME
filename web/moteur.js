@@ -2423,6 +2423,9 @@ Réponds UNIQUEMENT par du JSON valide, sans texte autour, sur ce modèle :
   const choix = Array.isArray(res?.choix) ? res.choix.filter(c => c?.options?.length) : [];
   marquerConseils(fiche, choix, classe);
   const gains = Array.isArray(res?.gains) ? res.gains : [];
+  const idClasse = (classe ? (typeof REGLES !== "undefined" && REGLES.classes.find(c => sansAccentsMJ(c.nom) === sansAccentsMJ(classe))?.id) : null)
+    || (typeof classesDeFiche === "function" && classesDeFiche(fiche)[0]?.id) || "";
+  filtrerOptionsSorts(choix, idClasse, niveauClasse || niveau);
   limiterSortsAppris(fiche, choix, niveauClasse || niveau, classe, gains);
   return { gains, choix };
 }
@@ -2450,6 +2453,43 @@ function ajouterSortsCercle(f) {
   const nivDruide = (typeof classesDeFiche === "function" && classesDeFiche(f).find(c => c.id === "druide")?.niveau) || f.niveau || 1;
   for (const [n, liste] of Object.entries(SORTS_CERCLE_TERRE[terrain])) if (+n <= nivDruide) for (const s of liste) {
     if (!(f.sorts || []).some(x => sansAccentsMJ(nomSort(x)) === sansAccentsMJ(s))) f.sorts = [...(f.sorts || []), `${s} (toujours préparé)`];
+  }
+}
+// Paladin du Serment de Dévotion, clerc du Domaine de la Vie : leurs sorts de serment / de domaine sont toujours préparés
+function ajouterSortsToujours(f) {
+  if (typeof SORTS_TOUJOURS === "undefined") return;
+  const sc = sansAccentsMJ(f.sousClasse || "");
+  for (const [cle, def] of Object.entries(SORTS_TOUJOURS)) {
+    if (!sc.includes(cle)) continue;
+    const niv = (typeof classesDeFiche === "function" && classesDeFiche(f).find(c => c.id === def.classe)?.niveau) || f.niveau || 1;
+    for (const [n, liste] of Object.entries(def.sorts)) if (+n <= niv) for (const nom of liste)
+      if (!(f.sorts || []).some(x => sansAccentsMJ(nomSort(x)).replace(/[’']/g, "'") === sansAccentsMJ(nom).replace(/[’']/g, "'"))) f.sorts = [...(f.sorts || []), `${nom} (toujours préparé)`];
+  }
+}
+// Plus haut niveau de sort accessible à une classe à ce niveau de classe
+function niveauSortMax(id, n) {
+  if (["barde", "clerc", "druide", "ensorceleur", "magicien"].includes(id)) return Math.min(9, Math.ceil(n / 2));
+  if (id === "occultiste") return Math.min(5, Math.ceil(n / 2));
+  if (["paladin", "rodeur"].includes(id)) return n < 2 ? 0 : Math.min(5, Math.floor((n - 1) / 4) + 1);
+  return 0;
+}
+// Choix de sorts proposés par le modèle : seulement des sorts de la classe et d'un niveau accessible
+// (un rôdeur de niveau 5 se voyait proposer Passe-muraille, un sort de magicien de niveau 5)
+function filtrerOptionsSorts(choix, id, niveauClasse) {
+  if (typeof SORTS_SRD === "undefined" || !id) return;
+  const nomClasse = { rodeur: "rôdeur" }[id] || id, max = niveauSortMax(id, niveauClasse);
+  const cle = t => sansAccentsMJ(String(t || "").replace(/\s*\(.*?\)\s*$/, "").split(" — ")[0]).replace(/[’']/g, "'");
+  const index = new Map(SORTS_SRD.map(x => [cle(x.nom), x]));
+  for (let i = 0; i < choix.length; i++) {
+    const t = sansAccentsMJ(choix[i].titre || ""), tour = /tour/.test(t);
+    if (!/\bsorts?\b|tours? de magie/.test(t) || !Array.isArray(choix[i].options)) continue;
+    choix[i].options = choix[i].options.filter(o => {
+      const s = index.get(cle(o.nom));
+      if (!s) return true;                                   // sort inconnu du SRD (livre) : on laisse
+      if (!s.classes.includes(nomClasse)) return false;
+      return tour ? s.niveau === 0 : s.niveau >= 1 && s.niveau <= Math.max(1, max);
+    });
+    if (!choix[i].options.length) choix.splice(i--, 1);
   }
 }
 // Sorts appris à ce niveau : pas plus que la table de la classe (le modèle pose parfois deux fois la même question :
@@ -2562,7 +2602,7 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
       }
     }
   }
-  if (f) ajouterSortsCercle(f);
+  if (f) { ajouterSortsCercle(f); ajouterSortsToujours(f); }
   // Lanceur qui prépare ses sorts : son nouveau niveau lui permet d'en préparer davantage (ou d'un niveau plus haut) → bouton 📖
   const infoPrep = f && typeof infoPreparation === "function" && infoPreparation(f);
   // (paladin de niveau 2 : ses tout premiers sorts se choisissent ainsi, la montée de niveau n'en fait plus apprendre)

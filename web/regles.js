@@ -424,6 +424,13 @@ const SORTS_1 = {
 };
 // Sorts de cercle du druide du Cercle de la Terre, par terrain et niveau de druide (SRD 5.1) : toujours préparés
 const SORTS_CERCLE_TERRE = {"arctique": {"3": ["Immobilisation de personne", "Croissance d’épines"], "5": ["Tempête de neige", "Lenteur"], "7": ["Liberté de mouvement", "Tempête de grêle"], "9": ["Communion avec la nature", "Cône de froid"]}, "littoral": {"3": ["Image miroir", "Foulée brumeuse"], "5": ["Respiration aquatique", "Marche sur l’onde"], "7": ["Contrôle de l’eau", "Liberté de mouvement"], "9": ["Invocation d’élémentaire", "Scrutation"]}, "desert": {"3": ["Flou", "Silence"], "5": ["Création de nourriture et d’eau", "Protection contre l’énergie"], "7": ["Flétrissement", "Terrain hallucinatoire"], "9": ["Fléau d’insectes", "Mur de pierre"]}, "foret": {"3": ["Peau d’écorce", "Pattes d’araignée"], "5": ["Appel de la foudre", "Croissance végétale"], "7": ["Divination", "Liberté de mouvement"], "9": ["Communion avec la nature", "Passage par les arbres"]}, "plaine": {"3": ["Invisibilité", "Passage sans trace"], "5": ["Lumière du jour", "Hâte"], "7": ["Divination", "Liberté de mouvement"], "9": ["Songe", "Fléau d’insectes"]}, "montagne": {"3": ["Pattes d’araignée", "Croissance d’épines"], "5": ["Éclair", "Fusion dans la pierre"], "7": ["Façonnage de la pierre", "Peau de pierre"], "9": ["Passe-muraille", "Mur de pierre"]}, "marais": {"3": ["Ténèbres", "Flèche acide"], "5": ["Marche sur l’onde", "Nuage nauséabond"], "7": ["Liberté de mouvement", "Localisation de créature"], "9": ["Fléau d’insectes", "Scrutation"]}};
+// Sorts de serment et de domaine du SRD 5.1 : toujours préparés (ne comptent pas dans les sorts préparés)
+const SORTS_TOUJOURS = {
+  "serment de devotion": { classe: "paladin", sorts: { 3: ["Protection contre le mal et le bien", "Sanctuaire"], 5: ["Restauration partielle", "Zone de vérité"],
+    9: ["Lueur d’espoir", "Dissipation de la magie"], 13: ["Liberté de mouvement", "Gardien de la foi"], 17: ["Communion", "Colonne de flamme"] } },
+  "domaine de la vie": { classe: "clerc", sorts: { 1: ["Bénédiction", "Soins"], 3: ["Restauration partielle", "Arme spirituelle"],
+    5: ["Lueur d’espoir", "Retour à la vie"], 7: ["Gardien de la foi", "Protection contre la mort"], 9: ["Rappel à la vie", "Soins de groupe"] } },
+};
 // Sorts connus (hors tours de magie) par niveau de classe, pour les classes qui apprennent leurs sorts (SRD 5.1)
 const SORTS_CONNUS = {
   barde: [4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15, 16, 18, 19, 19, 20, 22, 22, 22],
