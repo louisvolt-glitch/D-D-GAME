@@ -481,9 +481,9 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=a00422b0"></script>
+<script src="web/moteur.js?v=dd942f4d"></script>
 <script src="web/regles.js?v=91fbd113"></script>
-<script src="web/combat.js?v=53ee9db3"></script>
+<script src="web/combat.js?v=4b20ad35"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
 <script src="web/grille.js?v=ba142b8d"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
@@ -1376,11 +1376,62 @@ const prep = { etape: "nombre", n: 0, i: 0, q: 0, libre: false, descriptions: []
 function demarrerPreparation() {
   if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
   fermerEcrans(); Son.musiqueMenu();
-  Object.assign(prep, { etape: "nombre", n: 0, i: 0, q: 0, libre: false, descriptions: [], choix: [], libres: [] });
+  Object.assign(prep, { etape: "nombre", n: 0, i: 0, q: 0, libre: false, descriptions: [], choix: [], libres: [], mode: "", remplace: "" });
   $("ecranGroupe").classList.add("ouvert");
   dessinerPreparation();
 }
 function fermerPreparation() { $("ecranGroupe").classList.remove("ouvert"); }
+
+// ================= Personnage de remplacement (un personnage est mort) =================
+// Règles D&D 5e (Guide du maître) : le nouveau personnage arrive au niveau du personnage le moins avancé du groupe.
+// Il est créé au niveau 1 puis monte niveau par niveau (PV, capacités, choix), comme tout personnage ; il a l'équipement
+// de départ normal, plus l'or prévu pour un personnage qui commence haut (niveaux 5 à 10 : 500 po + 1d10 × 25 po ;
+// 11 à 16 : 5 000 po + 1d10 × 250 po ; 17 et plus : 20 000 po + 1d10 × 250 po). Le MJ le fait entrer en scène.
+function personnagesMorts() { return (Partie.d.fiches || []).filter(f => (f.etats || []).some(e => /^mort$/i.test(e))); }
+function niveauRemplacement() {
+  const vivants = (Partie.d.fiches || []).filter(f => !personnagesMorts().includes(f));
+  const nivs = (vivants.length ? vivants : Partie.d.fiches || []).map(f => Math.max(+f.niveau || 1, ...(Partie.d.niveauxEnAttente || []).filter(n => memeNom(n.nom, f.nom)).map(n => n.niveau)));
+  return nivs.length ? Math.max(1, Math.min(...nivs)) : 1;
+}
+function demarrerRemplacement(nomMort = "") {
+  if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
+  fermerEcrans(); Son.musiqueMenu();
+  Object.assign(prep, { etape: "joueur", n: 1, i: 0, q: 0, libre: false, descriptions: [""], choix: [{}], libres: [], mode: "remplacement",
+    remplace: nomMort || personnagesMorts()[0]?.nom || "" });
+  $("ecranGroupe").classList.add("ouvert");
+  dessinerPreparation();
+}
+function terminerRemplacement() {
+  const c = prep.choix[0];
+  if (prep.libres[0] || !c?.classe) { statut("Pour un personnage de remplacement, réponds aux questions pas à pas (l'application calcule sa fiche)."); return; }
+  const fiche = ficheDepuisChoix(c), niveau = niveauRemplacement();
+  // Le personnage mort quitte le groupe (il reste dans le carnet des disparus) ; son équipement reste avec son corps
+  const mort = personnagesMorts().find(f => memeNom(f.nom, prep.remplace)) || null;
+  if (mort) {
+    Partie.d.tombes = [...(Partie.d.tombes || []), JSON.parse(JSON.stringify(mort))];
+    Partie.d.fiches = Partie.d.fiches.filter(f => f !== mort);
+    Partie.d.niveauxEnAttente = (Partie.d.niveauxEnAttente || []).filter(n => !memeNom(n.nom, mort.nom));
+    Partie.d.preparationsEnAttente = (Partie.d.preparationsEnAttente || []).filter(n => !memeNom(n, mort.nom));
+    if (Partie.d.carteCombat?.positions) Partie.d.carteCombat.positions = Partie.d.carteCombat.positions.filter(p => !memeNom(p.nom, mort.nom));
+  }
+  const de = () => 1 + Math.floor(Math.random() * 10);
+  const or = niveau >= 17 ? 20000 + de() * 250 : niveau >= 11 ? 5000 + de() * 250 : niveau >= 5 ? 500 + de() * 25 : 0;
+  if (or) fiche.po = (+fiche.po || 0) + or;
+  if (Options.xp()) fiche.xp = SEUILS_XP[niveau - 1] || 0;
+  Partie.d.fiches = [...(Partie.d.fiches || []), fiche];
+  Partie.d.joueurs = [...(Partie.d.joueurs || []), prep.descriptions[0] || resumePersonnage(c)];
+  // Montée niveau par niveau jusqu'au niveau du groupe : les écrans habituels (PV, capacités, choix)
+  for (let n = 2; n <= niveau; n++) (Partie.d.niveauxEnAttente ||= []).push({ nom: fiche.nom, niveau: n });
+  if (infoPreparation(fiche) && fiche.sortsPrepares) Partie.d.preparationsEnAttente = [...new Set([...(Partie.d.preparationsEnAttente || []), fiche.nom])];
+  const resume = `${fiche.nom} (${[fiche.peuple, fiche.classe].filter(Boolean).join(" ")}, niveau ${niveau})`;
+  Partie.d.noteMJ = [Partie.d.noteMJ, `NOUVEAU PERSONNAGE JOUEUR : ${resume} rejoint le groupe${mort ? ` à la place de ${mort.nom}, mort (son corps et son équipement restent là où il est tombé)` : ""}. Fais-le entrer en scène dès que l'histoire le permet, de façon plausible (un prisonnier délivré, un aventurier envoyé par un allié, quelqu'un qui croise le groupe…), mais pas au milieu d'un combat : à la fin de celui-ci. Présente-le en deux phrases, puis place son pion sur la carte (- ${fiche.nom}: vers=…, type=pj).`].filter(Boolean).join(" ");
+  Partie.sauver();
+  fermerPreparation(); prep.mode = "";
+  reprendrePartie().then(() => {
+    afficherGroupe(); afficherGuide(Partie.d.dernier?.aides);
+    statut(`🪦 ${echapper(resume)} rejoint le groupe${niveau > 1 ? ` : ⭐ monte-le au niveau ${niveau}, niveau par niveau, avec les boutons « passer au niveau »` : ""}${or ? ` · or de départ : ${fiche.po} po` : ""}.`);
+  });
+}
 
 // Le groupe de la dernière partie existe (fiches ou personnages) : on peut le lancer dans une nouvelle aventure
 function groupeExistant() { return !!((Partie.d.fiches || []).length || (Partie.d.personnages || "").trim()); }
@@ -1623,7 +1674,8 @@ function completerSerie() {
 // Deux personnages du groupe ne peuvent pas porter le même nom (l'application les confondrait : PV, sorts, tours)
 function nomDejaPris(nom) {
   const cle = sansAccents(String(nom || "").trim().split(/\s+/)[0] || "");
-  return !!cle && prep.choix.some((x, k) => k !== prep.i && x?.nom && sansAccents(String(x.nom).trim().split(/\s+/)[0]) === cle);
+  return !!cle && (prep.choix.some((x, k) => k !== prep.i && x?.nom && sansAccents(String(x.nom).trim().split(/\s+/)[0]) === cle)
+    || (prep.mode === "remplacement" && [...(Partie.d.fiches || []), ...(Partie.d.tombes || [])].some(f => sansAccents(String(f.nom || "").split(/\s+/)[0]) === cle)));
 }
 function repondre(valeur) {
   const c = choixCourant(), q = questionCourante();
@@ -1683,7 +1735,7 @@ function repondreVoix(texte) {
 function dessinerQuestion() {
   const e = $("ecranGroupe"), c = choixCourant();
   const etapes = etapesPersonnage(c);
-  const entete = `<div class="progression">Aventurier ${prep.i + 1} sur ${prep.n} · ${prep.q < etapes.length - 1 ? `Question ${prep.q + 1}${choixCourant().classe ? ` sur ${etapes.length - 1}` : ""}` : "Récapitulatif"}</div>`;
+  const entete = `<div class="progression">${prep.mode === "remplacement" ? `🪦 Remplaçant${prep.remplace ? ` de ${echapper(prep.remplace)}` : ""} (niveau ${niveauRemplacement()})` : `Aventurier ${prep.i + 1} sur ${prep.n}`} · ${prep.q < etapes.length - 1 ? `Question ${prep.q + 1}${choixCourant().classe ? ` sur ${etapes.length - 1}` : ""}` : "Récapitulatif"}</div>`;
 
   if (prep.libre) { dessinerDescriptionLibre(entete); return; }
   const q = questionCourante();
@@ -1722,7 +1774,7 @@ function dessinerQuestion() {
         </div>
       </div>
       <div class="ligne">
-        <button type="button" id="validerPerso" class="principal">${dernier ? "✔ Terminer le groupe" : "✔ Personnage suivant"}</button>
+        <button type="button" id="validerPerso" class="principal">${prep.mode === "remplacement" ? "✔ Rejoindre le groupe" : dernier ? "✔ Terminer le groupe" : "✔ Personnage suivant"}</button>
         <button type="button" id="autrePortrait">🎨 Autre portrait</button>
         <button type="button" id="precedent">↩️ Modifier</button>
         <button type="button" id="recommencer">🔄 Recommencer ce personnage</button>
@@ -1757,7 +1809,7 @@ function dessinerQuestion() {
       ${q.serie && !["carac"].includes(q.serie) ? `<button type="button" id="conseilSerie">⭐ Choix conseillés pour la suite</button>` : ""}
       <button type="button" id="repondreVoix">🎙️ ${q.libre ? ({ nom: "Dire un autre nom", trait: "Dire mon propre trait", passe: "Raconter son passé", signe: "Dire mon propre signe" })[q.etape] : "Répondre à voix haute"}</button>
       ${q.libre ? `<button type="button" id="ecrireReponse">⌨️</button>` : ""}
-      <button type="button" id="precedent">↩️ ${prep.q ? "Question précédente" : (prep.i ? "Personnage précédent" : "Nombre de joueurs")}</button>
+      <button type="button" id="precedent">↩️ ${prep.q ? "Question précédente" : (prep.i ? "Personnage précédent" : prep.mode === "remplacement" ? "Annuler" : "Nombre de joueurs")}</button>
       ${prep.q === 0 ? `<button type="button" id="modeLibre">💬 Décrire librement à la place</button>` : ""}
     </div>
     <div class="statut-ecran"></div>`;
@@ -1794,10 +1846,12 @@ function reculer() {
   if (prep.libre) { prep.libre = false; prep.q = 0; dessinerQuestion(); return; }
   if (prep.q > 0) { prep.q--; dessinerQuestion(); return; }
   if (prep.i > 0) { prep.i--; prep.q = etapesPersonnage(choixCourant()).length - 1; prep.libre = !!prep.libres[prep.i]; dessinerQuestion(); return; }
+  if (prep.mode === "remplacement") { prep.mode = ""; fermerPreparation(); ouvrirAccueil(); return; }
   prep.etape = "nombre"; dessinerPreparation();
 }
 
 function terminerGroupe() {
+  if (prep.mode === "remplacement") { terminerRemplacement(); return; }
   Preparation.d.persos = prep.descriptions.map((_, i) => prep.libres[i] ? null : prep.choix[i]);
   Preparation.d.joueurs = prep.descriptions.slice(); Preparation.d.garderPersonnages = false; Preparation.sauver();
   fermerPreparation(); proposerChapitres();
@@ -1813,7 +1867,7 @@ function dessinerDescriptionLibre(entete) {
     <div class="description-perso ${d ? "" : "vide"}">${d ? echapper(d) : "(pas encore de description)"}</div>
     <div class="ligne">
       <button type="button" id="decrire" class="principal">🎙️ Décrire</button>
-      <button type="button" id="suivant">${dernier ? "✔ Terminer le groupe" : "✔ Personnage suivant"}</button>
+      <button type="button" id="suivant">${prep.mode === "remplacement" ? "✔ Rejoindre le groupe" : dernier ? "✔ Terminer le groupe" : "✔ Personnage suivant"}</button>
       <button type="button" id="ecrirePerso">⌨️</button>
       <button type="button" id="precedent">↩️ Questions pas à pas</button>
     </div>
@@ -2843,6 +2897,7 @@ function ouvrirAccueil() {
     ${enCours ? ligneSauvegarde() : ""}
     ${Partie.tailleStockage().part >= .8 || Partie.stockagePlein ? `<button type="button" id="menuStockage">⚠️ Mémoire de l'appareil presque pleine<small>${Math.round(Partie.tailleStockage().part * 100)} % utilisés : archive les aventures terminées (Réglages › Sauvegardes)</small></button>` : ""}
     ${enCours && Partie.d.trame?.plan && !Partie.d.trame.terminee ? `<button type="button" id="menuTerminer">🏁 Terminer l'aventure<small>Le MJ raconte l'épilogue maintenant, puis vous choisissez la suite</small></button>` : ""}
+    ${enCours && personnagesMorts().length ? `<button type="button" id="menuRemplacant">🪦 Nouveau personnage<small>Remplacer ${echapper(personnagesMorts().map(f => f.nom).join(", "))} : un nouveau personnage rejoint le groupe au niveau ${niveauRemplacement()}</small></button>` : ""}
     ${groupeExistant() ? `<button type="button" id="menuAventure">🗺️ Nouvelle aventure<small>Les mêmes personnages${groupe ? " (" + echapper(groupe) + ")" : ""}, avec leurs fiches, dans une nouvelle histoire</small></button>` : ""}
     <button type="button" id="menuNouvelle">🛡️ Nouvelle campagne<small>Créer un nouveau groupe de personnages et choisir une aventure</small></button>
     ${autres || (enCours && Partie.index().length > 1) ? `<button type="button" id="menuCharger">📚 Charger une autre campagne<small>${autres} campagne${autres > 1 ? "s" : ""} sauvegardée${autres > 1 ? "s" : ""}</small></button>` : ""}
@@ -2852,6 +2907,7 @@ function ouvrirAccueil() {
   $("exporterMaintenant")?.addEventListener("click", () => { Partie.exporter(); statut("💾 Sauvegarde exportée."); ouvrirAccueil(); });
   $("menuNouvelle").addEventListener("click", demarrerPreparation);
   $("menuAventure")?.addEventListener("click", demarrerNouvelleAventure);
+  $("menuRemplacant")?.addEventListener("click", () => demarrerRemplacement());
   $("menuStockage")?.addEventListener("click", () => { ouvrirReglages(); afficherPanneau("pSauvegardes"); $("archiver").disabled ? $("exporter").focus() : $("archiver").focus(); });
   $("menuTerminer")?.addEventListener("click", async e => {
     const b = e.currentTarget;

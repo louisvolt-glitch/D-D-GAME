@@ -1519,11 +1519,18 @@ function rappelButin(brute) {
   const phrases = recit.split(/[.!?\n]+/).filter(p => verbe.test(p) && objet.test(p));
   if (phrases.length) Partie.d.noteMJ = [Partie.d.noteMJ, "BUTIN : ta dernière réponse décrit des objets ou de l'or récupérés par le groupe sans bloc [OBJET] ni [PO]. Si les personnages les ont bien pris, ajoute maintenant les blocs [OBJET] Nom | + objet [/OBJET] et [PO] Nom | +n [/PO] (une seule fois)."].filter(Boolean).join(" ");
 }
+// Le récit fait passer une nuit ou des jours (voyage, attente) sans [REPOS] : les personnages se reposent normalement en chemin
+function rappelRepos(brute) {
+  if (/\[REPOS\]/i.test(brute) || Combat.vivants().length) return;
+  const recit = sansAccentsMJ(brute.replace(/\[[A-Z_]+\][\s\S]*?\[\/[A-Z_]+\]/g, " "));
+  const jours = /\b(deux|trois|quatre|cinq|six|sept|plusieurs|quelques) (jours|journees|nuits)\b|\b(le lendemain|au petit matin|apres une nuit|a l.aube suivante|nuit de sommeil|nuit de repos|au reveil|bivouac|campement pour la nuit)\b/;
+  if (jours.test(recit)) Partie.d.noteMJ = [Partie.d.noteMJ, "REPOS : ta dernière réponse fait passer au moins une nuit (voyage, attente) sans bloc [REPOS]. Si les personnages ont dormi au moins 8 heures sans être dérangés, écris maintenant [REPOS] long [/REPOS] (PV, emplacements et capacités récupérés) ; sinon, dis ce qui les en a empêchés."].filter(Boolean).join(" ");
+}
 function analyserReponse(brute) {
   // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
   brute = brute.replace(/\[FIN_COMBAT\](?!\s*\[\/FIN_COMBAT\])/gi, "[FIN_COMBAT] [/FIN_COMBAT]");
   const notifications = [];
-  rappelButin(brute);
+  rappelButin(brute); rappelRepos(brute);
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
   resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
@@ -2178,7 +2185,26 @@ function sortAnnonce(f, texte) {
   const noms = [...(f.sorts || []), ...(f.sortsPrepares || [])].map(x => String(x).replace(/\s*\(.*\)\s*$/, "").trim()).filter(Boolean);
   return noms.sort((a, b) => b.length - a.length).find(n => t.includes(sansAccentsMJ(n))) || null;
 }
+// Un personnage joueur attaque ou lance un sort alors que son joueur ne l'a pas demandé (« Rosie observe » → le MJ la fait tirer)
+function actionImposee(brute, action) {
+  if (!action || /^Résultats des jets|^\[RÉSULTATS/.test(action)) return null;
+  const t = sansAccentsMJ(action);
+  const blocs = type => [...brute.matchAll(new RegExp(`\\[${type}\\]([\\s\\S]*?)\\[\\/${type}\\]`, "gi"))].map(m => m[1].split("|").map(x => x.trim()));
+  const reactif = /sauvegarde|opportunit|reaction|concentration|contre la mort|initiative|^bouclier$/;
+  for (const [type, b] of [...blocs("JET").map(b => ["JET", b]), ...blocs("SORT").map(b => ["SORT", b])]) {
+    const pj = ficheParNom(Partie.d.fiches || [], b[0] || "");
+    if (!pj) continue;
+    const libelle = sansAccentsMJ(b.slice(1).join(" "));
+    const offensif = type === "SORT" ? !reactif.test(sansAccentsMJ(b[1] || "")) : /\b(attaque|tir|frappe)\b/.test(libelle) && !reactif.test(libelle);
+    if (!offensif) continue;
+    const demande = MOTS_ATTAQUE.test(t) || !!sortAnnonce(pj, action) || /\b(lance|incante|jette un sort|sort)\b/.test(t) || /combat continue|on se bat|au combat/.test(t);
+    if (!demande) return `${pj.nom} ${type === "SORT" ? "lance un sort" : "attaque"} alors que son joueur ne l'a pas demandé (« ${action.slice(0, 140)} »). Ne fais JAMAIS agir un personnage joueur de toi-même : raconte ce qui arrive et ce que font les ennemis (ils peuvent l'attaquer, donner l'alerte…), puis demande au joueur ce que fait ${pj.nom}.`;
+  }
+  return null;
+}
 function verifierReponseMJ(brute, action) {
+  const imposee = actionImposee(brute, action);
+  if (imposee) return { texte: imposee, manque: false };
   if (!Combat.vivants().length || !action || /^\[|^Résultats des jets/.test(action)) return null;
   const a = acteurDe(action);
   if (!a || (a.f.pv ?? 1) <= 0) return null;
@@ -2236,7 +2262,7 @@ function jetAjoute(controle) {
 function annoncerMorts(notifications) {
   const morts = (Partie.d.fiches || []).filter(f => (f.etats || []).some(e => /^mort$/i.test(e))).map(f => f.nom);
   const deja = new Set(Partie.d.mortsAnnonces || []);
-  for (const n of morts) if (!deja.has(n)) notifications.push(`💀 ${n} est MORT : ses trois jets contre la mort ont échoué (ou les dégâts l'ont tué sur le coup). Il ne peut revenir que par une magie de résurrection.`);
+  for (const n of morts) if (!deja.has(n)) notifications.push(`💀 ${n} est MORT : ses trois jets contre la mort ont échoué (ou les dégâts l'ont tué sur le coup). Il ne peut revenir que par une magie de résurrection. Son joueur peut créer un nouveau personnage : Menu → 🪦 Nouveau personnage.`);
   for (const n of deja) if (!morts.includes(n)) notifications.push(`✨ ${n} est revenu à la vie.`);
   Partie.d.mortsAnnonces = morts;
 }
