@@ -1783,6 +1783,22 @@ Object.assign(Grille, {
       }
       delete p.ordre; p._parOrdre = true;
     }
+    // Personnage qui ARRIVE sur la carte par des x/y bruts tombés dans une pièce fermée, sans chemin jusqu'au reste
+    // du groupe (« x=50, y=92 » = au fond du repaire, derrière des portes closes) : on le pose près du groupe
+    const arrives = positions.filter(p => this.estPJ(p) && aXY(p) && !p._parOrdre && !ancien(p.nom));
+    if (arrives.length) {
+      const refs = positions.filter(q => this.estPJ(q) && aXY(q) && !arrives.includes(q));
+      for (const p of arrives) {
+        const ref = refs[0] || arrives.find(q => q !== p && q._ok);
+        if (!ref) { p._ok = true; continue; }
+        const A = this.celluleDe(p, nomCarte), B = this.celluleDe(ref, nomCarte);
+        if (this.chemin(T, A, B, texte)?.atteint) { p._ok = true; continue; }
+        occ.delete(A.r * T.cols + A.c);
+        const x = this.caseAuContact(T, nomCarte, B, occ, null, false);
+        if (x) { poser(p, x); p._ok = true; notes.push(`${p.nom} : ses coordonnées le plaçaient dans un endroit fermé, sans chemin jusqu'au groupe — pion posé près de ${ref.nom} (pour placer un personnage, utilise plutôt zone=<nom de la salle>)`); }
+      }
+      for (const p of arrives) delete p._ok;
+    }
     // Filet de sécurité : le récit fait entrer un pion dans une salle, mais ses x/y tombent ailleurs
     const zones = T.objets.filter(o => o.type === "zone");
     const fin = () => { for (const p of positions) delete p._parOrdre; };

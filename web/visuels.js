@@ -272,5 +272,108 @@ const VISUELS = (() => {
       <text x="380" y="26" text-anchor="middle" font-size="16" fill="${TEXTE}">« peut refaire sa sauvegarde à la fin de chacun de ses tours »</text>
     </svg>`, "L'application crée ce jet à la fin de chaque tour de la cible, jusqu'à ce qu'elle réussisse ou que l'effet cesse."),
 
+
+    // ---------- Règles de chaque classe ----------
+    // Sorts connus ou sorts préparés
+    connusPrepares: (() => {
+      const carte = (x, y, w, h, txt, coul, cls = "", delai = 0, fond = "#2a221a") => `<g class="${cls}" style="animation-delay:${delai}s">
+        <rect x="${x}" y="${y}" width="${w}" height="${h}" rx="6" fill="${fond}" stroke="${coul}" stroke-width="2"/>
+        <text x="${x + w / 2}" y="${y + h / 2 + 5}" text-anchor="middle" font-size="${w < 90 ? 10.5 : 12}" fill="${TEXTE}">${txt}</text></g>`;
+      const connus = ["Soins", "Marque du chasseur", "Alarme"].map((t, i) => carte(14 + i * 118, 70, 112, 50, t, VERT)).join("");
+      const liste = ["Soins", "Bénédiction", "Injonction", "Sanctuaire", "Mot de guérison", "Protection", "Détection", "Arme spir.", "Aide", "Silence", "Cécité", "Restauration"];
+      const lit = [0, 2, 4, 7, 8];
+      const prepares = liste.map((t, i) => carte(396 + (i % 4) * 90, 62 + Math.floor(i / 4) * 44, 86, 36, t, lit.includes(i) ? OR : BORD,
+        lit.includes(i) ? "v-eclat" : "", 0, lit.includes(i) ? "#3a2e1a" : "#1d1813")).join("");
+      return figure(`<svg viewBox="0 0 760 300">
+        <text x="185" y="30" text-anchor="middle" font-size="19" font-weight="bold" fill="${VERT}">📕 IL CONNAÎT</text>
+        <text x="185" y="52" text-anchor="middle" font-size="13" fill="${DOUX}">barde · ensorceleur · occultiste · rôdeur</text>
+        ${connus}
+        <g class="v-coup">${carte(129, 150, 112, 50, "+ 1 nouveau", VERT, "", 0, "#1f2a1c")}</g>
+        <text x="185" y="225" text-anchor="middle" font-size="14" fill="${TEXTE}">un nouveau sort en <tspan font-weight="bold">montant de niveau</tspan></text>
+        <text x="185" y="250" text-anchor="middle" font-size="14" fill="${DOUX}">liste courte, toujours la même chaque jour</text>
+        <line x1="380" y1="15" x2="380" y2="285" stroke="${BORD}" stroke-width="2"/>
+        <text x="575" y="30" text-anchor="middle" font-size="19" font-weight="bold" fill="${BLEU}">📖 IL PRÉPARE</text>
+        <text x="575" y="52" text-anchor="middle" font-size="13" fill="${DOUX}">clerc · druide · magicien (dans son grimoire) · paladin</text>
+        ${prepares}
+        <text x="575" y="225" text-anchor="middle" font-size="14" fill="${TEXTE}">toute la liste de sa classe ; <tspan fill="${OR}" font-weight="bold">les sorts en or</tspan> sont préparés</text>
+        <text x="575" y="250" text-anchor="middle" font-size="14" fill="${DOUX}">il change son choix après chaque <tspan font-weight="bold" fill="${TEXTE}">repos long</tspan> (bouton 📖)</text>
+      </svg>`, "À gauche, une petite liste fixe qui grandit avec les niveaux ; à droite, une grande liste où l'on choisit chaque jour.");
+    })(),
+
+    // Combien de sorts préparer
+    preparation: (() => {
+      const boite = (x, y, w, txt, coul) => `<rect x="${x}" y="${y}" width="${w}" height="40" rx="8" fill="#2a221a" stroke="${coul}" stroke-width="2"/>
+        <text x="${x + w / 2}" y="${y + 26}" text-anchor="middle" font-size="15" fill="${TEXTE}">${txt}</text>`;
+      const ligne = (y, titre, a, b, n) => `<text x="20" y="${y - 12}" font-size="15" fill="${OR}" font-weight="bold">${titre}</text>
+        ${boite(20, y, 150, a, BLEU)}<text x="185" y="${y + 27}" font-size="22" fill="${TEXTE}">+</text>
+        ${boite(210, y, 150, b, BLEU)}<text x="375" y="${y + 27}" font-size="22" fill="${TEXTE}">=</text>
+        ${Array.from({ length: n }, (_, i) => `<rect class="v-jet" style="animation-delay:${.4 + i * .25}s" x="${405 + i * 36}" y="${y + 4}" width="30" height="32" rx="5" fill="#3a2e1a" stroke="${OR}" stroke-width="2"/>`).join("")}
+        <text x="${412 + n * 36}" y="${y + 27}" font-size="15" fill="${TEXTE}" font-weight="bold">${n} sorts</text>`;
+      return figure(`<svg viewBox="0 0 760 250">
+        ${ligne(45, "🌿 Druide (ou clerc) niveau 4, Sagesse 18", "Sagesse +4", "niveau 4", 8)}
+        ${ligne(125, "📚 Magicien niveau 3, Intelligence 16", "Intelligence +3", "niveau 3", 6)}
+        ${ligne(205, "🛡️ Paladin niveau 4, Charisme 15", "Charisme +2", "niveau 4 ÷ 2 = 2", 4)}
+      </svg>`, "Le nombre de sorts préparés : modificateur de la caractéristique magique + niveau (la moitié du niveau pour le paladin), au moins 1.");
+    })(),
+
+    // Ce que rendent les repos
+    repos: (() => {
+      const liste = (x, items, coul) => items.map((t, i) => `<text class="v-jet" style="animation-delay:${.3 + i * .2}s" x="${x}" y="${92 + i * 26}" font-size="15" fill="${TEXTE}"><tspan fill="${coul}">●</tspan> ${t}</text>`).join("");
+      return figure(`<svg viewBox="0 0 760 290">
+        <text class="v-rebond" x="40" y="44" font-size="30">⏱️</text>
+        <text x="85" y="40" font-size="20" font-weight="bold" fill="${BLEU}">Repos court</text><text x="85" y="62" font-size="14" fill="${DOUX}">1 heure de pause</text>
+        ${liste(45, ["dés de vie pour se soigner", "ki du moine", "emplacements de pacte (occultiste)", "Second souffle, Fougue (guerrier)", "Forme sauvage (druide)", "Canalisation divine (clerc, paladin)", "Inspiration bardique (dès le niveau 5)"], BLEU)}
+        <line x1="380" y1="15" x2="380" y2="275" stroke="${BORD}" stroke-width="2"/>
+        <text class="v-rebond" x="410" y="44" font-size="30">🌙</text>
+        <text x="455" y="40" font-size="20" font-weight="bold" fill="${OR}">Repos long</text><text x="455" y="62" font-size="14" fill="${DOUX}">8 heures, une fois par jour</text>
+        ${liste(415, ["tous les points de vie", "tous les emplacements de sorts", "la moitié des dés de vie", "Rage (barbare)", "points de sorcellerie", "Imposition des mains (paladin)", "📖 préparer d'autres sorts"], OR)}
+      </svg>`, "Un repos long rend aussi tout ce que rend un repos court.");
+    })(),
+
+    // Châtiment divin
+    chatiment: (() => {
+      const d8 = (x, y, n, delai) => `<g class="v-coup2" style="animation-delay:${delai}s"><polygon points="${x},${y - 30} ${x + 26},${y} ${x},${y + 30} ${x - 26},${y}" fill="#2a221a" stroke="${OR}" stroke-width="3"/>
+        <text x="${x}" y="${y + 7}" text-anchor="middle" font-size="20" font-weight="bold" fill="${TEXTE}">${n}</text></g>`;
+      return figure(`<svg viewBox="0 0 760 240">
+        <text x="95" y="28" text-anchor="middle" font-size="15" fill="${DOUX}">1. l'attaque touche</text>
+        ${d20(95, 95, 18, VERT, "v-fixe")}<text x="95" y="165" text-anchor="middle" font-size="15" fill="${VERT}" font-weight="bold">touché !</text>
+        <text x="300" y="28" text-anchor="middle" font-size="15" fill="${DOUX}">2. il dépense un emplacement</text>
+        <circle cx="255" cy="95" r="16" fill="${BLEU}"/><circle cx="300" cy="95" r="16" fill="${BLEU}"/>
+        <circle class="v-ecarte" cx="345" cy="95" r="16" fill="${BLEU}"/><circle cx="345" cy="95" r="16" fill="none" stroke="${BLEU}" stroke-width="2"/>
+        <text x="300" y="140" text-anchor="middle" font-size="14" fill="${TEXTE}">emplacements de niveau 1</text>
+        <text x="560" y="28" text-anchor="middle" font-size="15" fill="${DOUX}">3. dégâts radiants en plus</text>
+        ${d8(520, 95, 6, 0)}${d8(600, 95, 3, .3)}
+        <text class="v-resultat" x="560" y="165" text-anchor="middle" font-size="17" fill="${OR}" font-weight="bold">+2d8 = +9 radiants</text>
+        <text x="380" y="210" text-anchor="middle" font-size="14" fill="${TEXTE}">emplacement niv. 1 : 2d8 · niv. 2 : 3d8 · niv. 3 : 4d8 · 5d8 au maximum · +1d8 contre morts-vivants et fiélons</text>
+      </svg>`, "Le Châtiment divin n'est pas un sort : on le décide après avoir touché, et il ne coûte pas d'action.");
+    })(),
+
+    // Magie de pacte de l'occultiste
+    pacte: (() => {
+      const rang = (x, y, niv, n, coul, cls = "") => `<text x="${x}" y="${y + 6}" font-size="15" fill="${TEXTE}">niv. ${niv}</text>` +
+        Array.from({ length: n }, (_, i) => `<circle class="${cls}" cx="${x + 70 + i * 34}" cy="${y}" r="13" fill="${coul}"/>`).join("");
+      return figure(`<svg viewBox="0 0 760 230">
+        <text x="185" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="${BLEU}">📚 Magicien niveau 5</text>
+        ${rang(70, 75, 1, 4, BLEU)}${rang(70, 115, 2, 3, BLEU)}${rang(70, 155, 3, 2, BLEU)}
+        <text x="185" y="205" text-anchor="middle" font-size="14" fill="${DOUX}">9 emplacements, rendus par un repos long</text>
+        <line x1="380" y1="15" x2="380" y2="215" stroke="${BORD}" stroke-width="2"/>
+        <text x="575" y="30" text-anchor="middle" font-size="18" font-weight="bold" fill="${VERT}">😈 Occultiste niveau 5</text>
+        ${rang(470, 115, 3, 2, VERT, "v-flamme")}
+        <text x="575" y="170" text-anchor="middle" font-size="14" fill="${TEXTE}">2 emplacements, <tspan font-weight="bold">tous du niveau 3</tspan></text>
+        <text x="575" y="205" text-anchor="middle" font-size="14" fill="${DOUX}">rendus par un <tspan fill="${VERT}" font-weight="bold">repos court</tspan></text>
+      </svg>`, "L'occultiste a peu d'emplacements, mais toujours au plus haut niveau, et il les récupère après chaque repos court.");
+    })(),
+
+    // Marque du chasseur / Maléfice
+    marque: figure(`<svg viewBox="0 0 760 200">
+      <circle cx="90" cy="95" r="34" fill="${VERT}"/><text x="90" y="101" text-anchor="middle" font-size="15" font-weight="bold" fill="#111">Rôdeuse</text>
+      <line class="v-tir" x1="128" y1="95" x2="600" y2="95" stroke="${OR}" stroke-width="4"/>
+      <circle cx="650" cy="95" r="40" fill="${ROUGE}"/><text x="650" y="101" text-anchor="middle" font-size="15" font-weight="bold" fill="#111">Crocodile</text>
+      <text class="v-eclat" x="650" y="45" text-anchor="middle" font-size="26">🎯</text>
+      <text x="380" y="70" text-anchor="middle" font-size="15" fill="${DOUX}">chaque coup sur la cible marquée</text>
+      <text class="v-resultat" x="380" y="140" text-anchor="middle" font-size="19" fill="${TEXTE}">arc 1d8 + 4  <tspan fill="${OR}" font-weight="bold">+ 1d6 de la Marque</tspan></text>
+      <text x="380" y="180" text-anchor="middle" font-size="14" fill="${DOUX}">sort de concentration (1 heure) ; si la cible tombe, la marque passe à une autre en action bonus</text>
+    </svg>`, "Marque du chasseur (rôdeur) et Maléfice (occultiste, dégâts nécrotiques) : +1d6 à chaque coup qui touche la cible."),
+
   };
 })();

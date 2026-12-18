@@ -1526,11 +1526,24 @@ function rappelRepos(brute) {
   const jours = /\b(deux|trois|quatre|cinq|six|sept|plusieurs|quelques) (jours|journees|nuits)\b|\b(le lendemain|au petit matin|apres une nuit|a l.aube suivante|nuit de sommeil|nuit de repos|au reveil|bivouac|campement pour la nuit)\b/;
   if (jours.test(recit)) Partie.d.noteMJ = [Partie.d.noteMJ, "REPOS : ta dernière réponse fait passer au moins une nuit (voyage, attente) sans bloc [REPOS]. Si les personnages ont dormi au moins 8 heures sans être dérangés, écris maintenant [REPOS] long [/REPOS] (PV, emplacements et capacités récupérés) ; sinon, dis ce qui les en a empêchés."].filter(Boolean).join(" ");
 }
+// Voyage loin du lieu de la carte (« vous quittez la colonie et remontez la rivière sur douze milles ») sans changer
+// de carte : les pions restaient dans le repaire et le combat suivant s'y jouait
+function rappelCarte(brute) {
+  const actuelle = Partie.d.carteCombat?.nom || Partie.d.dernier?.nomCarte;
+  if (!actuelle || /aucune/i.test(actuelle)) return;
+  const nouvelle = (brute.match(/\[CARTE\]?\s*[:\s]\s*([a-zA-Z0-9_.-]+)/i) || [])[1];
+  if (nouvelle && nouvelle !== actuelle) return;
+  const recit = sansAccentsMJ(brute.replace(/\[[A-Z_]+\][\s\S]*?\[\/[A-Z_]+\]/g, " ").replace(/\[CARTE[\s\S]*$/i, ""));
+  const voyage = /\b(\d+|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|douze|quinze|vingt|plusieurs) (milles|kilometres|km|lieues)\b|\b(\d+|une|deux|trois|quatre|cinq|six|sept|huit|plusieurs) heures? (d.une |de |a )?(longue |rude |penible |eprouvante )?(marche|route|navigation|voyage|trajet|remonter|ramer|pagayer|chevauchee)\b|\b(journee|journees|jours?) de (marche|voyage|navigation|route)\b/;
+  const depart = /\b(vous quittez|quittez|quittent|laissez derriere vous|ressortez|sortez du (repaire|complexe|donjon|manoir|temple)|mettez les voiles|prenez la route|remontez|redescendez|retournez a)\b/;
+  if (voyage.test(recit) && depart.test(recit))
+    Partie.d.noteMJ = [Partie.d.noteMJ, `CARTE : ta dernière réponse fait voyager le groupe loin du lieu de la carte affichée (${actuelle}), mais la carte n'a pas changé. Dans cette réponse, écris le bloc [CARTE: <carte du nouveau lieu>] avec les positions, ou « [CARTE] aucune » si ce lieu n'a pas de carte.`].filter(Boolean).join(" ");
+}
 function analyserReponse(brute) {
   // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
   brute = brute.replace(/\[FIN_COMBAT\](?!\s*\[\/FIN_COMBAT\])/gi, "[FIN_COMBAT] [/FIN_COMBAT]");
   const notifications = [];
-  rappelButin(brute); rappelRepos(brute);
+  rappelButin(brute); rappelRepos(brute); rappelCarte(brute);
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
   resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
@@ -2380,8 +2393,9 @@ Réponds UNIQUEMENT par du JSON valide, sans texte autour, sur ce modèle :
   const res = lireJSON(brut);
   const choix = Array.isArray(res?.choix) ? res.choix.filter(c => c?.options?.length) : [];
   marquerConseils(fiche, choix, classe);
-  limiterSortsAppris(fiche, choix, niveauClasse || niveau, classe);
-  return { gains: Array.isArray(res?.gains) ? res.gains : [], choix };
+  const gains = Array.isArray(res?.gains) ? res.gains : [];
+  limiterSortsAppris(fiche, choix, niveauClasse || niveau, classe, gains);
+  return { gains, choix };
 }
 // Nom d'un terrain du Cercle de la Terre → sa clé dans SORTS_CERCLE_TERRE (ou null)
 function terrainCercle(valeur) {
@@ -2411,19 +2425,29 @@ function ajouterSortsCercle(f) {
 }
 // Sorts appris à ce niveau : pas plus que la table de la classe (le modèle pose parfois deux fois la même question :
 // « Nouveau sort appris » puis « Nouveau sort connu » → un rôdeur de niveau 3 se retrouvait avec un sort de trop)
-function limiterSortsAppris(fiche, choix, niveauClasse, classe = null) {
+function limiterSortsAppris(fiche, choix, niveauClasse, classe = null, gains = null) {
   const id = (classe ? (typeof REGLES !== "undefined" && REGLES.classes.find(c => sansAccentsMJ(c.nom) === sansAccentsMJ(classe))?.id) : null)
     || (typeof classesDeFiche === "function" && classesDeFiche(fiche)[0]?.id) || "";
+  const estSort = t => /\bsorts?\b/.test(t) && !/tour|remplac|echange/.test(t);
+  // Clerc, druide, paladin : ils PRÉPARENT dans toute la liste de leur classe (bouton 📖 après un repos long),
+  // ils n'apprennent aucun sort en montant de niveau (le modèle posait « Nouveau sort préparé »)
+  if (["clerc", "druide", "paladin"].includes(id)) {
+    for (let i = 0; i < choix.length; i++) if (estSort(sansAccentsMJ(choix[i].titre || ""))) choix.splice(i--, 1);
+    return;
+  }
   const table = typeof SORTS_CONNUS !== "undefined" && SORTS_CONNUS[id];
   if (!table || !niveauClasse) return;
   let reste = Math.max(0, (table[niveauClasse - 1] || 0) - (table[niveauClasse - 2] || 0));
   for (let i = 0; i < choix.length; i++) {
     const t = sansAccentsMJ(choix[i].titre || "");
-    if (!/\bsorts?\b/.test(t) || /tour|remplac|echange|prepar/.test(t)) continue;
+    if (!estSort(t) || /prepar/.test(t)) continue;
     const n = Math.max(1, +choix[i].nombre || 1);
     if (reste <= 0) { choix.splice(i--, 1); continue; }
     choix[i].nombre = Math.min(n, reste); reste -= choix[i].nombre;
   }
+  // … et l'explication « nouveau sort connu » disparaît quand la table n'en donne aucun à ce niveau
+  if (!reste && Array.isArray(gains) && !choix.some(c => estSort(sansAccentsMJ(c.titre || ""))))
+    for (let i = 0; i < gains.length; i++) { const g = sansAccentsMJ(typeof gains[i] === "string" ? gains[i] : `${gains[i]?.titre || ""} ${gains[i]?.texte || ""}`); if (/nouveaux? sorts? (connus?|appris)|apprendre \d* ?sorts?|apprenez/.test(g)) gains.splice(i--, 1); }
 }
 // ⭐ dans les choix de montée de niveau : sorts conseillés de la classe, style de combat qui va avec l'équipement
 // (sans ⭐, « le premier de la liste » était souvent un mauvais choix : trois châtiments pour un paladin, aucun soin)
@@ -2509,7 +2533,13 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
       }
     }
   }
-  ajouterSortsCercle(f);
+  if (f) ajouterSortsCercle(f);
+  // Lanceur qui prépare ses sorts : son nouveau niveau lui permet d'en préparer davantage (ou d'un niveau plus haut) → bouton 📖
+  const infoPrep = f && typeof infoPreparation === "function" && infoPreparation(f);
+  // (paladin de niveau 2 : ses tout premiers sorts se choisissent ainsi, la montée de niveau n'en fait plus apprendre)
+  if (infoPrep && !Array.isArray(f.sortsPrepares)) f.sortsPrepares = [];
+  if (infoPrep && f.sortsPrepares.length < infoPrep.nombre)
+    Partie.d.preparationsEnAttente = [...new Set([...(Partie.d.preparationsEnAttente || []), f.nom])];
   Partie.d.niveauxEnAttente = Partie.d.niveauxEnAttente.filter(x => !(sansAccentsMJ(x.nom) === sansAccentsMJ(nom) && x.niveau === niveau));
   Partie.sauver();
   const choix = [ameliorations && `Amélioration de caractéristiques (déjà appliquée par l'application) : ${ameliorations}`,

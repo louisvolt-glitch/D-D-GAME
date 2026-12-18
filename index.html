@@ -178,6 +178,7 @@
   .fiche-chiffres .bloc.pv { min-width:16vw; }
   .aide-texte .caracs { margin:.6em 0; }
   .aide-texte h3 { color:var(--or); font-size:1.05em; margin:1em 0 .3em; letter-spacing:.05em; }
+  .aide-texte p.table-fait { border-left:.3vw solid var(--or); padding:.2em 0 .2em .8em; background:#1d1813; border-radius:.3vw; }
   .etiquette { display:inline-block; font-size:.75em; padding:.1em .6em; border-radius:1em; margin-left:.5em; vertical-align:middle; }
   .etiquette.en-cours { background:#3a2c18; color:var(--or); } .etiquette.accomplie { background:#1f2b1a; color:#8fd18f; } .etiquette.echouee { background:#3b1f14; color:#ff9b8a; }
   .guide .tdt { display:flex; flex-direction:column; gap:.2vw; margin-right:.6vw; }
@@ -481,16 +482,16 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=ee8e54c9"></script>
+<script src="web/moteur.js?v=dd3bfbcd"></script>
 <script src="web/regles.js?v=bebb9f44"></script>
-<script src="web/combat.js?v=4b20ad35"></script>
+<script src="web/combat.js?v=002691c4"></script>
 <script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=ba142b8d"></script>
+<script src="web/grille.js?v=a871a9c3"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
-<script src="web/visuels.js?v=ccebc5c5"></script>
-<script src="web/aide.js?v=82051767"></script>
+<script src="web/visuels.js?v=a12567a0"></script>
+<script src="web/aide.js?v=51428af6"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -1059,6 +1060,12 @@ async function lancerJetGuide(i) {
       j.distance = calc.distance;
     }
   }
+  // Marque du chasseur / Maléfice : la cible marquée (concentration toujours active) reçoit 1d6 de plus à chaque coup
+  if (f && ennemi && type === "degats" && f.marque && sansAccents(f.marque.cible) === sansAccents(ennemi.nom)
+      && (f.etats || []).some(e => sansAccents(e) === sansAccents(`Concentration : ${f.marque.sort}`))
+      && !/marque du chasseur|malefice/.test(sansAccents(j.nom))) {
+    j.expr = `${j.expr} + 1d6`; j.nom = `${j.nom} + ${f.marque.sort}`; notes.push(`${f.marque.sort} : +1d6`);
+  }
   // États : avantage, désavantage, échec automatique
   let av = 0, echecAuto = false, critAuto = false;
   if (type === "attaque") {
@@ -1236,7 +1243,8 @@ async function lancerJetGuide(i) {
   Journal.ajouter(`🎲 ${j.perso} — ${j.nom} : ${res.echecAuto ? "échec automatique" : res.total}${res.verdict?.texte ? ` → ${res.verdict.texte}` : ""}`);
   Partie.ajouterHistorique(`Jet (Table): ${j.perso} — ${j.nom} = ${res.total}`); Partie.sauver();
   // Dés 3D : le dé roule sur la table avant que le grand résultat s'affiche
-  if (res.desLances?.length && typeof Des3D !== "undefined") await Des3D.lancer(res.desLances);
+  // (au plus 4 s : si l'animation ne tourne pas — onglet en arrière-plan, appareil lent — le jeu ne reste pas bloqué)
+  if (res.desLances?.length && typeof Des3D !== "undefined") await Promise.race([Promise.resolve().then(() => Des3D.lancer(res.desLances)).catch(() => {}), new Promise(r => setTimeout(r, 4000))]);
   // Son du résultat, au moment où il s'affiche : arme qui touche, parade si raté, sort élémentaire, soins
   try {
     const son = type === "attaque" && ennemi && !j.horsPortee ? sfxArme(j.nom, !!res.verdict?.bon)

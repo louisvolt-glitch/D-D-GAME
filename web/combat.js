@@ -3,6 +3,8 @@
 // l'application garde leurs statistiques exactes, leurs PV, et lance leurs dés.
 
 const sansAccentsC = t => (t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[’']/g, " ").replace(/\s+/g, " ").trim();
+// « Saurial (homme-lézard) 2 » → ["saurial 2", "homme-lezard 2"]
+const variantesNom = nom => { const m = sansAccentsC(nom).match(/^(.*?)\s*\(([^)]*)\)\s*(.*)$/); return m ? [`${m[1]} ${m[3]}`.trim(), `${m[2]} ${m[3]}`.trim()] : []; };
 const INDEX_MONSTRES = new Map(MONSTRES.map(m => [sansAccentsC(m.nom), m]));
 const NOMS_CARAC_LONGS = { force: "FOR", dexterite: "DEX", constitution: "CON", intelligence: "INT", sagesse: "SAG", charisme: "CHA",
   for: "FOR", dex: "DEX", con: "CON", int: "INT", sag: "SAG", cha: "CHA" };
@@ -32,6 +34,9 @@ const Combat = {
     return liste.find(e => sansAccentsC(e.nom) === n) || liste.find(e => e.alias && sansAccentsC(e.alias) === n)
       || liste.find(e => sansAccentsC(e.nom).startsWith(n + " ") && liste.filter(x => sansAccentsC(x.nom).startsWith(n)).length === 1)
       || liste.find(e => e.alias && sansAccentsC(e.alias).startsWith(n + " ") && liste.filter(x => x.alias && sansAccentsC(x.alias).startsWith(n)).length === 1)
+      // « Homme-lézard 1 » ou « Saurial 1 » pour « Saurial (homme-lézard) 1 » : le nom avec ou sans sa précision entre parenthèses
+      || liste.find(e => variantesNom(e.nom).includes(n))
+      || (liste.filter(e => variantesNom(e.nom).some(v => v.startsWith(n + " "))).length === 1 ? liste.find(e => variantesNom(e.nom).some(v => v.startsWith(n + " "))) : null)
       // « Capitaine Sigurd 1 » pour le seul « Capitaine Sigurd » (le MJ numérote un ennemi unique)
       || (/ 1$/.test(n) && !liste.some(e => sansAccentsC(e.nom) === n.replace(/ 1$/, " 2")) ? this.trouver(nom.replace(/\s*1$/, "")) : null) || null;
   },
@@ -62,7 +67,10 @@ const Combat = {
       let groupe = null;
       // Nom affiché en français (« Champion sahuagin 1 ») ; le nom anglais du profil reste reconnu (alias)
       const nomFr = !nomPropre && typeof Bestiaire !== "undefined" ? Bestiaire.nomFrancais(modele.nom) : null;
-      const base = nomPropre || nomFr || modele.nom, numeroter = !nomPropre || nombre > 1;
+      // Nom français à double appellation (« Saurial (homme-lézard) ») : on garde celle que le MJ a écrite (« Homme-lézard »),
+      // sinon il continue d'appeler ses ennemis autrement que l'application
+      const ecrit = !nomPropre && nomFr && /\(/.test(nomFr) && variantesNom(nomFr).find(v => v === sansAccentsC(part)) ? part.trim().replace(/^./, c => c.toUpperCase()) : null;
+      const base = nomPropre || ecrit || nomFr || modele.nom, numeroter = !nomPropre || nombre > 1;
       const baseDe = e => e.base || (e.nomPropre ? e.nom : e.modele);
       for (let i = 0; i < Math.min(nombre, 20); i++) {
         let nom = base;
@@ -876,13 +884,14 @@ Object.assign(Combat, {
     const s = this.sort(nomSortDemande);
     const lignes = [];
     // Connaissance du sort : liste de la fiche, sorts préparés (clerc, druide, magicien, paladin)
-    const nomsFiche = (f.sorts || []).map(x => sansAccentsC(renommerSort(nomSort(x))));
-    const nomVoulu = sansAccentsC(s ? s.nom : renommerSort(nomSortDemande));
+    // (un clerc, un druide ou un paladin prépare dans TOUTE la liste de sa classe : ses sorts préparés comptent comme connus)
+    const nomsFiche = [...(f.sorts || []), ...(f.sortsPrepares || [])].map(x => sansAccentsC(renommerSort(nomSort(x))).replace(/[’']/g, "'"));
+    const nomVoulu = sansAccentsC(s ? s.nom : renommerSort(nomSortDemande)).replace(/[’']/g, "'");
     const connu = !nomsFiche.length || nomsFiche.includes(nomVoulu);
     if (!connu) return { texte: `${f.nom} ne connaît pas le sort ${s ? s.nom : nomSortDemande} : lancement IMPOSSIBLE. Raconte-le et laisse le joueur choisir autre chose.` };
     const niveauSort = s ? s.niveau : Math.max(0, parseInt(nivTxt, 10) || 1);
-    const toujours = (f.sorts || []).some(x => sansAccentsC(renommerSort(nomSort(x))) === nomVoulu && /toujours prepare|tour de magie/i.test(sansAccentsC(x)));
-    if (niveauSort > 0 && f.sortsPrepares?.length && infoPreparation(f) && !toujours && !f.sortsPrepares.map(x => sansAccentsC(renommerSort(x))).includes(nomVoulu) && !/rituel/i.test(option || ""))
+    const toujours = (f.sorts || []).some(x => sansAccentsC(renommerSort(nomSort(x))).replace(/[’']/g, "'") === nomVoulu && /toujours prepare|tour de magie/i.test(sansAccentsC(x)));
+    if (niveauSort > 0 && f.sortsPrepares?.length && infoPreparation(f) && !toujours && !f.sortsPrepares.map(x => sansAccentsC(renommerSort(x)).replace(/[’']/g, "'")).includes(nomVoulu) && !/rituel/i.test(option || ""))
       return { texte: `${f.nom} n'a pas préparé ${s ? s.nom : nomSortDemande} aujourd'hui : lancement IMPOSSIBLE (sorts préparés : ${f.sortsPrepares.join(", ")}).` };
     if (penalitesArmure(f).nonMaitrisee) return { texte: `${f.nom} porte une armure qu'il ne maîtrise pas : il ne peut pas lancer de sort.` };
     // Sort lancé par une réaction (bouclier, contresort…) : une seule réaction par round
@@ -927,6 +936,11 @@ Object.assign(Combat, {
       const ancien = (f.etats || []).find(e => /^concentration/i.test(e));
       f.etats = [...(f.etats || []).filter(e => !/^concentration/i.test(e)), `Concentration : ${s.nom}`];
       if (ancien) lignes.push(`${ancien.replace(/^concentration\s*:\s*/i, "")} prend fin (un seul sort de concentration à la fois)`);
+      // Marque du chasseur, Maléfice : la cible marquée reçoit 1d6 de plus à chaque coup (ajouté par l'application)
+      if (/^(marque du chasseur|malefice)$/.test(sansAccentsC(s.nom))) {
+        const cible = this.trouver(String(ciblesTxt || "").split(/[,;&]| et /)[0]?.trim() || "");
+        if (cible) { f.marque = { sort: s.nom, cible: cible.nom }; lignes.push(`${cible.nom} est marqué par ${f.nom} : +1d6 dégâts à chacun de ses coups (ajouté par l'application)`); }
+      }
     }
     if (!s) return { texte: [...lignes, `${nomSortDemande} n'est pas dans le SRD : décris toi-même son effet selon le Manuel des joueurs.`].join(" ; ") };
     const l = this.lanceur(f, s);

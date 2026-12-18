@@ -327,7 +327,7 @@ const AIDE = [
     <p><b>Les tours de magie</b> sont de petits sorts qu'on peut lancer <b>à volonté</b>, sans limite : faire de la lumière, lancer un trait de feu, réparer un objet… Leurs dégâts grandissent aux niveaux 5, 11 et 17 du personnage.</p>
     <p><b>Les emplacements de sorts</b> : les sorts de niveau 1 ou plus consomment un emplacement, une sorte de réserve d'énergie magique. On les récupère avec un <b>repos long</b> ; l'occultiste, lui, a des emplacements de pacte qu'il récupère après un <b>repos court</b>. Au niveau 1, un magicien a seulement deux emplacements : il faut choisir le bon moment !</p>
     <p><b>Le niveau d'un sort</b> va de 1 à 9 et n'est pas le même que le niveau du personnage. Lancé avec un emplacement <b>plus élevé</b>, un sort devient souvent plus fort (Boule de feu : +1d6 par niveau au-dessus du 3e).</p>
-    <p><b>Sorts connus et sorts préparés</b> : le barde, l'ensorceleur, l'occultiste et le rôdeur connaissent une liste fixe. Le clerc, le druide, le magicien et le paladin <b>préparent</b> chaque jour des sorts parmi ceux de leur classe (le magicien parmi ceux de son grimoire) : seuls ceux-là peuvent être lancés. Après un repos long, l'application propose de changer les sorts préparés.</p>
+    <p><b>Sorts connus et sorts préparés</b> : le barde, l'ensorceleur, l'occultiste et le rôdeur connaissent une liste fixe. Le clerc, le druide, le magicien et le paladin <b>préparent</b> chaque jour des sorts parmi ceux de leur classe (le magicien parmi ceux de son grimoire) : seuls ceux-là peuvent être lancés. Après un repos long, l'application propose de changer les sorts préparés. Le détail pour chaque classe est dans « Règles de chaque classe ».</p>
     <p><b>Les rituels</b> : certains sorts (Détection de la magie, Compréhension des langues…) peuvent être lancés en rituel, 10 minutes de plus, sans dépenser d'emplacement.</p>
     <p><b>Le temps d'incantation</b> : la plupart des sorts prennent une action. Certains prennent une <b>action bonus</b> (Mot de guérison) : ce tour-là, on ne peut lancer comme autre sort qu'un tour de magie d'une action. D'autres sont des <b>réactions</b> (Bouclier, Contresort, Feuille morte) : ils comptent comme la réaction du round.</p>
     <p><b>Toucher avec un sort</b> : soit on fait un <b>jet d'attaque de sort</b> (d20 + maîtrise + caractéristique magique), soit c'est la cible qui fait un <b>jet de sauvegarde</b> contre le <b>DD de tes sorts</b> (8 + bonus de maîtrise + modificateur de la caractéristique magique).</p>
@@ -354,6 +354,95 @@ const AIDE = [
     </ul>
     <p><b>Les ressources</b> : les capacités limitées ont un nombre d'utilisations qui revient après un repos court ou un repos long selon la capacité. Ta fiche 📜 montre ce qu'il te reste, et la table refuse si tu n'en as plus.</p>
     <p><b>L'inspiration</b> : quand tu joues particulièrement bien ton caractère, ton passé ou ton alignement, le MJ peut te donner l'<b>inspiration</b> (une seule à la fois). Dis que tu l'utilises : ton prochain jet a l'avantage.</p>` },
+
+  { id: "regles-classes", titre: "🧙 Règles de chaque classe", html: `
+    <p>Chaque classe a ses propres règles, surtout pour la magie.</p>
+    <p><b>Le grand partage</b> : certaines classes <b>connaissent</b> une petite liste fixe de sorts ; d'autres <b>préparent</b> chaque jour leurs sorts dans une liste plus grande.</p>
+    ${VISUELS.connusPrepares}
+    <p><b>Les repos</b> : un <b>repos court</b> est une pause d'au moins 1 heure ; un <b>repos long</b> est une nuit de 8 heures, une fois par jour. Beaucoup de pouvoirs reviennent seulement après l'un ou l'autre.</p>
+    ${VISUELS.repos}
+    <h3>🪓 Barbare</h3>
+    <p><b>Magie</b> : aucune.</p>
+    <p><b>Rage</b> : 2 fois par repos long au niveau 1 (3 au niveau 3, 4 au niveau 6…), en action bonus, pendant 1 minute.</p>
+    <p><b>Pendant la rage</b> : +2 aux dégâts au corps à corps avec la Force (+3 au niveau 9, +4 au niveau 16), avantage aux tests et sauvegardes de Force, résistance aux dégâts contondants, perforants et tranchants. Mais impossible de lancer un sort ou de se concentrer.</p>
+    <p><b>Fin de la rage</b> : elle s'arrête plus tôt si le barbare n'a ni attaqué ni subi de dégâts depuis son dernier tour.</p>
+    <p><b>Défense sans armure</b> : CA = 10 + Dextérité + Constitution.</p>
+    <p><b>Attaque téméraire</b> : (niveau 2) avantage à ses attaques, mais les ennemis ont l'avantage contre lui jusqu'à son prochain tour.</p>
+    <p class="table-fait"><i>Ce que fait la table :</i> ajoute le bonus de rage aux dégâts, applique la résistance et met fin à la rage à la fin du combat.</p>
+    <h3>🎻 Barde</h3>
+    <p><b>Magie</b> : <b>sorts connus</b>, avec le Charisme : 4 au niveau 1, puis un de plus à presque chaque niveau.</p>
+    <p><b>Changer un sort</b> : à chaque montée de niveau, il peut remplacer un sort connu par un autre.</p>
+    <p><b>Inspiration bardique</b> : autant de fois que son modificateur de Charisme (au moins 1), en action bonus : un allié reçoit un dé (d6, d8 au niveau 5, d10 au 10, d12 au 15) à ajouter à un jet. Elle revient après un repos long, ou après un repos court dès le niveau 5.</p>
+    <p class="table-fait"><i>Ce que fait la table :</i> ajoute le dé d'inspiration au jet raté qu'il peut sauver.</p>
+    <h3>✝️ Clerc</h3>
+    <p><b>Magie</b> : <b>sorts préparés</b>, avec la Sagesse.</p>
+    <p><b>Combien</b> : modificateur de Sagesse + niveau de clerc (au moins 1), choisis dans <b>toute</b> la liste des sorts de clerc.</p>
+    <p><b>Quand</b> : après chaque repos long. Il n'« apprend » aucun sort en montant de niveau.</p>
+    ${VISUELS.preparation}
+    <p><b>Sorts de domaine</b> : toujours préparés ; ils ne comptent pas dans ce nombre.</p>
+    <p><b>Canalisation divine</b> : 1 fois par repos court (2 au niveau 6, 3 au niveau 18).</p>
+    <p class="table-fait"><i>Ce que fait la table :</i> bouton 📖 « sorts préparés » après un repos long, ou quand une montée de niveau permet d'en préparer plus. Seuls les sorts préparés peuvent être lancés.</p>
+    <h3>🌿 Druide</h3>
+    <p><b>Magie</b> : <b>sorts préparés</b>, avec la Sagesse, exactement comme le clerc : modificateur de Sagesse + niveau de druide, choisis dans toute la liste du druide après un repos long.</p>
+    <p><b>Forme sauvage</b> : (dès le niveau 2) 2 fois par repos court, se transformer en animal : FP ¼ sans vol ni nage au niveau 2, FP ½ sans vol au niveau 4, FP 1 au niveau 8.</p>
+    <p><b>Armure</b> : pas d'armure ni de bouclier en métal.</p>
+    <p><b>Cercle de la Terre</b> : au niveau 3, il choisit un terrain (arctique, littoral, désert, forêt, plaine, montagne, marais). Les <b>sorts de cercle</b> de ce terrain (aux niveaux 3, 5, 7 et 9) sont toujours préparés, en plus des autres.</p>
+    <p><b>Récupération naturelle</b> : une fois par jour, il récupère des emplacements pendant un repos court.</p>
+    <p class="table-fait"><i>Ce que fait la table :</i> ajoute les sorts de cercle du terrain choisi et propose le bouton 📖 comme pour le clerc.</p>
+    <h3>🔥 Ensorceleur</h3>
+    <p><b>Magie</b> : <b>sorts connus</b>, avec le Charisme : 2 au niveau 1, puis un de plus par niveau jusqu'au 11e.</p>
+    <p><b>Changer un sort</b> : il peut en remplacer un à chaque montée de niveau.</p>
+    <p><b>Points de sorcellerie</b> : (dès le niveau 2) autant que son niveau. Ils se changent en emplacements de sorts, et inversement, et reviennent après un repos long.</p>
+    <p><b>Métamagie</b> : (niveau 3) dépenser ces points pour modifier un sort : plus long, plus loin, sans paroles…</p>
+    <h3>⚔️ Guerrier</h3>
+    <p><b>Magie</b> : aucune (sauf l'archétype Chevalier occulte, hors SRD).</p>
+    <p><b>Style de combat</b> : au niveau 1.</p>
+    <p><b>Second souffle</b> : 1d10 + niveau en PV, en action bonus, 1 fois par repos court.</p>
+    <p><b>Fougue</b> : (niveau 2) une action de plus pendant un tour, 1 fois par repos court.</p>
+    <p><b>Attaque supplémentaire</b> : 2 attaques par action au niveau 5, 3 au niveau 11, 4 au niveau 20.</p>
+    <h3>📚 Magicien</h3>
+    <p><b>Grimoire</b> : 6 sorts de niveau 1 au départ, puis <b>2 nouveaux sorts</b> à chaque niveau. Il peut aussi recopier ceux qu'il trouve.</p>
+    <p><b>Magie</b> : <b>sorts préparés</b>, avec l'Intelligence : modificateur d'Intelligence + niveau de magicien, choisis <b>dans son grimoire</b> après un repos long.</p>
+    <p><b>Rituels</b> : il peut lancer un sort rituel de son grimoire sans l'avoir préparé.</p>
+    <p><b>Restauration arcanique</b> : une fois par jour, après un repos court, il récupère des emplacements (total des niveaux = la moitié de son niveau, arrondie au supérieur).</p>
+    <p class="table-fait"><i>Ce que fait la table :</i> en montant de niveau, le magicien choisit ses 2 sorts pour le grimoire ; ensuite, bouton 📖 pour préparer.</p>
+    <h3>👊 Moine</h3>
+    <p><b>Magie</b> : aucune.</p>
+    <p><b>Arts martiaux</b> : attaques à mains nues avec la Dextérité, dé de dégâts qui grandit (d4, puis d6, d8, d10) et une attaque à mains nues de plus en action bonus.</p>
+    <p><b>Ki</b> : (dès le niveau 2) autant de points que son niveau, rendus par un repos court : Déluge de coups, Défense patiente, Déplacement aérien.</p>
+    <p><b>Défense sans armure</b> : CA = 10 + Dextérité + Sagesse.</p>
+    <h3>😈 Occultiste</h3>
+    <p><b>Magie</b> : <b>sorts connus</b>, avec le Charisme : 2 au niveau 1, puis environ un de plus par niveau.</p>
+    <p><b>Changer un sort</b> : il peut en remplacer un à chaque montée de niveau.</p>
+    <p><b>Magie de pacte</b> : peu d'emplacements (1, puis 2 au niveau 2, jusqu'à 4), mais <b>tous du même niveau</b>, le plus haut possible (niveau 5 au maximum). Ils reviennent après un <b>repos court</b>.</p>
+    ${VISUELS.pacte}
+    <p><b>Manifestations occultes</b> : au niveau 2.</p>
+    <p><b>Pacte</b> : (niveau 3) de la lame, de la chaîne ou du grimoire.</p>
+    <p><b>Maléfice</b> : comme la Marque du chasseur : +1d6 nécrotiques à chaque coup sur la cible maudite.</p>
+    <h3>🛡️ Paladin</h3>
+    <p><b>Magie</b> : <b>aucun sort au niveau 1</b>. À partir du niveau 2 : <b>sorts préparés</b>, avec le Charisme.</p>
+    <p><b>Combien</b> : modificateur de Charisme + <b>la moitié</b> de son niveau de paladin (arrondie à l'inférieur, au moins 1), choisis dans toute la liste du paladin après un repos long. Il n'apprend aucun sort en montant de niveau.</p>
+    <p><b>Sorts de serment</b> : (niveau 3) toujours préparés, en plus des autres.</p>
+    <p><b>Châtiment divin</b> : (niveau 2) ce n'est pas un sort : après un coup réussi au corps à corps, il dépense un emplacement pour +2d8 radiants (+1d8 par niveau d'emplacement au-dessus du 1er, +1d8 contre morts-vivants et fiélons, 5d8 au maximum).</p>
+    ${VISUELS.chatiment}
+    <p><b>Imposition des mains</b> : une réserve de 5 × niveau PV à donner, rendue par un repos long.</p>
+    <p><b>Sens divin</b> : repérer célestes, fiélons et morts-vivants proches.</p>
+    <p class="table-fait"><i>Ce que fait la table :</i> au niveau 2, le bouton 📖 apparaît pour choisir ses premiers sorts ; le Châtiment divin est ajouté aux dégâts et l'emplacement retiré.</p>
+    <h3>🏹 Rôdeur</h3>
+    <p><b>Magie</b> : <b>aucun sort au niveau 1</b>. À partir du niveau 2 : <b>sorts connus</b>, avec la Sagesse.</p>
+    <p><b>Combien</b> : 2 au niveau 2, 3 au niveau 3, 4 au niveau 5, puis un de plus tous les 2 niveaux (11 au niveau 19).</p>
+    <p><b>Changer un sort</b> : il peut en remplacer un à chaque montée de niveau.</p>
+    <p><b>Marque du chasseur</b> : (sort, concentration) +1d6 aux dégâts de chaque coup sur la cible marquée.</p>
+    ${VISUELS.marque}
+    <p><b>Ennemi juré et Explorateur-né</b> : au niveau 1.</p>
+    <p><b>Style de combat</b> : au niveau 2.</p>
+    <p><b>Archétype</b> : (niveau 3) Chasseur ou Maître des bêtes.</p>
+    <p class="table-fait"><i>Ce que fait la table :</i> ne propose que le nombre de nouveaux sorts permis par la table du rôdeur, et ajoute le 1d6 de la Marque du chasseur (et du Maléfice de l'occultiste).</p>
+    <h3>🗝️ Roublard</h3>
+    <p><b>Magie</b> : aucune (sauf l'archétype Arnaqueur arcanique, hors SRD).</p>
+    <p><b>Attaque sournoise</b> : une fois par tour, dégâts en plus (1d6, +1d6 tous les 2 niveaux) avec une arme de finesse ou à distance, s'il a l'avantage ou si un allié est au contact de la cible.</p>
+    <p><b>Expertise</b> : bonus de maîtrise doublé pour deux compétences.</p>
+    <p><b>Ruse</b> : (niveau 2) Foncer, Se désengager ou Se cacher en action bonus.</p>` },
 
   { id: "pv", titre: "❤️ Points de vie, mort et repos", html: `
     <p>Les <b>points de vie (PV)</b> mesurent combien de coups un personnage peut encaisser, mais aussi sa chance et sa volonté de tenir. Au niveau 1, il a le maximum de son <b>dé de vie</b> (d6 pour un magicien, d12 pour un barbare) plus son modificateur de Constitution. Les dégâts les font baisser, les soins les font remonter (jamais au-dessus du maximum).</p>
