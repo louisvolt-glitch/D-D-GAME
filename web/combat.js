@@ -196,6 +196,16 @@ const Combat = {
     const ca = f ? (caDepuisFiche(f) ?? f.ca) + (dist != null ? ldv.abri : 0) : null;   // CA à jour (+2 derrière un obstacle bas)
     const touche = naturel === 20 || (naturel !== 1 && (ca == null || total >= ca));
     const nomAttaque = typeof Bestiaire !== "undefined" ? Bestiaire.attaqueFr(a.nom) : a.nom;
+    // Style de combat Protection : un allié voisin peut imposer le désavantage AVANT de connaître le jet.
+    // Les dés sont lancés mais cachés ; les joueurs décident, puis l'application révèle et applique.
+    const prot = f && av >= 0 && typeof this.protecteur === "function" ? this.protecteur(f, e) : null;
+    if (prot) {
+      const bis = d20();
+      const id = this.noterCoup({ enAttente: true, attaquant: e.nom, cible: f.nom, protecteur: prot.nom, arme: nomAttaque, action: a.nom, bonus: a.attaque.bonus,
+        abri: dist != null ? ldv.abri : 0, special, tirages, av, bis, texteAction: a.texte,
+        distance: /distance/.test(sansAccentsC(a.attaque.type || "")) && !/corps a corps/.test(sansAccentsC(a.attaque.type || "")) });
+      return { texte: `${e.nom} attaque ${f.nom} (${nomAttaque}) : dé caché, ${prot.nom} peut s'interposer (Protection) ⟦PROTECTION ${id}⟧`, touche: false, enAttente: true, degats: 0, cible: f.nom };
+    }
     let ligne = `${e.nom} attaque ${f?.nom || cible || "?"} (${nomAttaque}) : ${tirages.length > 1 ? `${tirages.join(" et ")} (${av > 0 ? "avantage" : "désavantage"}) → ` : ""}${naturel} + ${a.attaque.bonus} = ${total}${ca != null ? ` contre CA ${ca}` : ""}`;
     // Cible paralysée ou inconsciente au corps à corps : tout coup qui touche est critique
     const critique = naturel === 20 || (touche && special === "critique-auto");
@@ -213,6 +223,9 @@ const Combat = {
         return `${n.total} dégâts ${dg.type}`;
       });
       ligne += parts.length ? ` : ${parts.join(" + ")}` : "";
+      // Réactions possibles des joueurs (Bouclier, Esquive instinctive…) : état de la fiche AVANT le coup
+      if (f && typeof this.noterCoup === "function") this.noterCoup({ attaquant: e.nom, cible: f.nom, arme: nomAttaque, naturel, total, ca, critique, apres,
+        distance: /distance/.test(sansAccentsC(a.attaque.type || "")) && !/corps a corps/.test(sansAccentsC(a.attaque.type || "")), avant: JSON.stringify(f) });
       if (f && degatsTotal) ligne += ` → ${this.degatsPJ(f, apres, "", critique).replace(/^(\S+ subit \d+ dégâts)/, "$1 au total")}${apres < degatsTotal ? " (résistance)" : ""}`;
     }
     // Effets en plus des dégâts (sauvegarde, à terre, poison…) : le MJ les applique
@@ -790,31 +803,36 @@ Combat.attaque = function (texte) {
   const av = sources.includes(1) && sources.includes(-1) ? 0 : (sources[0] || 0);
   const r = attaqueSimple(`${e.nom} | ${a.nom} | ${cible} | ${av > 0 ? "avantage" : av < 0 ? "désavantage" : ""} | ${mods.critAuto ? "critique-auto" : ""}`);
   const jets = [];
-  if (r.touche && f) {
-    const effet = this.effetSauvegarde(a.texte);
-    if (effet && (effet.etat || effet.degats)) {
-      const total = effet.degats ? lancerJetMJ({ nom: "dégâts", expr: effet.degats.des }).total : 0;
-      jets.push(this.jetSauvegardePJ(f, effet, typeof Bestiaire !== "undefined" ? Bestiaire.attaqueFr(a.nom) : a.nom, total));
-      r.texte += ` ${f.nom} doit réussir une sauvegarde de ${NOMS_CARACS[effet.carac]} DD ${effet.dd}${effet.etat ? ` (sinon : ${effet.etat.toLowerCase()})` : ""}${effet.degats ? ` (${total} dégâts ${effet.degats.type} en cas d'échec)` : ""}.`;
-    } else if (/agripp|grappl/.test(sansAccentsC(a.texte)) && !/sauvegarde|saving throw/.test(sansAccentsC(a.texte))) {
-      const dd = (a.texte.match(/(?:évasion|escape)\s*(?:DD|DC)\s*(\d+)/i) || [])[1];
-      this.poserEtat(f, `Agrippé (par ${e.nom}${dd ? `, évasion DD ${dd}` : ""})`);
-      r.texte += ` ${f.nom} est agrippé${dd ? ` (évasion DD ${dd})` : ""}.`;
-    } else {
-      // Profils 2024 : « the target has the Poisoned condition until the start of the centipede's next turn » (sans sauvegarde)
-      const cond = a.texte.match(/has the (\w+) condition(?:[^.]*?until the (start|end) of [^.]*?next turn)?/i);
-      const etat = cond && !/saving throw|sauvegarde/i.test(a.texte.slice(0, cond.index)) && ETATS_2024[cond[1].toLowerCase()];
-      if (etat) {
-        this.poserEtat(f, etat);
-        if (cond[2]) this.ajouterEffet({ cible: f.nom, etat, lanceur: e.nom, fin: { quand: cond[2].toLowerCase() === "start" ? "debut" : "fin", de: e.nom } });
-        r.texte += ` ${f.nom} est ${etat.toLowerCase()}${cond[2] ? ` jusqu'au ${cond[2].toLowerCase() === "start" ? "début" : "fin"} du prochain tour de ${e.nom}` : ""}.`;
-      }
-    }
-  }
+  if (r.touche && f) { const ef = this.effetsTouche(e, a, f); r.texte += ef.texte; jets.push(...ef.jets); }
   if (mods.raisons.length) r.texte += ` (${mods.raisons.join(", ")})`;
   if (mods.aide) this.consommerAide(e);
   if (r.touche && f && r.degats) { const jc = this.jetConcentration(f, r.degats); if (jc) jets.push(jc); }
   return { ...r, texte: [...lignes, r.texte].join(" ; "), jets };
+};
+
+// Effets d'une attaque de monstre qui touche (sauvegarde, agrippé, état 2024)
+Combat.effetsTouche = function (e, a, f) {
+  const out = { texte: "", jets: [] }, jets = out.jets;
+  const effet = this.effetSauvegarde(a.texte);
+  if (effet && (effet.etat || effet.degats)) {
+    const total = effet.degats ? lancerJetMJ({ nom: "dégâts", expr: effet.degats.des }).total : 0;
+    jets.push(this.jetSauvegardePJ(f, effet, typeof Bestiaire !== "undefined" ? Bestiaire.attaqueFr(a.nom) : a.nom, total));
+    out.texte += ` ${f.nom} doit réussir une sauvegarde de ${NOMS_CARACS[effet.carac]} DD ${effet.dd}${effet.etat ? ` (sinon : ${effet.etat.toLowerCase()})` : ""}${effet.degats ? ` (${total} dégâts ${effet.degats.type} en cas d'échec)` : ""}.`;
+  } else if (/agripp|grappl/.test(sansAccentsC(a.texte)) && !/sauvegarde|saving throw/.test(sansAccentsC(a.texte))) {
+    const dd = (a.texte.match(/(?:évasion|escape)\s*(?:DD|DC)\s*(\d+)/i) || [])[1];
+    this.poserEtat(f, `Agrippé (par ${e.nom}${dd ? `, évasion DD ${dd}` : ""})`);
+    out.texte += ` ${f.nom} est agrippé${dd ? ` (évasion DD ${dd})` : ""}.`;
+  } else {
+    // Profils 2024 : « the target has the Poisoned condition until the start of the centipede's next turn » (sans sauvegarde)
+    const cond = a.texte.match(/has the (\w+) condition(?:[^.]*?until the (start|end) of [^.]*?next turn)?/i);
+    const etat = cond && !/saving throw|sauvegarde/i.test(a.texte.slice(0, cond.index)) && ETATS_2024[cond[1].toLowerCase()];
+    if (etat) {
+      this.poserEtat(f, etat);
+      if (cond[2]) this.ajouterEffet({ cible: f.nom, etat, lanceur: e.nom, fin: { quand: cond[2].toLowerCase() === "start" ? "debut" : "fin", de: e.nom } });
+      out.texte += ` ${f.nom} est ${etat.toLowerCase()}${cond[2] ? ` jusqu'au ${cond[2].toLowerCase() === "start" ? "début" : "fin"} du prochain tour de ${e.nom}` : ""}.`;
+    }
+  }
+  return out;
 };
 
 // ================= Sorts des personnages (SRD 5.1, web/sorts.js) =================
@@ -896,6 +914,14 @@ Object.assign(Combat, {
     if (niveauSort > 0 && f.sortsPrepares?.length && infoPreparation(f) && !toujours && !f.sortsPrepares.map(x => sansAccentsC(renommerSort(x)).replace(/[’']/g, "'")).includes(nomVoulu) && !/rituel/i.test(option || ""))
       return { texte: `${f.nom} n'a pas préparé ${s ? s.nom : nomSortDemande} aujourd'hui : lancement IMPOSSIBLE (sorts préparés : ${f.sortsPrepares.join(", ")}).` };
     if (penalitesArmure(f).nonMaitrisee) return { texte: `${f.nom} porte une armure qu'il ne maîtrise pas : il ne peut pas lancer de sort.` };
+    // Marque du chasseur / Maléfice déjà actifs : on DÉPLACE la marque sur une nouvelle cible (action bonus, sans emplacement)
+    if (s && /^(marque du chasseur|malefice)$/.test(sansAccentsC(s.nom)) && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`))) {
+      const cible = this.trouver(String(ciblesTxt || "").split(/[,;&]| et /)[0]?.trim() || "");
+      if (cible && cible.nom !== f.marque?.cible) {
+        f.marque = { sort: s.nom, cible: cible.nom };
+        return { texte: `${f.nom} déplace ${s.nom} sur ${cible.nom} (action bonus, aucun emplacement dépensé) : +1d6 dégâts à chacun de ses coups sur ${cible.nom}.` };
+      }
+    }
     // Sort lancé par une réaction (bouclier, contresort…) : une seule réaction par round
     const enReaction = /reaction/.test(sansAccentsC(s?.temps || ""));
     if (enReaction && this.reactionUtilisee(f.nom)) return { texte: `${f.nom} a déjà utilisé sa réaction ce round : ${s.nom} est IMPOSSIBLE. Aucun emplacement dépensé.` };
@@ -1424,3 +1450,171 @@ Object.assign(Combat, {
     return `[TOUR EN COURS — ${r.nom}] il lui reste : ${r.action ? "son ACTION" : r.attaquesRestantes ? `${r.attaquesRestantes} attaque(s) de son action Attaquer` : "plus d'action"}, ${r.bonus ? "son action bonus (si un pouvoir le permet)" : "plus d'action bonus"}, ${m}. Son tour ne finit que quand il a utilisé son action et n'annonce plus rien, ou quand il dit qu'il a fini.`;
   },
 });
+
+
+// ================= Réactions des joueurs à une attaque de monstre =================
+// L'application lance les attaques des monstres tout de suite ; pendant que la table regarde les dés,
+// un personnage touché peut encore réagir : Bouclier, Esquive instinctive, Parade de projectiles, Représailles infernales.
+Object.assign(Combat, {
+  noterCoup(c) { const id = this.coups.length + 1; this.coups.push({ id, ...c }); return id; },
+  viderCoups() { Partie.d.coups = []; },
+  protectionsEnAttente() { return this.coups.filter(c => c.enAttente); },
+  // Allié voisin de la cible, bouclier au bras, style Protection, réaction libre, qui voit l'attaquant
+  protecteur(f, e) {
+    for (const p of Partie.d.fiches || []) {
+      if (sansAccentsC(p.nom) === sansAccentsC(f.nom) || (p.pv ?? 0) <= 0) continue;
+      if ((p.etats || []).some(x => /inconscient|paralys|etourdi|neutralis|petrifi|mort|endormi/i.test(sansAccentsC(x)))) continue;
+      if (!(p.capacites || []).some(c => /style de combat\W+protection|^protection\s*[:—–-].*(desavantage|bouclier)/.test(sansAccentsC(c)))) continue;
+      if (typeof bouclierPorte === "function" && !bouclierPorte(p)) continue;
+      if (this.reactionUtilisee(p.nom) || this.coups.some(c => c.enAttente && c.protecteur === p.nom)) continue;
+      if (typeof Grille === "undefined") continue;
+      const d = Grille.entre(p.nom, f.nom);
+      if (d == null || d > 1.5) continue;
+      const v = Grille.ligneDeVue(p.nom, e.nom);
+      if (v && v.vue === false) continue;
+      return p;
+    }
+    return null;
+  },
+  // Les joueurs ont décidé : on révèle le dé (le plus bas des deux si le protecteur s'interpose) et on applique
+  resoudreProtection(id, protege) {
+    const c = this.coups.find(x => x.id === id);
+    if (!c || !c.enAttente) return null;
+    const f = ficheParNom(Partie.d.fiches || [], c.cible), e = this.trouver(c.attaquant) || { nom: c.attaquant };
+    if (protege && this.reactionUtilisee(c.protecteur)) protege = false;
+    if (protege) this.utiliserReaction(c.protecteur);
+    const [t1, t2] = c.tirages;
+    const des = protege ? (c.av > 0 ? [t1] : [t1, c.bis]) : c.tirages;
+    const naturel = protege ? (c.av > 0 ? t1 : Math.min(t1, c.bis)) : (c.av > 0 ? Math.max(t1, t2) : t1);
+    const total = naturel + c.bonus;
+    const ca = f ? (caDepuisFiche(f) ?? f.ca) + (c.abri || 0) : null;
+    const touche = naturel === 20 || (naturel !== 1 && (ca == null || total >= ca));
+    const critique = naturel === 20 || (touche && c.special === "critique-auto");
+    let ligne = `${c.attaquant} attaque ${c.cible} (${c.arme}) : `;
+    if (protege) ligne += `${c.protecteur} s'interpose avec son bouclier (Protection, sa réaction) → ${c.av > 0 ? "l'avantage est annulé" : "désavantage"} : `;
+    else ligne += `${c.protecteur} ne s'interpose pas : `;
+    ligne += `${des.length > 1 ? `${des.join(" et ")} (${protege ? "désavantage" : "avantage"}) → ` : ""}${naturel} + ${c.bonus} = ${total}${ca != null ? ` contre CA ${ca}` : ""}`;
+    if (critique) ligne += naturel === 20 ? " → COUP CRITIQUE" : " → TOUCHÉ, CRITIQUE AUTOMATIQUE (cible neutralisée)";
+    else if (naturel === 1) ligne += " → 1 naturel, RATÉ";
+    else ligne += touche ? " → TOUCHÉ" : " → RATÉ";
+    const jets = [];
+    Object.assign(c, { enAttente: false, naturel, total, ca, critique, apres: 0, avant: f ? JSON.stringify(f) : "{}", protege });
+    if (touche && f) {
+      const m = this.modele(e.modele) || {};
+      const a = [...(m.actions || []), ...(m.reactions || []), ...(m.legendaires || [])].find(x => x.nom === c.action);
+      let degatsTotal = 0, apres = 0;
+      const parts = (a?.attaque?.degats || []).map(dg => {
+        const n = lancerJetMJ({ nom: "dégâts", expr: dg.des }, critique);
+        degatsTotal += n.total; apres += this.reductionPJ(f, n.total, dg.type);
+        return `${n.total} dégâts ${dg.type}`;
+      });
+      c.apres = apres;
+      ligne += parts.length ? ` : ${parts.join(" + ")}` : "";
+      if (degatsTotal) ligne += ` → ${this.degatsPJ(f, apres, "", critique).replace(/^(\S+ subit \d+ dégâts)/, "$1 au total")}${apres < degatsTotal ? " (résistance)" : ""}`;
+      ligne += ".";
+      if (a) { const ef = this.effetsTouche(e, a, f); ligne += ef.texte; jets.push(...ef.jets); }
+      if (degatsTotal) { const jc = this.jetConcentration(f, apres); if (jc) jets.push(jc); }
+    } else ligne += ".";
+    c.texteFinal = ligne;
+    if (typeof Journal !== "undefined" && Journal.ajouter) try { Journal.ajouter(`⚙️ ${ligne}`); } catch {}
+    return { texte: ligne, jets, cible: c.cible };
+  },
+  // Remplace les attaques cachées par leur résultat (ou par « en attente »)
+  texteProtections(t, masque = false) {
+    let r = String(t || "");
+    for (const c of this.coups.filter(x => x.protecteur)) {
+      const marque = `${c.attaquant} attaque ${c.cible} (${c.arme}) : dé caché, ${c.protecteur} peut s'interposer (Protection) ⟦PROTECTION ${c.id}⟧`;
+      if (!r.includes(marque)) continue;
+      r = r.split(marque).join(c.texteFinal ? c.texteFinal : masque ? marque.replace(/\s*⟦PROTECTION \d+⟧/, "") : marque);
+    }
+    return r;
+  },
+
+  connaitSort(f, nom) {
+    const n = sansAccentsC(nom);
+    const liste = [...(f.sorts || []), ...(f.sortsPrepares || [])].map(x => sansAccentsC(renommerSort(nomSort(x))).replace(/[’']/g, "'"));
+    if (!liste.includes(n)) return false;
+    // Lanceur qui prépare (magicien) : le sort doit être préparé
+    if (f.sortsPrepares?.length && infoPreparation(f) && !f.sortsPrepares.map(x => sansAccentsC(renommerSort(x))).includes(n)
+      && !(f.sorts || []).some(x => sansAccentsC(renommerSort(nomSort(x))) === n && /toujours prepare/i.test(sansAccentsC(x)))) return false;
+    return true;
+  },
+  emplacementLibre(f) {
+    const e = this.lireEmplacements(f);
+    return (e.pacte?.reste > 0) || Object.values(e.niveaux).some(x => x.reste > 0);
+  },
+  deNom(n) { return /^[aeiouyhâàéèêîôû]/i.test(n) ? `d'${n}` : `de ${n}`; },
+  aCapacite(f, re) { return (f.capacites || []).some(c => re.test(sansAccentsC(c))); },
+  // Réactions proposées pour les coups de cette réponse (une réaction par personnage et par round)
+  reactionsPossibles() {
+    const offres = [], vus = new Set();
+    for (const c of this.coups) {
+      const f = ficheParNom(Partie.d.fiches || [], c.cible);
+      if (!f || c.reagi || c.enAttente || this.coups.some(x => x.enAttente && x.cible === c.cible)) continue;
+      const av = JSON.parse(c.avant);
+      if ((av.pv ?? 0) <= 0 || (av.etats || []).some(e => /inconscient|paralys|etourdi|neutralis|petrifi|mort/i.test(sansAccentsC(e)))) continue;
+      if (this.reactionUtilisee(f.nom)) continue;
+      const cle = t => `${f.nom}|${t}`;
+      const ajoute = (type, libelle) => { if (!vus.has(cle(type))) { vus.add(cle(type)); offres.push({ coup: c.id, perso: f.nom, type, libelle }); } };
+      if (c.naturel !== 20 && c.ca != null && c.total < c.ca + 5 && this.connaitSort(f, "Bouclier") && this.emplacementLibre(f))
+        ajoute("bouclier", `🛡️ ${f.nom} : Bouclier (CA ${c.ca} → ${c.ca + 5}, l'attaque ${this.deNom(c.attaquant)} rate)`);
+      if (c.apres > 0 && this.aCapacite(f, /esquive instinctive|esquive surnaturelle/))
+        ajoute("esquive", `🤸 ${f.nom} : Esquive instinctive (dégâts ${this.deNom(c.attaquant)} divisés par 2)`);
+      if (c.apres > 0 && c.distance && this.aCapacite(f, /parade de projectiles/))
+        ajoute("parade", `✋ ${f.nom} : Parade de projectiles (moins de dégâts ${this.deNom(c.attaquant)})`);
+      if (c.apres > 0 && this.connaitSort(f, "Représailles infernales") && this.emplacementLibre(f) && this.trouver(c.attaquant)?.pv > 0)
+        ajoute("represailles", `🔥 ${f.nom} : Représailles infernales contre ${c.attaquant}`);
+    }
+    return offres;
+  },
+  // Applique la réaction : la fiche revient à son état d'avant le coup, puis les coups de cette réponse sont rejoués
+  appliquerReaction(idCoup, type) {
+    const c = this.coups.find(x => x.id === idCoup);
+    const f = c && ficheParNom(Partie.d.fiches || [], c.cible);
+    if (!c || !f) return null;
+    if (this.reactionUtilisee(f.nom)) return { texte: `${f.nom} a déjà utilisé sa réaction ce round.` };
+    if (type === "represailles") {
+      const r = this.lancerSort(`${f.nom} | Représailles infernales | 1 | ${c.attaquant}`);
+      this.coups.filter(x => x.cible === c.cible).forEach(x => x.reagi = true);
+      return { texte: `RÉACTION de ${f.nom} : ${r.texte}`, cible: f.nom, jets: r.jets || [] };
+    }
+    const suivants = this.coups.filter(x => x.cible === c.cible && x.id >= c.id && !x.enAttente && x.avant);
+    const avantPV = f.pv;
+    const actuel = JSON.stringify(f), remettre = j => { Object.keys(f).forEach(k => delete f[k]); Object.assign(f, JSON.parse(j)); };
+    remettre(c.avant);
+    let note = "";
+    if (type === "bouclier") {
+      const r = this.lancerSort(`${f.nom} | Bouclier | 1 | ${f.nom}`);
+      if (!this.reactionUtilisee(f.nom)) { remettre(actuel); return { texte: r.texte }; }
+      this.poserEtat(f, "CA +5 : Bouclier");
+      this.ajouterEffet({ cible: f.nom, etat: "CA +5 : Bouclier", lanceur: f.nom, sort: "Bouclier", fin: { quand: "debut", de: f.nom } });
+      note = `${f.nom} lance Bouclier en réaction (un emplacement de niveau 1 ou plus dépensé) : CA +5 jusqu'au début de son prochain tour`;
+    } else {
+      this.utiliserReaction(f.nom);
+      if (type === "esquive") note = `${f.nom} utilise Esquive instinctive : les dégâts ${this.deNom(c.attaquant)} sont divisés par deux`;
+      if (type === "parade") {
+        const moine = classesDeFiche(f).find(x => x.id === "moine")?.niveau || f.niveau || 1;
+        const red = lancerJetMJ({ nom: "parade", expr: `1d10+${modificateur(f.caracs?.DEX ?? 10) + moine}` }).total;
+        c.reduction = red;
+        note = `${f.nom} utilise Parade de projectiles : dégâts réduits de ${red}`;
+      }
+    }
+    // On rejoue les coups (le premier avec la réaction, les suivants avec la nouvelle CA)
+    const issues = [], jets = [];
+    for (const x of suivants) {
+      x.reagi = true;
+      const ca = type === "bouclier" ? x.ca + 5 : x.ca;
+      const touche = x.naturel === 20 || (x.naturel !== 1 && x.total >= ca);
+      if (!touche) { issues.push(`${x.attaquant} (${x.total} contre CA ${ca}) : RATÉ`); continue; }
+      let n = x.apres;
+      if (x === c && type === "esquive") n = Math.floor(n / 2);
+      if (x === c && type === "parade") n = Math.max(0, n - (c.reduction || 0));
+      const t = n > 0 ? this.degatsPJ(f, n, "", x.critique) : `${f.nom} ne subit aucun dégât`;
+      issues.push(`${x.attaquant} (${x.total} contre CA ${ca}) : TOUCHÉ → ${t}`);
+      if (n > 0) { const jc = this.jetConcentration(f, n); if (jc) jets.push(jc); }
+    }
+    return { texte: `RÉACTION — ${note}. Résultat corrigé : ${issues.join(" ; ")} (${f.nom} : ${avantPV} → ${f.pv} PV).`, cible: f.nom, jets, rejoue: true, toutRate: issues.every(t => /RATÉ$/.test(t)) };
+  },
+});
+
+Object.defineProperty(Combat, "coups", { get() { return (Partie.d.coups ||= []); }, set(v) { Partie.d.coups = v; }, configurable: true });

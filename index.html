@@ -153,6 +153,23 @@
   .resultats-combat { border:2px solid #5a2a22; border-radius:.8vw; padding:.6vw 1vw; margin:.6vw 0 1vw; background:#24140f; font-size:1.05vw; }
   .resultats-combat .titre { color:#ff9b8a; letter-spacing:.08em; text-transform:uppercase; font-size:.95vw; margin-bottom:.3vw; }
   .resultats-combat div { margin:.2vw 0; }
+  .resultats-combat.tour-ennemi { font-size:1.35vw; border-width:3px; padding:.9vw 1.3vw; }
+  .resultats-combat.tour-ennemi .titre { font-size:1.15vw; }
+  .resultats-combat .ligne-de { padding:.35vw .6vw; border-radius:.5vw; background:#2e1a13; margin:.35vw 0; color:#f1e2c6; line-height:1.45; }
+  .resultats-combat .ligne-de .issue { font-weight:bold; padding:0 .4vw; border-radius:.3vw; }
+  .resultats-combat .ligne-de.touche .issue { color:#ffb3a6; background:#5a1f17; }
+  .resultats-combat .ligne-de.critique .issue { color:#fff; background:#a3261a; }
+  .resultats-combat .ligne-de.rate .issue { color:#a8d8a8; background:#1f3a22; }
+  .resultats-combat .ligne-de .de { color:var(--or); font-weight:bold; }
+  button.continuer-tour { display:block; margin:1vw auto .4vw; font-size:1.7vw; padding:.7vw 3vw; background:#3a2c18; border:2px solid var(--or); }
+  button.continuer-tour:focus { outline:.25vw solid var(--or); outline-offset:.2vw; }
+  .reactions-pj { margin:.6vw 0 0; display:flex; flex-direction:column; gap:.4vw; }
+  .reactions-pj .titre-reac { color:#8a5200; font-weight:bold; font-size:1vw; letter-spacing:.06em; text-transform:uppercase; }
+  .reactions-pj button { white-space:normal; line-height:1.35; text-align:left; font-size:1.15vw; padding:.45vw .9vw; background:#2c2410; border:2px solid #8a6d2a; color:#f6e7c4; }
+  .reactions-pj button:focus { outline:.22vw solid var(--or); }
+  .resultats-combat .ligne-de.cache { border-left:.3vw solid var(--or); font-style:italic; }
+  .resultats-combat .ligne-de.reaction { background:#1d2b3a; color:#dcebff; border-left:.3vw solid #7fb2ff; }
+  .attente-tour { text-align:center; color:var(--doux); font-size:1vw; }
   .bilan-combat { border:2px solid #8a6a2a; border-radius:.8vw; padding:.7vw 1.1vw; margin:.6vw 0 1vw; background:#211a0c; font-size:1.1vw; line-height:1.5; }
   .bilan-combat .titre { color:var(--or); letter-spacing:.08em; text-transform:uppercase; font-size:1.05vw; margin-bottom:.3vw; }
   .bilan-combat b { color:#fff3dc; }
@@ -404,6 +421,7 @@
           <button type="button" class="champ" id="optDD"></button>
           <button type="button" class="champ" id="optRelecture"></button>
           <button type="button" class="champ" id="optMonstres"></button>
+          <button type="button" class="champ" id="optPauseMonstres"></button>
           <button type="button" class="champ" id="optMoral"></button>
           <button type="button" class="champ" id="optBrume"></button>
           <button type="button" class="champ" id="optPortees"></button>
@@ -495,11 +513,11 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=d6539444"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=88cf5b2f"></script>
+<script src="web/moteur.js?v=2591d511"></script>
 <script src="web/regles.js?v=3a66c673"></script>
-<script src="web/combat.js?v=c9796116"></script>
-<script src="web/journal.js?v=51efa5bc"></script>
-<script src="web/grille.js?v=46c13cad"></script>
+<script src="web/combat.js?v=cf458a79"></script>
+<script src="web/journal.js?v=191d9398"></script>
+<script src="web/grille.js?v=70e425cb"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
@@ -532,7 +550,7 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
   } else {
     (rep.notifications || []).forEach(n => html += `<div class="notif">${echapper(n)}</div>`);
     if (Partie.stockagePlein && !Partie.stockageSignale) { Partie.stockageSignale = true; html += `<div class="notif">⚠️ La mémoire de l'appareil est pleine : le début de l'historique a été raccourci. Archive les aventures terminées (Réglages › Sauvegardes).</div>`; }
-    if (rep.resultatsCombat?.length) html += `<div class="resultats-combat"><div class="titre">🎲 Dés lancés par la table</div>${rep.resultatsCombat.map(x => `<div>${echapper(x)}</div>`).join("")}</div>`;
+    if (rep.resultatsCombat?.length) html += `<div class="resultats-combat${!rep.attendJets && pauseNecessaire() ? " tour-ennemi" : ""}"><div class="titre">🎲 ${rep.attendJets ? "Dés lancés par la table" : "Tour des ennemis — dés lancés par la table"}</div><div class="lignes-res">${rep.resultatsCombat.map(htmlLigneDe).join("")}</div></div>`;
     if (rep.bilanCombat) html += Journal.htmlBilan(rep.bilanCombat, echapper) + `<div class="notif">📜 Le détail du combat est dans le Carnet (onglet « Combats »).</div>`;
     html += htmlSegments(rep.segments);
   }
@@ -540,6 +558,8 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
   const precedent = suite && rep.type === "narration" ? passagePrecedent() : "";
   if (precedent) html = html.replace(/^<h1>[^<]*<\/h1>/, m => m + `<div class="precedent">${precedent}</div><div class="suite-mj">▼ La suite</div>`);
   $("recit").innerHTML = html; $("recit").scrollTop = 0;
+  if (rep.type === "narration" && rep.resultatsCombat?.length) resultatsAffiches = rep.resultatsCombat.slice();
+  if (rep.type === "narration" && rep.resultatsCombat?.length && !muet && (rep.attendJets || pauseNecessaire())) afficherReactions();
   if (precedent) {
     const r = $("recit"), cible = r.querySelector(".precedent .resultats-combat") || r.querySelector(".suite-mj");
     if (cible) r.scrollTop = Math.max(0, cible.getBoundingClientRect().top - r.getBoundingClientRect().top - 10);
@@ -547,6 +567,8 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
 
   if (rep.type === "narration") {
     $("carteVide").hidden = true;
+    // Tour des ennemis en attente de « Continuer » : ni « À toi… » ni portées avant le clic
+    window.masquerTourPJ = !muet && !!rep.resultatsCombat?.length && !rep.attendJets && pauseNecessaire();
     Carte.dessiner($("canvas"), rep.nomCarte, rep.positions || []).catch(e => console.warn(e));
     afficherGroupe();
     annulerTdt(false);
@@ -559,7 +581,7 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
       suiteAuto = `[RÉSULTATS LANCÉS PAR L'APPLICATION — ils sont définitifs] ${rep.resultatsCombat.join(" ; ")} Raconte ces résultats tels quels (sans changer les chiffres ni redemander de jet), puis continue : tour suivant ou jets demandés.`;
       statut(`🎲 ${echapper(rep.resultatsCombat[0])}${rep.resultatsCombat.length > 1 ? " …" : ""}`);
     }
-    afficherGuide(rep.aides, true);
+    if (window.masquerTourPJ) cacherGuide(); else afficherGuide(rep.aides, true);
     if (enPause) { statut(""); ($("continuer") || document.querySelector(".ouvert button"))?.focus(); return; }
     if (rep.rejouer && Son.derniere) { Son.rejouer(suivreLecture); return; }
     statut(attenteHtml("Le MJ prend la parole…"));
@@ -590,6 +612,12 @@ async function envoyer(texte, mode = "action") {
   if (mode === "action" && /^(aide|les règles|règles?|regles?|comment (on )?joue(r)?)\s*\.?\??$/i.test(texte)) { ouvrirAide(); return; }
   if (mode === "action" && /^(ouvre |montre |affiche )?(le |mon )?(journal( de combat| du combat)?|bilans?( du combat| des combats)?|historique du combat)\s*\.?$/i.test(sansAccents(texte))) { ouvrirCarnet("combats"); return; }
   if (mode === "action" && /^(annule|annuler|reviens en arriere|retour en arriere)( la| sa)?( derniere)?( reponse| action)?( du mj| du maitre du jeu)?\s*[.!]?$/i.test(sansAccents(texte))) { annulerDerniere(true); return; }
+  if (suiteTour && mode !== "brut-auto") {
+    // Le tour des ennemis doit d'abord être raconté
+    if (/^(ok|okay|d.accord|continuer?|continuons|suite|la suite|suivant|vas-y|allez)\b/i.test(sansAccents(texte))) { continuerTour(); return; }
+    statut("▶ Appuie d'abord sur « Continuer » : le MJ raconte le tour des ennemis, puis redis ton action.");
+    $("continuerTour")?.focus(); return;
+  }
   if (!Reglages.complets()) { ouvrirReglages("Entre d'abord tes clés."); return; }
   if (mode === "action") {
     // « Varga, je fouille le coffre » : c'est Varga qui parle
@@ -660,9 +688,142 @@ async function envoyer(texte, mode = "action") {
     if (suiteAuto) {
       const m = suiteAuto; suiteAuto = null;
       if (enPause) { Partie.d.suiteEnAttente = m; Partie.sauver(); }
+      else if (pauseNecessaire()) attendreContinuer(m);
       else if ((enchainements = mode === "brut-auto" ? enchainements + 1 : 1) <= 6) minuterieSuite = setTimeout(() => { minuterieSuite = null; envoyer(m, "brut-auto"); }, 400);
     }
   }
+}
+
+// Tour des ennemis : les dés restent affichés jusqu'à ce que la table appuie sur « Continuer »
+let suiteTour = null;
+const pauseMonstres = () => Reglages.lire().pauseMonstres !== false;
+// Une décision de Protection attend : on s'arrête toujours, même si l'option est coupée
+const protectionsEnAttente = () => typeof Combat.protectionsEnAttente === "function" ? Combat.protectionsEnAttente() : [];
+const pauseNecessaire = () => pauseMonstres() || protectionsEnAttente().length > 0;
+let resultatsAffiches = [], envoiBloque = false;
+function htmlLigneDe(x) {
+  const cache = /⟦PROTECTION \d+⟧/.test(x) && typeof Combat.texteProtections === "function" && /⟦/.test(Combat.texteProtections(x));
+  const t = typeof Combat.texteProtections === "function" ? Combat.texteProtections(x, true) : String(x);
+  if (cache) return `<div class="ligne-de cache">${echapper(t)} : 🎲 <b>?</b></div>`;
+  const cls = /COUP CRITIQUE|CRITIQUE AUTOMATIQUE/.test(t) ? "critique" : /→ (1 naturel, )?RATÉ|\bRATÉ\b|réussit|RÉUSSI/.test(t) ? "rate" : /TOUCHÉ|ÉCHEC|échoue/.test(t) ? "touche" : "";
+  let h = echapper(t)
+    .replace(/(COUP CRITIQUE|TOUCHÉ, CRITIQUE AUTOMATIQUE|1 naturel, RATÉ|TOUCHÉ|RATÉ|RÉUSSI|ÉCHEC)/g, '<span class="issue">$1</span>')
+    .replace(/(: |→ |\()(\d+)( \+ \d+ = )(\d+)/, '$1<span class="de">🎲 $2</span>$3<b>$4</b>');
+  return `<div class="ligne-de ${cls}">${h}</div>`;
+}
+// Réactions des personnages touchés (Bouclier, Esquive instinctive, Parade de projectiles, Représailles infernales)
+function afficherReactions() {
+  const r = $("recit");
+  r.querySelector(".reactions-pj")?.remove();
+  const panneau = [...r.querySelectorAll(".resultats-combat")].find(e => !e.closest(".precedent"));
+  if (!panneau) return;
+  // Protecteur qui a déjà réagi ailleurs : l'attaque passe sans lui
+  protectionsEnAttente().filter(c => Combat.reactionUtilisee(c.protecteur)).forEach(c => decider(c.id, false, true));
+  const attente = protectionsEnAttente();
+  const offres = typeof Combat.reactionsPossibles === "function" ? Combat.reactionsPossibles() : [];
+  if (!offres.length && !attente.length) return;
+  const z = document.createElement("div");
+  z.className = "reactions-pj";
+  const deNom = n => Combat.deNom ? Combat.deNom(n) : `de ${n}`;
+  z.innerHTML = (attente.length ? `<div class="titre-reac">🛡️ Avant de révéler le dé : protection d'un allié (réaction)</div>` +
+      attente.map(c => `<button type="button" data-prot="${c.id}" data-oui="1">🛡️ ${echapper(c.protecteur)} s'interpose : désavantage à l'attaque ${echapper(deNom(c.attaquant))} contre ${echapper(c.cible)}</button>` +
+        `<button type="button" data-prot="${c.id}" data-oui="0">➡️ ${echapper(c.protecteur)} laisse passer</button>`).join("") : "") +
+    (offres.length ? `<div class="titre-reac">⚡ Réaction possible (une par round)</div>` +
+      offres.map((o, i) => `<button type="button" data-reac="${i}">${echapper(o.libelle)}</button>`).join("") : "");
+  panneau.appendChild(z);
+  z.querySelectorAll("[data-reac]").forEach(b => b.addEventListener("click", () => utiliserReaction(offres[+b.dataset.reac])));
+  z.querySelectorAll("[data-prot]").forEach(b => b.addEventListener("click", () => decider(+b.dataset.prot, b.dataset.oui === "1")));
+  if (attente.length && !zoneOuverte()) z.querySelector("[data-prot]")?.focus();
+}
+function redessinerLignes() {
+  const panneau = [...$("recit").querySelectorAll(".resultats-combat")].find(e => !e.closest(".precedent"));
+  const l = panneau?.querySelector(".lignes-res");
+  if (l) l.innerHTML = resultatsAffiches.map(htmlLigneDe).join("");
+}
+// Protection : les joueurs décident, l'application révèle le dé
+function decider(id, protege, silencieux = false) {
+  if (occupe && !silencieux) return;
+  const res = Combat.resoudreProtection(id, protege);
+  if (!res) return;
+  redessinerLignes();
+  if (silencieux) { integrerJets(res, ""); return; }
+  integrerJets(res, "");
+  Partie.sauver();
+  afficherGroupe();
+  afficherReactions();
+  if (!protectionsEnAttente().length && envoiBloque && !guide.jets.some(j => !j.resultat)) { envoiBloque = false; envoyerResultatsJets(); return; }
+  ($("recit").querySelector("[data-prot]") || $("continuerTour") || premierJetEnAttente() || $("parler"))?.focus();
+}
+function utiliserReaction(o) {
+  if (occupe || !o) return;
+  const res = Combat.appliquerReaction(o.coup, o.type);
+  if (!res) return;
+  const panneau = [...$("recit").querySelectorAll(".resultats-combat")].find(e => !e.closest(".precedent"));
+  panneau?.querySelector(".reactions-pj")?.insertAdjacentHTML("beforebegin", `<div class="ligne-de reaction">⚡ ${echapper(res.texte)}</div>`);
+  const pourMJ = res.texte + (res.rejoue ? ` Pour ${res.cible}, ce résultat REMPLACE celui donné plus haut (raconte la réaction).` : "");
+  integrerJets(res, pourMJ);
+  Partie.sauver();
+  afficherGroupe();
+  afficherReactions();
+  ($("continuerTour") || premierJetEnAttente() || $("parler"))?.focus();
+}
+// Après une réaction ou une Protection : jets à ajouter ou retirer, texte en plus pour le MJ
+function integrerJets(res, pourMJ) {
+  // Jets à refaire pour ce personnage : concentration recalculée ; plus aucun coup reçu → plus de sauvegarde contre ces attaques
+  const aides = Partie.d.dernier?.aides;
+  const garder = j => j.resultat || !memeNom(j.perso, res.cible || "") || (!res.rejoue) || (!/garder/.test(j.nom) && !res.toutRate);
+  if (res.rejoue || res.jets?.length) {
+    guide.jets = guide.jets.filter(garder);
+    if (aides?.jets) aides.jets = aides.jets.filter(garder);
+    (res.jets || []).forEach(j => { guide.jets.push({ ...j }); aides?.jets?.push({ ...j }); });
+  }
+  const jetsRestants = guide.jets.filter(j => !j.resultat).length;
+  if (suiteTour) {
+    if (jetsRestants) {
+      // La réaction demande des dés aux joueurs : on passe au mode « jets à lancer »
+      Partie.d.resultatsEnAttente = suiteTour.replace(/^\[RÉSULTATS[^\]]*\]\s*/, "").replace(/ Raconte ces résultats tels quels[\s\S]*$/, "") + " " + pourMJ;
+      suiteTour = null; window.masquerTourPJ = false; Partie.d.suiteEnAttente = null;
+      $("recit").querySelector(".zone-continuer")?.remove();
+      afficherGuide(guide.source, true);
+      statut("🎲 Lancez les jets demandés.");
+    } else {
+      if (pourMJ) suiteTour = suiteTour.replace(/ Raconte ces résultats tels quels/, ` ${pourMJ} Raconte ces résultats tels quels`);
+      Partie.d.suiteEnAttente = suiteTour;
+    }
+  } else if (Partie.d.resultatsEnAttente != null) {
+    if (pourMJ) Partie.d.resultatsEnAttente += " " + pourMJ;
+    afficherGuide(guide.source);
+    if (!jetsRestants && !protectionsEnAttente().length) envoyerResultatsJets();
+  } else if (pourMJ && !occupe) envoyer(`[RÉACTION D'UN PERSONNAGE — appliquée par l'application, définitive] ${pourMJ}`, "brut");
+}
+function attendreContinuer(m) {
+  suiteTour = m; enchainements = 0;
+  Partie.d.suiteEnAttente = m; Partie.sauver();
+  const r = $("recit");
+  r.querySelector(".zone-continuer")?.remove();
+  const z = document.createElement("div");
+  z.className = "zone-continuer";
+  z.innerHTML = `<button type="button" class="continuer-tour" id="continuerTour">▶ Continuer</button><div class="attente-tour">Regardez les dés des ennemis, puis appuyez sur « Continuer » (ou dites « continuer »).</div>`;
+  const panneau = [...r.querySelectorAll(".resultats-combat")].find(e => !e.closest(".precedent"));
+  (panneau || r.lastElementChild || r).after(z);
+  $("continuerTour").addEventListener("click", continuerTour);
+  if (!zoneOuverte()) (r.querySelector("[data-prot]") || $("continuerTour")).focus();
+}
+function continuerTour() {
+  if (!suiteTour || occupe) return;
+  const attente = protectionsEnAttente();
+  if (attente.length) {
+    // Personne n'a choisi : l'attaque passe sans protection, et on montre le dé avant de continuer
+    attente.forEach(c => decider(c.id, false, true));
+    Partie.sauver(); afficherGroupe(); afficherReactions();
+    statut("🎲 Dés révélés. Appuie encore sur « Continuer ».");
+    ($("continuerTour") || premierJetEnAttente())?.focus();
+    return;
+  }
+  const m = Combat.texteProtections ? Combat.texteProtections(suiteTour) : suiteTour;
+  suiteTour = null; window.masquerTourPJ = false; Partie.d.suiteEnAttente = null; Partie.sauver();
+  $("recit").querySelector(".zone-continuer")?.remove();
+  envoyer(m, "brut-auto");
 }
 
 // Récit affiché juste avant (sans son titre ni l'avant-dernier passage), pour le garder au-dessus de la suite
@@ -775,7 +936,7 @@ function annulerDerniere(direct = false) {
   clearTimeout(annulation.confirmer); annulation.confirmer = null; b.classList.remove("confirmer"); b.textContent = libelleAnnuler();
   const e = annulation.pile.pop();
   // On coupe tout ce qui suivait : voix du MJ, suite automatique des monstres, toast de dé
-  clearTimeout(minuterieSuite); minuterieSuite = null; suiteAuto = null;
+  clearTimeout(minuterieSuite); minuterieSuite = null; suiteAuto = null; suiteTour = null; window.masquerTourPJ = false;
   Son.arreterVoix();
   $("toastDe").classList.remove("visible");
   Partie.d = JSON.parse(e.d);
@@ -1073,6 +1234,11 @@ async function lancerJetGuide(i) {
       j.distance = calc.distance;
     }
   }
+  // Marque du chasseur / Maléfice : la cible marquée tombée, la marque passe à la nouvelle cible (action bonus, sans emplacement)
+  if (f && ennemi && type === "degats" && f.marque && (f.etats || []).some(e => sansAccents(e) === sansAccents(`Concentration : ${f.marque.sort}`))) {
+    const ancienne = Combat.trouver(f.marque.cible);
+    if ((!ancienne || ancienne.pv <= 0) && ennemi.pv > 0) { notes.push(`${f.marque.sort} déplacée sur ${ennemi.nom}`); f.marque.cible = ennemi.nom; }
+  }
   // Marque du chasseur / Maléfice : la cible marquée (concentration toujours active) reçoit 1d6 de plus à chaque coup
   if (f && ennemi && type === "degats" && f.marque && (sansAccents(f.marque.cible) === sansAccents(ennemi.nom) || Combat.trouver(f.marque.cible) === ennemi)
       && (f.etats || []).some(e => sansAccents(e) === sansAccents(`Concentration : ${f.marque.sort}`))
@@ -1282,21 +1448,29 @@ async function lancerJetGuide(i) {
   minuterieToast = setTimeout(() => {
     t.classList.remove("visible");
     if (!reste) {
-      // Tous les jets demandés sont faits : on envoie les résultats au MJ
-      let texte = "Résultats des jets : " + guide.jets.map(x =>
-        `${x.perso} — ${x.nom} : ${x.resultat.echecAuto ? "échec automatique" : x.resultat.total}${x.resultat.verdict?.pourMJ ? ` (${x.resultat.verdict.pourMJ})` : ""}`).join(" ; ") + ".";
-      // Résultats d'attaques de monstres en attente des sauvegardes des joueurs
-      if (Partie.d.resultatsEnAttente) { texte = `[RÉSULTATS LANCÉS PAR L'APPLICATION — définitifs] ${Partie.d.resultatsEnAttente} ${texte}`; Partie.d.resultatsEnAttente = null; }
-      // Initiative : quand tous les personnages ont lancé la leur, l'application donne l'ordre complet
-      if (guide.jets.some(x => typeJet(x.nom) === "initiative")) {
-        const ordre = Combat.ordreInitiative();
-        if (ordre) texte += ` Ordre d'initiative calculé par l'application (ennemis compris) : ${ordre.map(x => `${x.nom} (${x.init})`).join(", ")}. Reprends cet ordre dans [INITIATIVE].`;
-      }
-      // Le MJ répond encore à autre chose : on attend qu'il ait fini (sinon les résultats étaient perdus)
-      const envoyerQuandLibre = (essais = 0) => { if (occupe && essais < 120) setTimeout(() => envoyerQuandLibre(essais + 1), 1000); else envoyer(texte, "brut"); };
-      envoyerQuandLibre();
+      envoyerResultatsJets();
     }
   }, 2600);
+}
+
+// Tous les jets demandés sont faits : on envoie les résultats au MJ
+// Tous les jets demandés sont faits : on envoie les résultats au MJ
+function envoyerResultatsJets() {
+  if (protectionsEnAttente().length) { envoiBloque = true; statut("🛡️ Décidez d'abord : le protecteur s'interpose-t-il ?"); $("recit").querySelector("[data-prot]")?.focus(); return; }
+  if (Partie.d.resultatsEnAttente && Combat.texteProtections) Partie.d.resultatsEnAttente = Combat.texteProtections(Partie.d.resultatsEnAttente);
+  const faits = guide.jets.filter(x => x.resultat);
+  let texte = !faits.length ? "" : "Résultats des jets : " + faits.map(x =>
+    `${x.perso} — ${x.nom} : ${x.resultat.echecAuto ? "échec automatique" : x.resultat.total}${x.resultat.verdict?.pourMJ ? ` (${x.resultat.verdict.pourMJ})` : ""}`).join(" ; ") + ".";
+  // Résultats d'attaques de monstres en attente des sauvegardes des joueurs
+  if (Partie.d.resultatsEnAttente) { texte = `[RÉSULTATS LANCÉS PAR L'APPLICATION — définitifs] ${Partie.d.resultatsEnAttente} ${texte}`; Partie.d.resultatsEnAttente = null; }
+  // Initiative : quand tous les personnages ont lancé la leur, l'application donne l'ordre complet
+  if (guide.jets.some(x => typeJet(x.nom) === "initiative")) {
+    const ordre = Combat.ordreInitiative();
+    if (ordre) texte += ` Ordre d'initiative calculé par l'application (ennemis compris) : ${ordre.map(x => `${x.nom} (${x.init})`).join(", ")}. Reprends cet ordre dans [INITIATIVE].`;
+  }
+  // Le MJ répond encore à autre chose : on attend qu'il ait fini (sinon les résultats étaient perdus)
+  const envoyerQuandLibre = (essais = 0) => { if (occupe && essais < 120) setTimeout(() => envoyerQuandLibre(essais + 1), 1000); else envoyer(texte, "brut"); };
+  envoyerQuandLibre();
 }
 
 // ================= Voix =================
@@ -2196,6 +2370,7 @@ const OPTIONS_REGLES = [
   { id: "optDD", cle: "ddVisible", vrai: true, faux: false, defaut: false, texte: v => `🎯 Difficulté des tests (DD) : <b>${v ? "affichée avant le jet" : "secrète"}</b><span class="vide"> — ${v ? "le bouton du jet montre le nombre à atteindre (« DD 12 »)" : "comme à une vraie table : le MJ la fixe en secret, l'application dit ensuite si c'est réussi"}</span>` },
   { id: "optRelecture", cle: "relectureToujours", vrai: true, faux: false, defaut: true, texte: v => `✍️ Relecture du français : <b>${v ? "à chaque réponse" : "seulement si un mot anglais est repéré"}</b><span class="vide"> — ${v ? "corrige les fautes, les mots inventés et les mots anglais du MJ (environ 1 s de plus par réponse)" : "plus rapide, mais quelques fautes du MJ peuvent rester"}</span>` },
   { id: "optMonstres", cle: "monstresAuto", vrai: true, faux: false, defaut: true, texte: v => `🐉 Attaques des monstres : <b>${v ? "lancées par la table" : "lancées par le MJ"}</b><span class="vide"> — ${v ? "dés, CA et dégâts calculés par l'application" : "Gemini lance lui-même les dés des monstres"}</span>` },
+  { id: "optPauseMonstres", cle: "pauseMonstres", vrai: true, faux: false, defaut: true, texte: v => `⏸️ Tour des ennemis : <b>${v ? "attendre « Continuer »" : "enchaîner tout seul"}</b><span class="vide"> — ${v ? "leurs actions et leurs dés restent affichés jusqu'à ce que la table appuie sur Continuer" : "le MJ raconte la suite sans attendre"}</span>` },
   { id: "optDons", cle: "dons", texte: v => `🎖️ Dons : <b>${v ? "utilisés" : "non utilisés"}</b><span class="vide"> — un don au lieu d'une amélioration de caractéristiques</span>` },
   { id: "optHumain", cle: "humainVariante", texte: v => `🧑 Humain variante : <b>${v ? "proposé" : "non proposé"}</b><span class="vide"> — +1 à deux caractéristiques, une compétence et un don</span>` },
   { id: "optMulti", cle: "multiclasse", texte: v => `🔀 Multiclassage : <b>${v ? "autorisé" : "non autorisé"}</b><span class="vide"> — prendre un niveau dans une autre classe</span>` },
@@ -3052,6 +3227,7 @@ async function reprendrePartie() {
 function reprendreSuite() {
   const m = Partie.d.suiteEnAttente;
   if (!m || zoneOuverte() || enPause) return;
+  if (pauseNecessaire()) { attendreContinuer(m); return; }
   Partie.d.suiteEnAttente = null; Partie.sauver();
   setTimeout(() => envoyer(m, "brut-auto"), 400);
 }

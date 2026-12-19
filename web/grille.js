@@ -1225,7 +1225,7 @@ Object.assign(Grille, {
     T.etat.vu = encoderZone({ cols: T.cols, rows: T.rows, bits });
   },
   // ---------- Tour d'un personnage : déplacement restant et portées, en surbrillance sur la carte ----------
-  surbrillanceActive() { return typeof Reglages === "undefined" || Reglages.lire().portees !== false; },
+  surbrillanceActive() { return !window.masquerTourPJ && (typeof Reglages === "undefined" || Reglages.lire().portees !== false); },
   // Mètres de déplacement qui restent ce round (vitesse moins ce qui a déjà été parcouru)
   resteDeplacement(nom) {
     const v = this.vitesse(nom);

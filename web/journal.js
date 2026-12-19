@@ -44,7 +44,7 @@ const Journal = {
     }
     // L'action du joueur (les résultats de jets, déjà notés un par un, et les messages techniques ne sont pas répétés)
     if (action && !/^(\[|Résultats des jets|Joueur)/.test(action)) this.ajouter(`🗣️ ${action}`);
-    for (const l of res.resultatsCombat || []) this.ajouter(`⚙️ ${l}`);
+    for (const l of res.resultatsCombat || []) this.ajouter(`⚙️ ${String(l).replace(/\s*⟦PROTECTION \d+⟧/g, "")}`);
     for (const n of res.notifications || []) if (/^(💥|💚|🛡️|✅|⚠️ (?!Profil)|🔋|⚔️|💀|✨|😩|📊)/u.test(n)) this.ajouter(n);
     for (const e of Combat.ennemis()) j.ennemis[e.nom] = { pv: e.pv, pvMax: e.pvMax };
     j.roundMax = Math.max(j.roundMax || 0, d.round || 0);
