@@ -1609,6 +1609,9 @@ function analyserReponse(brute) {
   }
   const reprise = tourDe && !memePJ && Partie.d.toursRound?.round === (Partie.d.round || 0) ? Partie.d.toursRound.economies?.[cleTour(tourDe)] || null : null;
   const debutTourPJ = tourDe && ficheParNom(Partie.d.fiches || [], tourDe) && (!memePJ || nouveauTourMemePJ) && !reprise ? tourDe : "";
+  // Lieu sans carte : l'ancienne carte n'est plus celle du groupe. Sinon ses pions, ses distances et les notes du livre
+  // de ce lieu restent envoyés au MJ, qui ramène la scène là-bas (ex. combat des catacombes raconté dans la cuisine de l'abbaye)
+  if (lu.bloc && lu.nomCarte === "aucune" && Partie.d.carteCombat) Partie.d.carteCombat = null;
   const grille = lu.bloc && lu.nomCarte !== "aucune" ? Grille.deplacer(lu.nomCarte, lu.positions, brute.slice(0, lu.index), debutTourPJ, notesGrille, etages) : null;
   for (const n of etages) notifications.push(`🪜 ${n}`);
   // Groupe sur plusieurs étages : l'écran montre l'étage du personnage dont c'est le tour
@@ -2590,8 +2593,12 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
     // Sorts et tours de magie appris, sous-classe : ajoutés tout de suite (sans attendre que le MJ renvoie la fiche)
     for (const c of choixFaits.filter(x => !x.carac && !x.don && x.valeur)) {
       const t = sansAccentsMJ(c.titre || "");
+      // « Restauration partielle (Niveau 2) » : le niveau affiché sur le bouton n'est pas dans le nom du sort
+      if (/sort|tour(s)? de magie/.test(t)) c.valeur = String(c.valeur).replace(/\s*\((?:sort )?(?:de )?(?:niveau|niv\.?)\s*\d+\)\s*$/i, "").replace(/\s*\((?:tour de magie|sort mineur)\)\s*$/i, "").trim();
       // Terrain du Cercle de la Terre (« Arctique »…) : une capacité, pas un sort
-      const terrain = terrainCercle(c.valeur);
+      // (seulement pour un druide du Cercle de la Terre : le « terrain de prédilection » du rôdeur n'en est pas un)
+      const druideTerre = classesDeFiche(f).some(x => x.id === "druide") && (!f.sousClasse || /terre/i.test(sansAccentsMJ(f.sousClasse)));
+      const terrain = druideTerre ? terrainCercle(c.valeur) : null;
       if (terrain && (/terrain|cercle|environnement|sort/.test(t) || !estSortConnu(c.valeur))) {
         f.terrainCercle = terrain;
         if (!(f.capacites || []).some(x => /^terrain du cercle/i.test(x))) f.capacites = [...(f.capacites || []), `Terrain du cercle — ${String(c.valeur).trim()} : ses sorts de cercle sont toujours préparés`];
@@ -2609,6 +2616,10 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
           f.sortsPrepares = [...f.sortsPrepares, nom];
       } else if (/tradition|archetype|sous-classe|domaine|serment|cercle|college|patron|origine|voie|ecole|conclave|serment/.test(t) && !f.sousClasse) {
         f.sousClasse = String(c.valeur).trim();
+      } else {
+        // Autre choix (ennemi juré, terrain de prédilection, style de combat…) : gardé sur la fiche
+        const ligne = `${String(c.titre || "Choix").replace(/^(nouveau|nouvelle)\s+/i, "").replace(/^./, x => x.toUpperCase())} — ${String(c.valeur).trim()}`;
+        if (!(f.capacites || []).some(x => sansAccentsMJ(x) === sansAccentsMJ(ligne))) f.capacites = [...(f.capacites || []), ligne];
       }
     }
   }
@@ -2681,7 +2692,9 @@ function analyserOptionTexte(brut) {
   const ambiance = (brut.match(/Ambiance\s*\**\s*:\s*\**\s*([^\n\[]+)/i) || [])[1];
   let description = (brut.match(/\[narrateur\]([\s\S]*?)\[\/narrateur\]/i) || [])[1];
   if (!description) description = brut.replace(/Titre\s*\**\s*:[^\n]*\n?/i, "").replace(/Ambiance\s*\**\s*:[^\n\[]*/i, "");
-  return { titre: propre(titre) || "", ambiance: propre(ambiance) || "", description: propre(description) };
+  // Apostrophe perdue en route (« L Ennemi Ultime », « L Île d Abbaye ») : on la remet
+  const apostrophe = t => t.replace(/(^|[\s«(])([LlDd]) (?=[AEIOUYÉÈÊËÎÏÔÂÀHaeiouyéèêëîïôâàh])/g, "$1$2'");
+  return { titre: apostrophe(propre(titre) || ""), ambiance: propre(ambiance) || "", description: propre(description) };
 }
 
 // ---------- Préparation d'une nouvelle campagne ----------

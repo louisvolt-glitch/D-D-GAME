@@ -944,7 +944,7 @@ const EFFETS_EPUISEMENT = ["", "désavantage aux tests de caractéristique", "vi
 
 // ================= Sorts : noms du SRD 5.1 et listes de classe =================
 // Quelques sorts portent un autre nom dans le SRD ; ceux du seul Manuel des joueurs restent proposés (gérés par le MJ)
-const RENOMMAGES_SORTS = { "Épargner les mourants": "Stabilisation", "Éclair traçant": "Rayon traçant", "Fou rire de Tasha": "Fou rire",
+const RENOMMAGES_SORTS = { "Passer sans trace": "Passage sans trace", "Fouet d'épines": "Fouet épineux", "Fouet d’épines": "Fouet épineux", "Épargner les mourants": "Stabilisation", "Éclair traçant": "Rayon traçant", "Fou rire de Tasha": "Fou rire",
   "Disque flottant de Tenser": "Disque flottant", "Création ou destruction d'eau": "Création ou destruction d’eau",
   "Purification de nourriture et d'eau": "Purification de la nourriture et de l’eau" };
 const renommerSort = n => RENOMMAGES_SORTS[n] || n;

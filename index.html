@@ -513,8 +513,8 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=7afe592b"></script>
-<script src="web/regles.js?v=3a66c673"></script>
+<script src="web/moteur.js?v=10165e9b"></script>
+<script src="web/regles.js?v=deca2faf"></script>
 <script src="web/combat.js?v=f2531f47"></script>
 <script src="web/journal.js?v=191d9398"></script>
 <script src="web/grille.js?v=70e425cb"></script>
@@ -550,7 +550,7 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
   } else {
     (rep.notifications || []).forEach(n => html += `<div class="notif">${echapper(n)}</div>`);
     if (Partie.stockagePlein && !Partie.stockageSignale) { Partie.stockageSignale = true; html += `<div class="notif">⚠️ La mémoire de l'appareil est pleine : le début de l'historique a été raccourci. Archive les aventures terminées (Réglages › Sauvegardes).</div>`; }
-    if (rep.resultatsCombat?.length) html += `<div class="resultats-combat${!rep.attendJets && pauseNecessaire() ? " tour-ennemi" : ""}"><div class="titre">🎲 ${rep.attendJets ? "Dés lancés par la table" : "Tour des ennemis — dés lancés par la table"}</div><div class="lignes-res">${rep.resultatsCombat.map(htmlLigneDe).join("")}</div></div>`;
+    if (rep.resultatsCombat?.length) html += `<div class="resultats-combat${!rep.attendJets && pauseNecessaire() ? " tour-ennemi" : ""}"><div class="titre">🎲 ${!rep.attendJets && rep.resultatsCombat.some(l => Combat.ennemis().some(e => String(l).startsWith(e.nom + " ")) || /⟦PROTECTION/.test(l)) ? "Tour des ennemis — dés lancés par la table" : "Dés lancés par la table"}</div><div class="lignes-res">${rep.resultatsCombat.map(htmlLigneDe).join("")}</div></div>`;
     if (rep.bilanCombat) html += Journal.htmlBilan(rep.bilanCombat, echapper) + `<div class="notif">📜 Le détail du combat est dans le Carnet (onglet « Combats »).</div>`;
     html += htmlSegments(rep.segments);
   }
@@ -2808,7 +2808,11 @@ async function chargerGainsNiveau() {
     const srd = capacitesAuNiveau(niv.classeChoisie?.id || classesDeFiche(f)[0]?.id, niv.niveauClasse, f.sousClasse)
       .filter(c => !/^(amelioration de caracteristique|sorts)$/.test(sansAccents(c.nom)));
     const nomsSrd = srd.map(c => sansAccents(c.nom));
-    niv.gains = [...srd.map(c => `📘 ${resumeCapacite(c)}`), ...res.gains.filter(g => !nomsSrd.some(n => sansAccents(g).includes(n)))];
+    // Même capacité décrite par le MJ sous un autre nom (« Foulée terrestre » pour « Foulée tellurique ») : on ne la répète pas
+    const racines = t => new Set((sansAccents(t).match(/[a-z]{5,}/g) || []).slice(0, 30).map(m => m.slice(0, 5)));
+    const textesSrd = srd.map(c => racines(`${c.nom} ${c.texte || resumeCapacite(c)}`));
+    const doublon = g => { const r = racines(g); if (r.size < 3) return false; return textesSrd.some(t => { const n = [...r].filter(x => t.has(x)).length; return n >= 3 && n / r.size >= 0.35; }); };
+    niv.gains = [...srd.map(c => `📘 ${resumeCapacite(c)}`), ...res.gains.filter(g => !nomsSrd.some(n => sansAccents(g).includes(n)) && !(/^(capacite|nouvelle capacite)\b|^[^:]{3,40} :/i.test(sansAccents(g)) && !/emplacement|sorts? (connus|prepares)|bonus de maitrise|utilisations|attaque supplementaire/i.test(sansAccents(g)) && doublon(g)))];
     // Un choix « 2 sorts » devient deux questions successives
     if (niveauxAmelioration(niv.classeChoisie?.nom || f.classe).includes(niv.niveauClasse) && f.caracs) {
       [1, 2].forEach(rang => niv.questions.push({
@@ -2985,7 +2989,7 @@ async function ouvrirPreparation(nom) {
     const conseils = CONSEIL_SORTS[info.classe.id] || [], niveauxHier = new Set(liste.filter(x => actuels.includes(x.nom)).map(x => x.niveau));
     const conseille = x => actuels.includes(x.nom) || (x.niveau > 1 && !niveauxHier.has(x.niveau) && conseils.includes(x.nom));
     for (let k = 0; k < n; k++) niv.questions.push({ titre: "Sort préparé", rang: k + 1, total: n,
-      aide: `${info.classe.id === "magicien" ? "Il prépare, parmi les sorts de son grimoire," : `Un ${info.classe.nom.toLowerCase()} prépare, dans toute sa liste,`} ${n} sorts pour la journée (${NOMS_CARACS[info.carac]} + niveau). ⭐ = préparé hier (ou conseillé, pour un nouveau niveau de sorts).`,
+      aide: `${info.classe.id === "magicien" ? "Il prépare, parmi les sorts de son grimoire," : `Un ${info.classe.nom.toLowerCase()} prépare, dans toute sa liste,`} ${n} sorts pour la journée (${NOMS_CARACS[info.carac]} + ${info.classe.id === "paladin" ? "moitié du niveau de paladin" : "niveau"}). ⭐ = préparé hier (ou conseillé, pour un nouveau niveau de sorts).`,
       options: liste.map(x => ({ nom: x.nom, conseil: conseille(x), desc: [x.niveau ? `niveau ${x.niveau}` : "", DESC_SORTS[x.nom] || ""].filter(Boolean).join(" — ") })) });
     niv.etape = n ? "choix" : "erreur"; if (!n) niv.erreur = "Aucun sort à préparer.";
   } catch (e) { niv.etape = "erreur"; niv.erreur = e.message; }
@@ -3255,19 +3259,21 @@ function htmlInfoSort(s) {
 }
 (() => {
   const boite = document.createElement("div"); boite.id = "infoSort"; boite.setAttribute("aria-live", "polite"); document.body.appendChild(boite);
-  let actuel = null, minuterie = null;
+  let actuel = null, minuterie = null, ancre = null;
+  // L'élément sous la fiche a disparu (écran fermé, liste redessinée) : la fiche du sort s'en va aussi
+  setInterval(() => { if (actuel && (!ancre?.isConnected || !ancre.offsetParent)) cacher(); }, 600);
   const nomDe = el => el.dataset.sort || el.querySelector(".nom")?.textContent || "";
   const montrer = el => {
     const s = el && sortConnuSRD(nomDe(el));
     if (!s) { cacher(); return; }
     if (actuel === s) return;
-    actuel = s; boite.innerHTML = htmlInfoSort(s); boite.classList.add("visible");
+    actuel = s; ancre = el; boite.innerHTML = htmlInfoSort(s); boite.classList.add("visible");
     // Pas par-dessus la carte choisie : en haut si elle est en bas à droite
     const r = el.getBoundingClientRect();
     boite.style.bottom = r.bottom > innerHeight * .55 && r.right > innerWidth * .6 ? "auto" : "";
     boite.style.top = boite.style.bottom === "auto" ? "1.2vw" : "";
   };
-  const cacher = () => { actuel = null; boite.classList.remove("visible"); };
+  const cacher = () => { actuel = null; ancre = null; boite.classList.remove("visible"); };
   const cible = e => e.target?.closest?.("[data-sort], .carte-choix");
   document.addEventListener("focusin", e => { clearTimeout(minuterie); const el = cible(e); if (el) montrer(el); else cacher(); });
   document.addEventListener("mouseover", e => { const el = cible(e); if (el) { clearTimeout(minuterie); montrer(el); } });
