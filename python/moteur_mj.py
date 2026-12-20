@@ -289,7 +289,7 @@ DECORS_GENERIQUES = {
     "donjon": {"nom": "Couloir de donjon", "image": "un couloir de donjon en pierre, torches aux murs, toiles d'araignée, une lourde porte au fond"},
     "souterrain": {"nom": "Caverne géante", "image": "une immense caverne souterraine, champignons géants luminescents, lac noir, stalagmites"},
 }
-LISTE_DECORS = ", ".join(DECORS_GENERIQUES)
+LISTE_DECORS = ", ".join(f"{k} ({v['nom'].lower()})" for k, v in DECORS_GENERIQUES.items())
 
 # Décors des lieux des aventures officielles qui n'ont pas de carte : image assets/decors/<clé>.jpg ;
 # « secours » = décor générique affiché tant que l'image du lieu n'existe pas. Seuls les lieux de l'aventure en cours sont proposés au MJ.

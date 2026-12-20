@@ -1673,6 +1673,16 @@ function analyserReponse(brute) {
       if (sautes.length) Partie.d.noteMJ = [Partie.d.noteMJ, `Tour passé sans agir : ${sautes.join(", ")} (ordre d'initiative). Si c'est un oubli, fais-${sautes.length > 1 ? "les" : "le"} agir maintenant avant de continuer.`].filter(Boolean).join(" ");
     }
   }
+  // Début du combat : le MJ écrit [TOUR] avant de connaître l'initiative des ennemis (lancée par l'application).
+  // Des ennemis plus rapides que le personnage nommé jouent d'abord : on demande au MJ de les faire agir.
+  if (!ordre && ordreFin && tourDe && ficheParNom(Partie.d.fiches || [], tourDe)) {
+    const iT = ordreFin.findIndex(x => sansAccentsMJ(x.nom) === sansAccentsMJ(tourDe));
+    const avant = iT > 0 ? ordreFin.slice(0, iT).filter(x => { const e = Combat.trouver(x.nom); return e && e.pv > 0 && !(e.etats || []).some(t => /surpris|inconscient|paralys|etourdi|neutralis|endormi/i.test(sansAccentsMJ(t))); }) : [];
+    if (avant.length) {
+      const pt = ficheParNom(Partie.d.fiches || [], tourDe), it = ordreFin[iT].init;
+      resultatsCombat.push(`INITIATIVE : ${avant.map(x => `${x.nom} (${x.init})`).join(", ")} ${avant.length > 1 ? "sont plus rapides" : "est plus rapide"} que ${pt.nom} (${it}) : ${avant.length > 1 ? "ils agissent" : "il agit"} avant ${pt.nom}. Fais-${avant.length > 1 ? "les" : "le"} agir maintenant (déplacement, [ATTAQUE]…), dans l'ordre d'initiative, puis donne [TOUR] au personnage suivant`);
+    }
+  }
   // Le tour d'un personnage commence quand [TOUR] le nomme (ou le renomme après son tour fini) ; il dure jusqu'au suivant
   const fTour = ordreFin && tourDe && ficheParNom(Partie.d.fiches || [], tourDe);
   if (!ordreFin) Partie.d.tourPJ = null;

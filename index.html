@@ -508,14 +508,14 @@
   </form>
 </div>
 
-<script src="web/constantes.js?v=8e53f766"></script>
+<script src="web/constantes.js?v=85a732aa"></script>
 <script src="web/monstres.js?v=4fdeb775"></script>
 <script src="web/bestiaire.js?v=0d04feb9"></script>
-<script src="web/sorts.js?v=d6539444"></script>
+<script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=2591d511"></script>
+<script src="web/moteur.js?v=7afe592b"></script>
 <script src="web/regles.js?v=3a66c673"></script>
-<script src="web/combat.js?v=cf458a79"></script>
+<script src="web/combat.js?v=f2531f47"></script>
 <script src="web/journal.js?v=191d9398"></script>
 <script src="web/grille.js?v=70e425cb"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
@@ -705,6 +705,7 @@ function htmlLigneDe(x) {
   const cache = /⟦PROTECTION \d+⟧/.test(x) && typeof Combat.texteProtections === "function" && /⟦/.test(Combat.texteProtections(x));
   const t = typeof Combat.texteProtections === "function" ? Combat.texteProtections(x, true) : String(x);
   if (cache) return `<div class="ligne-de cache">${echapper(t)} : 🎲 <b>?</b></div>`;
+  if (/^INITIATIVE : /.test(t)) return `<div class="ligne-de">⚡ ${echapper(t.replace(/ Fais-[\s\S]*$/, ""))}</div>`;
   const cls = /COUP CRITIQUE|CRITIQUE AUTOMATIQUE/.test(t) ? "critique" : /→ (1 naturel, )?RATÉ|\bRATÉ\b|réussit|RÉUSSI/.test(t) ? "rate" : /TOUCHÉ|ÉCHEC|échoue/.test(t) ? "touche" : "";
   let h = echapper(t)
     .replace(/(COUP CRITIQUE|TOUCHÉ, CRITIQUE AUTOMATIQUE|1 naturel, RATÉ|TOUCHÉ|RATÉ|RÉUSSI|ÉCHEC)/g, '<span class="issue">$1</span>')

@@ -40,7 +40,8 @@ const Combat = {
       // « Capitaine Sigurd 1 » pour le seul « Capitaine Sigurd » (le MJ numérote un ennemi unique)
       || (/ 1$/.test(n) && !liste.some(e => sansAccentsC(e.nom) === n.replace(/ 1$/, " 2")) ? this.trouver(nom.replace(/\s*1$/, "")) : null) || null;
   },
-  vivants() { return this.ennemis().filter(e => e.pv > 0); },
+  // Un ennemi vaincu puis soigné par le groupe reste « Prisonnier » : il ne relance pas le combat
+  vivants() { return this.ennemis().filter(e => e.pv > 0 && !(e.etats || []).some(x => /^prisonnier/i.test(x))); },
   // Une réaction par round et par créature (registre partagé avec les attaques d'opportunité de la grille)
   reactionUtilisee(nom) { const r = Partie.d.reactions || {}; return sansAccentsC(nom) in r && r[sansAccentsC(nom)] === (Partie.d.round || 0); },
   utiliserReaction(nom) { (Partie.d.reactions ||= {})[sansAccentsC(nom)] = Partie.d.round || 0; },
@@ -442,7 +443,18 @@ Object.assign(Combat, {
     const autre = cible ? ficheParNom(Partie.d.fiches || [], cible) : null;
     // Effets appliqués par l'application
     if (/second souffle/i.test(cle)) { const r = lancerJetMJ({ nom: "soins", expr: `1d10+${niveauDe("guerrier")}` }); effet = ` ; 1d10+${niveauDe("guerrier")} = ${r.total} : ${this.soinsPJ(f, r.total)}`; }
-    if (/imposition des mains/i.test(cle)) effet = ` ; ${this.soinsPJ(autre || f, n)}`;
+    if (/imposition des mains/i.test(cle)) {
+      // Cible qui n'est pas un personnage (prisonnier, PNJ, créature) : on ne soigne pas le paladin à sa place
+      const creature = !autre && cible ? this.trouver(cible) : null;
+      if (autre || !cible) effet = ` ; ${this.soinsPJ(autre || f, n)}`;
+      else if (creature) {
+        const av = Math.max(0, creature.pv || 0);
+        creature.pv = Math.min(creature.pvMax || av + n, av + n);
+        if (creature.pv > 0) creature.etats = (creature.etats || []).filter(x => !/inconscient|mourant|stabilis/i.test(sansAccentsC(x)));
+        if (av <= 0 && creature.pv > 0) creature.etats = [...new Set([...(creature.etats || []), "Prisonnier"])];
+        effet = ` ; ${creature.nom} récupère ${creature.pv - av} PV : ${av} → ${creature.pv} PV${av <= 0 && creature.pv > 0 ? " (reprend conscience en PRISONNIER : il ne compte plus comme ennemi actif)" : ""}`;
+      } else effet = ` ; ${cible} récupère ${n} PV (le MJ raconte)`;
+    }
     // Souffle draconique (drakéide) : sauvegarde de chaque cible, dégâts lancés une fois, moitié en cas de réussite
     if (/souffle draconique/i.test(cle)) effet = this.souffleDraconique(f, cible);
     if (/inspiration bardique/i.test(cle) && autre) {
@@ -909,7 +921,7 @@ Object.assign(Combat, {
     const nomVoulu = sansAccentsC(s ? s.nom : renommerSort(nomSortDemande)).replace(/[’']/g, "'");
     const connu = !nomsFiche.length || nomsFiche.includes(nomVoulu);
     if (!connu) return { texte: `${f.nom} ne connaît pas le sort ${s ? s.nom : nomSortDemande} : lancement IMPOSSIBLE. Raconte-le et laisse le joueur choisir autre chose.` };
-    const niveauSort = s ? s.niveau : Math.max(0, parseInt(nivTxt, 10) || 1);
+    const niveauSort = s ? s.niveau : /^\s*\d+\s*$/.test(nivTxt ?? "") ? Math.max(0, parseInt(nivTxt, 10)) : 1;
     const toujours = (f.sorts || []).some(x => sansAccentsC(renommerSort(nomSort(x))).replace(/[’']/g, "'") === nomVoulu && /toujours prepare|tour de magie/i.test(sansAccentsC(x)));
     if (niveauSort > 0 && f.sortsPrepares?.length && infoPreparation(f) && !toujours && !f.sortsPrepares.map(x => sansAccentsC(renommerSort(x)).replace(/[’']/g, "'")).includes(nomVoulu) && !/rituel/i.test(option || ""))
       return { texte: `${f.nom} n'a pas préparé ${s ? s.nom : nomSortDemande} aujourd'hui : lancement IMPOSSIBLE (sorts préparés : ${f.sortsPrepares.join(", ")}).` };
