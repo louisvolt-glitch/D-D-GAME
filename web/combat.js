@@ -49,6 +49,20 @@ const Combat = {
   // [ENNEMIS] Gobelin ×3 ; Loup ; Klarg (Gobelours) [/ENNEMIS]
   ajouter(texte, notifications) {
     const ajoutes = [], inconnus = [];
+    // Le MJ recopie le même bloc [ENNEMIS] dans sa réponse suivante (repérés, puis combat) : ce sont les mêmes, pas des renforts
+    const cleBloc = sansAccentsC(texte).replace(/\s+/g, " ").trim();
+    if (cleBloc && cleBloc === Partie.d.dernierBlocEnnemis && this.vivants().length) {
+      const parties = texte.split(/[;\n]+/).map(x => x.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean);
+      const tousLa = parties.every(part => {
+        const mN = part.match(/^(.*?)\s*[×x*]\s*(\d+)/i) || part.match(/^(\d+)\s+(.*)$/);
+        const nombre = mN ? (/^\d+$/.test(mN[1]) ? +mN[1] : +mN[2]) : 1;
+        const nom = (mN ? (/^\d+$/.test(mN[1]) ? mN[2] : mN[1]) : part).replace(/\s*\(.*\)\s*$/, "").trim();
+        const vivants = this.vivants().filter(e => [e.nom, e.base, e.alias, e.modele].some(n => n && sansAccentsC(String(n)).replace(/\s+\d+$/, "").startsWith(sansAccentsC(nom)))).length;
+        return vivants >= nombre;
+      });
+      if (tousLa) return inconnus;
+    }
+    Partie.d.dernierBlocEnnemis = cleBloc;
     for (let part of texte.split(/[;\n]+/)) {
       part = part.replace(/^\s*[-•*]\s*/, "").trim();
       if (!part) continue;
@@ -956,7 +970,20 @@ Object.assign(Combat, {
     }
     // Emplacement de sort (rituel : aucun, mais 10 minutes de plus)
     let niv = niveauSort;
-    if (niveauSort > 0) {
+    // Sort déjà actif qu'on réutilise à un tour suivant (Appel de la foudre, Rayon de lune, Trait ensorcelé) : une action, sans emplacement
+    const relance = s && s.concentration && /^(appel de la foudre|rayon de lune|trait ensorcele)$/.test(sansAccentsC(s.nom))
+      && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`));
+    if (relance) {
+      niv = f.niveauConcentration || niveauSort;
+      lignes.push(`${f.nom} utilise de nouveau ${s.nom}, déjà actif (son action, aucun emplacement dépensé)`);
+      if (/^trait ensorcele$/.test(sansAccentsC(s.nom))) {
+        const c = this.trouver(String(ciblesTxt || "").split(/[,;&]| et /)[0]?.trim() || "");
+        const n = lancerJetMJ({ nom: "dégâts", expr: "1d12" }).total;
+        lignes.push(c ? this.degats(c.nom, n, "foudre", true).texte : `${String(ciblesTxt || "la cible").trim()} : ${n} dégâts de foudre (touché automatiquement)`);
+        return { texte: lignes.join(" ; ") };
+      }
+    }
+    if (niveauSort > 0 && !relance) {
       if (/rituel/i.test(option || "") && s?.rituel) lignes.push(`${f.nom} lance ${s.nom} comme un rituel (10 minutes de plus, sans emplacement)`);
       else {
         const e = this.lireEmplacements(f), voulu = Math.max(niveauSort, parseInt(nivTxt, 10) || niveauSort);
@@ -972,7 +999,8 @@ Object.assign(Combat, {
       }
     }
     // Concentration : un seul sort à la fois
-    if (s?.concentration) {
+    if (s?.concentration && !relance) {
+      f.niveauConcentration = niv;
       const ancien = (f.etats || []).find(e => /^concentration/i.test(e));
       f.etats = [...(f.etats || []).filter(e => !/^concentration/i.test(e)), `Concentration : ${s.nom}`];
       if (ancien) lignes.push(`${ancien.replace(/^concentration\s*:\s*/i, "")} prend fin (un seul sort de concentration à la fois)`);
