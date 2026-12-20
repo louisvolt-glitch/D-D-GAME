@@ -1671,15 +1671,27 @@ function analyserReponse(brute) {
       Partie.d.noteMJ = [Partie.d.noteMJ, `Ordre d'initiative complet, calculé par l'application : ${ordreFin.map(x => `${x.nom} (${x.init})`).join(", ")}. ${manquants.map(x => x.nom).join(", ")} manquai${manquants.length > 1 ? "ent" : "t"} dans ta liste [INITIATIVE] : reprends cet ordre et fais-${manquants.length > 1 ? "les" : "le"} agir à ${manquants.length > 1 ? "leur" : "son"} tour.`].filter(Boolean).join(" ");
     }
   }
-  // Tour d'un ennemi passé sans qu'il agisse (ni attaque, ni capacité, ni sort) : on le signale au MJ (oubli fréquent)
+  // Tours sautés : le MJ passe directement à [TOUR] Borin alors que d'autres (ennemis ou personnages) devaient jouer avant
+  // dans l'ordre d'initiative. Fréquent avec beaucoup d'ennemis : on lui demande de les faire jouer, dans l'ordre.
   if (ordreFin && tourDe && ancienTour && sansAccentsMJ(tourDe) !== sansAccentsMJ(ancienTour)) {
     const noms = ordreFin.map(x => x.nom), i = noms.findIndex(n => sansAccentsMJ(n) === sansAccentsMJ(ancienTour)), j = noms.findIndex(n => sansAccentsMJ(n) === sansAccentsMJ(tourDe));
     if (i >= 0 && j >= 0) {
       const passes = [];
       for (let k = (i + 1) % noms.length; k !== j; k = (k + 1) % noms.length) passes.push(noms[k]);
       const ontAgi = new Set([...brute.matchAll(/\[(ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi)].map(m => sansAccentsMJ(m[2].split("|")[0].trim())));
-      const sautes = passes.filter(n => { const e = Combat.trouver(n); return e && e.pv > 0 && !ontAgi.has(sansAccentsMJ(n)) && !(e.etats || []).some(x => /inconscient|paralys|etourdi|neutralis|petrifi|endormi|rendu/i.test(sansAccentsMJ(x))) && !new RegExp(sansAccentsMJ(n).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).test(sansAccentsMJ(brute)); });
-      if (sautes.length) Partie.d.noteMJ = [Partie.d.noteMJ, `Tour passé sans agir : ${sautes.join(", ")} (ordre d'initiative). Si c'est un oubli, fais-${sautes.length > 1 ? "les" : "le"} agir maintenant avant de continuer.`].filter(Boolean).join(" ");
+      const horsJeu = t => /inconscient|paralys|etourdi|neutralis|petrifi|endormi|rendu|surpris|stable|mort|prisonnier/i.test(sansAccentsMJ(t));
+      const sautes = passes.filter(n => {
+        const e = Combat.trouver(n);
+        if (e) return e.pv > 0 && !ontAgi.has(sansAccentsMJ(n)) && !(e.etats || []).some(horsJeu);
+        const f = ficheParNom(Partie.d.fiches || [], n);
+        return f && (f.pv ?? 1) > 0 && !(f.etats || []).some(horsJeu);
+      });
+      const cle = `${Partie.d.round || 0}|${sautes.join(",")}`;
+      if (sautes.length && Partie.d.dernierSaut !== cle) {
+        Partie.d.dernierSaut = cle;
+        const pjs = sautes.filter(n => ficheParNom(Partie.d.fiches || [], n));
+        resultatsCombat.push(`INITIATIVE : ${sautes.join(", ")} ${sautes.length > 1 ? "n'ont" : "n'a"} pas encore joué ce round (ordre d'initiative : ${noms.join(", ")}). Fais-${sautes.length > 1 ? "les" : "le"} jouer maintenant, dans cet ordre${pjs.length ? ` : pour un personnage, donne-lui [TOUR] et attends son action (le prochain est ${sautes[0]})` : `, puis donne [TOUR] à ${tourDe}`}`);
+      }
     }
   }
   // Début du combat : le MJ écrit [TOUR] avant de connaître l'initiative des ennemis (lancée par l'application).
