@@ -1290,9 +1290,12 @@ function extraireSuivi(texte, notifications) {
     }
     return "";
   });
+  // [SOINS] Borin | 20 puis [RESSOURCE] Imposition des mains | 20 | Borin : c'est le même soin, compté une seule fois
+  const soinsFaits = [];
   texte = texte.replace(bloc("SOINS"), (_, c) => {
     for (const ligne of c.split(/[;\n]+/)) {
       const [qui, n] = ligne.split("|").map(x => (x || "").trim());
+      if (qui) soinsFaits.push(`${sansAccentsMJ(qui)}|${parseInt(n, 10) || 0}`);
       const pj = ficheParNom(d.fiches, qui || ""), e = !pj && Combat.trouver(qui || "");
       if (pj) notifications.push(`💚 ${Combat.soinsPJ(pj, parseInt(n, 10) || 0)}`);
       else if (e) { e.pv = Math.min(e.pvMax, e.pv + (parseInt(n, 10) || 0)); notifications.push(`💚 ${e.nom} se soigne`); }
@@ -1352,7 +1355,10 @@ function extraireSuivi(texte, notifications) {
         if (notifications.length === avant) notifications.push(`📘 ${pj.nom} : Restauration arcanique déjà utilisée aujourd'hui ou aucun emplacement à récupérer (${pj.emplacements || "aucun"})`);
         continue;
       }
+      const dejaSoigne = /imposition des mains/i.test(nom) && qui2 ? soinsFaits.indexOf(`${sansAccentsMJ(qui2)}|${nombre}`) : -1;
+      const soigne = dejaSoigne >= 0 ? (ficheParNom(d.fiches, qui2) || Combat.trouver(qui2)) : null, pvAvant = soigne?.pv;
       const r = Combat.utiliserRessource(pj, nom, nombre, qui2);
+      if (r.ok && soigne) { soigne.pv = pvAvant; soinsFaits.splice(dejaSoigne, 1); r.texte = r.texte.replace(/ ; [^;]*$/, ` ; soin déjà compté par [SOINS] (${soigne.nom} : ${soigne.pv} PV)`); }
       if (r.ok && /fougue/i.test(nom)) { fougueCeTour.add(sansAccentsMJ(pj.nom)); const tp = Combat.tourEnCours(pj.nom); if (tp) tp.actionsMax = 2; }
       if (r.ok && /second souffle|^rage|ruse/i.test(sansAccentsMJ(nom))) Combat.utiliserAction(pj.nom, "bonus");
       // Souffle draconique : c'est l'action du tour, et le MJ doit raconter les sauvegardes et les dégâts calculés
