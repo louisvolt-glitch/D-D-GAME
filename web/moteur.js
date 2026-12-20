@@ -1157,11 +1157,16 @@ function extraireSuivi(texte, notifications) {
   });
   // [OBJET] Nom | + objet gagné ; - objet perdu [/OBJET]
   texte = texte.replace(bloc("OBJET"), (_, c) => {
-    const [nom, liste] = c.split("|").map(x => (x || "").trim());
-    const f = ficheParNom(d.fiches, nom);
-    if (!f || !liste) return "";
-    f.inventaire ||= [];
-    for (const brut of liste.split(/[;\n]/).map(x => x.trim()).filter(Boolean)) {
+    // Plusieurs personnages dans un même bloc : « Borin | - hache ; - hachettes ; Sylvaë | - arc long »
+    let f = null;
+    const elements = [];
+    for (const morceau of c.split(/[;\n]/).map(x => x.trim()).filter(Boolean)) {
+      const m = morceau.match(/^([^|]+?)\s*\|\s*(.*)$/);
+      if (m) { f = ficheParNom(d.fiches, m[1].trim()); if (f && m[2].trim()) elements.push([f, m[2].trim()]); }
+      else if (f) elements.push([f, morceau]);
+    }
+    for (const [f, brut] of elements) {
+      f.inventaire ||= [];
       const signe = /^[-−–]/.test(brut) ? -1 : 1, objet = brut.replace(/^[+\-−–]\s*/, "").trim();
       if (!objet) continue;
       if (signe > 0) { f.inventaire.push(objet); notifications.push(`🎒 ${f.nom} : + ${objet}`); continue; }
@@ -1635,6 +1640,14 @@ function analyserReponse(brute) {
   // Attaque supplémentaire : pas plus d'attaques qu'autorisé (+1 pour une attaque d'action bonus ; Fougue double l'action)
   const parPerso = {};
   aides.jets = aides.jets.filter(j => {
+    // Personnage neutralisé (paralysé, étourdi, inconscient, pétrifié…) : ni attaque ni sort, ni réaction
+    const fn = ficheParNom(Partie.d.fiches || [], j.perso);
+    const bloque = fn && (fn.etats || []).find(e => /paralys|etourdi|inconscient|petrifi|neutralis|endormi/i.test(sansAccentsMJ(e)));
+    if (bloque && /attaque|sort|degats|opportunit/i.test(sansAccentsMJ(j.nom)) && !/sauvegarde|mort/i.test(sansAccentsMJ(j.nom))) {
+      const msg = `${fn.nom} est ${bloque.toLowerCase()} : il ne peut ni attaquer ni lancer de sort (« ${j.nom} » annulé)`;
+      if (!resultatsCombat.some(x => x.startsWith(`${fn.nom} est ${bloque.toLowerCase()}`))) resultatsCombat.push(msg);
+      return false;
+    }
     // Réaction d'un personnage (attaque d'opportunité…) : une seule par round
     if (/opportunit|reaction/.test(sansAccentsMJ(j.nom))) {
       const fr = ficheParNom(Partie.d.fiches || [], j.perso);

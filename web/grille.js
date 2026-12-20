@@ -657,7 +657,24 @@ const Grille = {
             if (ch2?.atteint) secrete = cachees.find(o => ch2.cases.some((q, i) => i && this.portesCoupees(T, ch2.cases[i - 1].c - 0.5, ch2.cases[i - 1].r - 0.5, q.c - 0.5, q.r - 0.5).includes(o)) || ch2.cases.some(q => q.c === o.c && q.r === o.r));
           }
         }
-        notes.push(`${p.nom} ne peut pas atteindre l'endroit voulu (mur, porte verrouillée, vide ou dénivelé à escalader) : arrêt au plus près${secrete ? ` — le passage se fait par « ${secrete.nom} », pas encore découverte : si le récit la fait trouver et ouvrir, écris [PORTE] ${secrete.nom} | ouverte [/PORTE]` : ""}`);
+        // Porte ou grille verrouillée sur le chemin : on la nomme aussi (le MJ raconte souvent qu'on passe sans l'avoir ouverte)
+        let verrou = null;
+        if (T && !secrete && this.estPJ(p)) {
+          const fermees = T.objets.filter(o => o.type === "porte" && !(o.cache && !this.trouve(T, o)) && /verrou/.test(this.etatPorte(T, o) || ""));
+          if (fermees.length) {
+            const sauve = { ...(T.etat.portes || {}) };
+            T.etat.portes ||= {};
+            for (const o of fermees) T.etat.portes[o.id] = "ouverte";
+            const ch3 = this.chemin(T, A, B, phrase);
+            T.etat.portes = sauve;
+            // La première porte verrouillée rencontrée le long du chemin (la plus proche du personnage)
+            if (ch3?.atteint) for (let i = 0; i < ch3.cases.length && !verrou; i++) {
+              const q = ch3.cases[i];
+              verrou = fermees.find(o => (i && this.portesCoupees(T, ch3.cases[i - 1].c - 0.5, ch3.cases[i - 1].r - 0.5, q.c - 0.5, q.r - 0.5).includes(o)) || (q.c === o.c && q.r === o.r)) || null;
+            }
+          }
+        }
+        notes.push(`${p.nom} ne peut pas atteindre l'endroit voulu (mur, porte verrouillée, vide ou dénivelé à escalader) : arrêt au plus près${secrete ? ` — le passage se fait par « ${secrete.nom} », pas encore découverte : si le récit la fait trouver et ouvrir, écris [PORTE] ${secrete.nom} | ouverte [/PORTE]` : ""}${verrou ? ` — le chemin est barré par « ${verrou.nom} », VERROUILLÉE : ${p.nom} reste de ce côté tant qu'elle n'est pas ouverte (clé, crochetage, force…) ; quand le récit l'ouvre, écris [PORTE] ${verrou.nom} | ouverte [/PORTE]` : ""}`);
       }
       const d = cases ? cases[cases.length - 1].cout : this.distance(ancien, p, nomCarte);
       if (!d) continue;

@@ -940,6 +940,8 @@ Object.assign(Combat, {
     if (niveauSort > 0 && f.sortsPrepares?.length && infoPreparation(f) && !toujours && !f.sortsPrepares.map(x => sansAccentsC(renommerSort(x)).replace(/[’']/g, "'")).includes(nomVoulu) && !/rituel/i.test(option || ""))
       return { texte: `${f.nom} n'a pas préparé ${s ? s.nom : nomSortDemande} aujourd'hui : lancement IMPOSSIBLE (sorts préparés : ${f.sortsPrepares.join(", ")}).` };
     if (penalitesArmure(f).nonMaitrisee) return { texte: `${f.nom} porte une armure qu'il ne maîtrise pas : il ne peut pas lancer de sort.` };
+    const neutralise = (f.etats || []).find(e => /paralys|etourdi|inconscient|petrifi|neutralis|endormi/i.test(sansAccentsC(e)));
+    if (neutralise) return { texte: `${f.nom} est ${neutralise.toLowerCase()} : il ne peut pas lancer de sort. Aucun emplacement dépensé.` };
     // Marque du chasseur / Maléfice déjà actifs : on DÉPLACE la marque sur une nouvelle cible (action bonus, sans emplacement)
     if (s && /^(marque du chasseur|malefice)$/.test(sansAccentsC(s.nom)) && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`))) {
       const cible = this.trouver(String(ciblesTxt || "").split(/[,;&]| et /)[0]?.trim() || "");
