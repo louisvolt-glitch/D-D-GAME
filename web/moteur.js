@@ -1169,10 +1169,20 @@ function extraireSuivi(texte, notifications) {
       f.inventaire ||= [];
       const signe = /^[-−–]/.test(brut) ? -1 : 1, objet = brut.replace(/^[+\-−–]\s*/, "").trim();
       if (!objet) continue;
-      if (signe > 0) { f.inventaire.push(objet); notifications.push(`🎒 ${f.nom} : + ${objet}`); continue; }
+      if (signe > 0) {
+        f.inventaire.push(objet); notifications.push(`🎒 ${f.nom} : + ${objet}`);
+        const ca = sansAccentsMJ(objet);
+        if (d.objetsRetires) d.objetsRetires = d.objetsRetires.filter(x => !(x.nom === f.nom && (sansAccentsMJ(x.objet) === ca || ca.includes(sansAccentsMJ(x.objet)) || sansAccentsMJ(x.objet).includes(ca))));
+        continue;
+      }
       const cle = sansAccentsMJ(objet), i = f.inventaire.findIndex(o => sansAccentsMJ(o) === cle) >= 0 ? f.inventaire.findIndex(o => sansAccentsMJ(o) === cle)
         : f.inventaire.findIndex(o => sansAccentsMJ(o).includes(cle) || cle.includes(sansAccentsMJ(o)));
-      if (i >= 0) { f.inventaire.splice(i, 1); notifications.push(`🎒 ${f.nom} : − ${objet}`); }
+      if (i >= 0) {
+        const retire = f.inventaire.splice(i, 1)[0]; notifications.push(`🎒 ${f.nom} : − ${objet}`);
+        // Objet durable retiré (confisqué, volé, laissé) : on s'en souvient pour le jour où le récit le rend
+        if (!/potion|fiole|parchemin|ration|antitoxine|torche|flasque|huile|baie|herbe|piece|munition|bougie|craie|eau benite/.test(cle))
+          d.objetsRetires = [...(d.objetsRetires || []).filter(x => !(x.nom === f.nom && x.objet === retire)), { nom: f.nom, objet: retire, tour: d.tours || 0 }].slice(-30);
+      }
     }
     return "";
   });
@@ -1392,6 +1402,14 @@ function extraireSuivi(texte, notifications) {
     return "";
   });
   texte = texte.replace(/\[(PORTE|DECOUVERTE|LUMIERE|DESAMORCE)\][\s\S]*?\[\/\1\]/gi, "");   // déjà lus par la grille
+  // [MILIEU] sous l'eau [/MILIEU] / [MILIEU] hors de l'eau [/MILIEU] : règles du combat sous-marin
+  texte = texte.replace(/\[MILIEU\]([\s\S]*?)\[\/MILIEU\]/gi, (_, c) => {
+    const x = sansAccentsMJ(c);
+    const sous = /sous l.eau|immerg|sous-marin|subaquatique/.test(x) && !/hors de l.eau|emerg|a l.air|surface/.test(x);
+    if (sous !== !!d.sousLEau) notifications.push(sous ? "🌊 Sous l'eau : feu réduit de moitié, armes inadaptées désavantagées" : "🌬️ Hors de l'eau");
+    d.sousLEau = sous;
+    return "";
+  });
   texte = texte.replace(bloc("EPUISEMENT"), (_, c) => {
     for (const ligne of c.split(/[;\n]+/)) {
       const [qui, n] = ligne.split("|").map(x => (x || "").trim());
@@ -1540,6 +1558,21 @@ function rappelButin(brute) {
   const phrases = recit.split(/[.!?\n]+/).filter(p => verbe.test(p) && objet.test(p));
   if (phrases.length) Partie.d.noteMJ = [Partie.d.noteMJ, "BUTIN : ta dernière réponse décrit des objets ou de l'or récupérés par le groupe sans bloc [OBJET] ni [PO]. Si les personnages les ont bien pris, ajoute maintenant les blocs [OBJET] Nom | + objet [/OBJET] et [PO] Nom | +n [/PO] (une seule fois)."].filter(Boolean).join(" ");
 }
+// Le récit rend au groupe son équipement confisqué, mais les fiches ne l'ont pas récupéré : on liste au MJ ce qui manque encore
+function rappelConfisques(brute) {
+  const d = Partie.d;
+  const manquants = (d.objetsRetires || []).filter(x => { const f = ficheParNom(d.fiches, x.nom); return f && f.pv > 0 && !(f.inventaire || []).some(o => sansAccentsMJ(o) === sansAccentsMJ(x.objet)); });
+  if (!manquants.length) return;
+  const recit = sansAccentsMJ(brute.replace(/\[[A-Z_]+\][\s\S]*?\[\/[A-Z_]+\]/g, " "));
+  const verbe = /(recuper|retrouv|reprend|repren|empoign|rendu|rend |restitu|recouvr|remet la main|s.equip)/;
+  const objet = /\b(armes?|equipements?|affaires|effets|acier|haches?|hachettes?|arcs?|epees?|armures?|sacs?|boucliers?|batons?|dagues?|marteaux?|masses?|lances?|arbaletes?|carquois|cimeterres?|rapieres?|focaliseurs?|grimoires?|symboles? sacres?)\b/;
+  if (!recit.split(/[.!?\n]+/).some(p => verbe.test(p) && objet.test(p))) return;
+  const parNom = {};
+  for (const x of manquants) (parNom[x.nom] ||= []).push(x.objet);
+  const liste = Object.entries(parNom).map(([n, o]) => `${n} (${o.join(", ")})`).join(" ; ");
+  const exemple = Object.entries(parNom).map(([n, o]) => `${n} | ${o.map(x => "+ " + x).join(" ; ")}`).join(" ; ");
+  d.noteMJ = [d.noteMJ, `ÉQUIPEMENT CONFISQUÉ : ta dernière réponse dit que le groupe récupère ses affaires, mais ces objets retirés plus tôt ne sont pas revenus sur les fiches : ${liste}. Pour ceux que les personnages ont vraiment repris, écris maintenant [OBJET] ${exemple} [/OBJET] (une seule fois, sans redire le récit).`].filter(Boolean).join(" ");
+}
 // Le récit fait passer une nuit ou des jours (voyage, attente) sans [REPOS] : les personnages se reposent normalement en chemin
 function rappelRepos(brute) {
   if (/\[REPOS\]/i.test(brute) || Combat.vivants().length) return;
@@ -1579,7 +1612,7 @@ function analyserReponse(brute) {
   // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
   brute = brute.replace(/\[FIN_COMBAT\](?!\s*\[\/FIN_COMBAT\])/gi, "[FIN_COMBAT] [/FIN_COMBAT]");
   const notifications = [];
-  rappelButin(brute); rappelRepos(brute); rappelCarte(brute);
+  rappelButin(brute); rappelConfisques(brute); rappelRepos(brute); rappelCarte(brute);
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
   resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set(); if (typeof Combat.viderCoups === "function") Combat.viderCoups();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
@@ -2005,7 +2038,7 @@ function consignesCombat() {
 - États (à terre, aveuglé, empoisonné, entravé, paralysé, étourdi, inconscient, invisible, effrayé, agrippé, charmé…) : [ETAT] Varga | +À terre ; Gobelin 2 | -Aveuglé [/ETAT]. L'application en tire l'avantage, le désavantage, les échecs automatiques et les coups critiques automatiques : n'écris pas toi-même « avec avantage » quand il vient d'un état.
 - Ressources de classe (Rage, Second souffle, Fougue, points de ki, Imposition des mains, Inspiration bardique, Canalisation divine, Forme sauvage, points de sorcellerie, Souffle draconique…) : à chaque utilisation, [RESSOURCE] Varga | Rage [/RESSOURCE] (avec « | 5 » pour 5 points). L'application refuse si la ressource est épuisée ; les restants sont dans "ressources" des fiches.
 - Épuisement : [EPUISEMENT] Varga | 1 [/EPUISEMENT] (−1 pour en retirer).
-- LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
+- LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour). Quand le groupe se retrouve entièrement sous l'eau (plongée, salle inondée), écris [MILIEU] sous l'eau [/MILIEU], et [MILIEU] hors de l'eau [/MILIEU] quand il en ressort : l'application applique alors les règles du combat sous-marin (feu réduit de moitié, armes inadaptées désavantagées ; sans respiration aquatique, compte le souffle). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
 - CAPACITÉS DE CLASSE appliquées par l'application : Second souffle ([RESSOURCE] Varga | Second souffle) soigne 1d10 + niveau ; Imposition des mains ([RESSOURCE] Lorien | Imposition des mains | 5 | Varga) soigne la cible ; Inspiration bardique ([RESSOURCE] Lorien | Inspiration bardique | Varga) donne le dé à la cible, ajouté à son prochain jet raté ; Fougue ([RESSOURCE] Varga | Fougue) permet une action de plus ; Souffle draconique ([RESSOURCE] Vyrra | Souffle draconique | Cible 1, Cible 2) : l'application fait les sauvegardes des cibles et applique les dégâts, ne demande AUCUN jet. "attaquesParAction" (Attaque supplémentaire) limite les jets d'attaque d'une action Attaquer. Attaque sournoise : ajoutée automatiquement aux dégâts quand le roublard avait l'avantage ; si c'est grâce à un allié au contact de la cible, écris « sournoise » dans le nom du jet de dégâts. Châtiment divin : écris « + châtiment divin niv. 2 » dans le nom du jet de dégâts du paladin ; l'application dépense l'emplacement et ajoute les dés radiants. Critique amélioré du Champion, Critique brutal du barbare, arts martiaux du moine et style Arme à deux mains sont aussi appliqués.
 - Les bonus d'attaque et les dés de dégâts d'armes sont recalculés par l'application d'après la fiche : nomme l'arme dans le jet (« Attaque à la hache à deux mains »).
 - ARMURE PORTÉE : la CA vient de "armurePortee" et "bouclier" de la fiche, pas de tout l'inventaire. Quand un personnage enfile, retire ou change d'armure (1 à 10 minutes selon l'armure, pas en combat) ou prend / range son bouclier (une action) : [EQUIPER] Varga | Cotte de mailles | bouclier [/EQUIPER], ou « aucune armure », « sans bouclier ». Une armure non maîtrisée donne le désavantage aux attaques et aux jets de Force et de Dextérité, et empêche de lancer des sorts ; une armure lourde sans la Force requise réduit la vitesse de 3 m.
@@ -2189,7 +2222,8 @@ function avecEtat(prompt) {
   const morts = fiches.filter(f => (f.etats || []).some(e => /^mort$/i.test(e))), vivantsPJ = fiches.filter(f => !morts.includes(f));
   const vie = morts.length ? `\n[PERSONNAGES MORTS — établi par l'application, définitif] ${morts.map(f => f.nom).join(", ")} : ${morts.length > 1 ? "ils sont morts" : "il est mort"}. Dis-le clairement dans le récit (jamais « disparu » ou « introuvable ») ; ${morts.length > 1 ? "ils n'agissent" : "il n'agit"} plus et ne parle${morts.length > 1 ? "nt" : ""} plus. Seule une magie de résurrection peut changer cela.${vivantsPJ.length ? ` Tous les autres personnages sont VIVANTS : ${vivantsPJ.map(f => `${f.nom} (${(f.pv ?? 0) > 0 ? `${f.pv} PV` : "0 PV, inconscient, pas mort"})`).join(", ")}.` : ""}` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${defaite}${vie}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
+  const milieu = Partie.d.sousLEau ? "\nMILIEU : le groupe est SOUS L'EAU (règles du combat sous-marin appliquées par l'application). Écris [MILIEU] hors de l'eau [/MILIEU] dès qu'il en sort." : "";
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Relecture : mots anglais glissés dans le récit ----------
@@ -2398,7 +2432,7 @@ async function jouerTour(prompt, action) {
 }
 
 // ---------- Mémoire longue : chronique et « Précédemment dans… » ----------
-const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
+const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
 const lignesHistorique = () => Partie.d.historique.split("\n").filter(Boolean);
 const toursNonResumes = () => lignesHistorique().slice(Partie.d.chroniqueLignes || 0).filter(l => l.startsWith("MJ:")).length;
 let chroniqueEnCours = null;
@@ -2469,7 +2503,7 @@ Réponds UNIQUEMENT par du JSON valide, sans texte autour, sur ce modèle :
   const gains = Array.isArray(res?.gains) ? res.gains : [];
   const idClasse = (classe ? (typeof REGLES !== "undefined" && REGLES.classes.find(c => sansAccentsMJ(c.nom) === sansAccentsMJ(classe))?.id) : null)
     || (typeof classesDeFiche === "function" && classesDeFiche(fiche)[0]?.id) || "";
-  filtrerOptionsSorts(choix, idClasse, niveauClasse || niveau);
+  filtrerOptionsSorts(choix, idClasse, niveauClasse || niveau, fiche);
   limiterSortsAppris(fiche, choix, niveauClasse || niveau, classe, gains);
   return { gains, choix };
 }
@@ -2483,7 +2517,8 @@ function terrainCercle(valeur) {
 // Le nom est-il un vrai sort (SRD ou liste de l'application) ?
 function estSortConnu(valeur) {
   if (typeof DESC_SORTS === "undefined") return true;
-  const n = sansAccentsMJ(String(valeur || "").replace(/\s*\(.*\)\s*$/, "")).replace(/[’']/g, "'");
+  const brut = String(valeur || "").replace(/\s*\(.*\)\s*$/, "").trim();
+  const n = sansAccentsMJ(typeof renommerSort === "function" ? renommerSort(brut) : brut).replace(/[’']/g, "'");
   return Object.keys(DESC_SORTS).some(k => sansAccentsMJ(k).replace(/[’']/g, "'") === n);
 }
 // Druide du Cercle de la Terre : ses sorts de cercle (niveaux 3, 5, 7, 9) sont ajoutés « toujours préparé »
@@ -2519,20 +2554,31 @@ function niveauSortMax(id, n) {
 }
 // Choix de sorts proposés par le modèle : seulement des sorts de la classe et d'un niveau accessible
 // (un rôdeur de niveau 5 se voyait proposer Passe-muraille, un sort de magicien de niveau 5)
-function filtrerOptionsSorts(choix, id, niveauClasse) {
+function filtrerOptionsSorts(choix, id, niveauClasse, fiche = null) {
   if (typeof SORTS_SRD === "undefined" || !id) return;
   const nomClasse = { rodeur: "rôdeur" }[id] || id, max = niveauSortMax(id, niveauClasse);
   const cle = t => sansAccentsMJ(String(t || "").replace(/\s*\(.*?\)\s*$/, "").split(" — ")[0]).replace(/[’']/g, "'");
+  const canon = t => typeof renommerSort === "function" ? renommerSort(String(t || "").replace(/\s*\(.*?\)\s*$/, "").split(" — ")[0].trim()) : t;
   const index = new Map(SORTS_SRD.map(x => [cle(x.nom), x]));
+  const connus = new Set((fiche?.sorts || []).map(x => cle(canon(typeof nomSort === "function" ? nomSort(x) : x))));
   for (let i = 0; i < choix.length; i++) {
     const t = sansAccentsMJ(choix[i].titre || ""), tour = /tour/.test(t);
     if (!/\bsorts?\b|tours? de magie/.test(t) || !Array.isArray(choix[i].options)) continue;
-    choix[i].options = choix[i].options.filter(o => {
-      const s = index.get(cle(o.nom));
-      if (!s) return true;                                   // sort inconnu du SRD (livre) : on laisse
-      if (!s.classes.includes(nomClasse)) return false;
-      return tour ? s.niveau === 0 : s.niveau >= 1 && s.niveau <= Math.max(1, max);
-    });
+    const accessible = s => s.classes.includes(nomClasse) && (tour ? s.niveau === 0 : s.niveau >= 1 && s.niveau <= Math.max(1, max));
+    // Chaque option ramenée au nom exact de la liste de l'application ; un sort qu'elle ne connaît pas est retiré
+    // (sinon ses règles ne seraient pas appliquées et il ne serait pas reconnu au lancement)
+    const vus = new Set();
+    choix[i].options = choix[i].options.map(o => {
+      const s = index.get(cle(canon(o.nom)));
+      return s && accessible(s) && !connus.has(cle(s.nom)) && !vus.has(s.nom) && vus.add(s.nom) ? { ...o, nom: s.nom } : null;
+    }).filter(Boolean);
+    // Trop peu d'options valables : on complète avec des sorts de la classe que le personnage n'a pas encore
+    const voulu = Math.max(4, (+choix[i].nombre || 1) + 2);
+    if (choix[i].options.length < voulu) {
+      const ajout = SORTS_SRD.filter(s => accessible(s) && !connus.has(cle(s.nom)) && !vus.has(s.nom))
+        .sort((a, b) => b.niveau - a.niveau || a.nom.localeCompare(b.nom)).slice(0, voulu - choix[i].options.length);
+      choix[i].options.push(...ajout.map(s => ({ nom: s.nom, desc: `niveau ${s.niveau || "0 (tour de magie)"} — ${(DESC_SORTS?.[s.nom] || s.texte || "").split(/(?<=\.)\s/)[0].slice(0, 140)}` })));
+    }
     if (!choix[i].options.length) choix.splice(i--, 1);
   }
 }
@@ -2586,6 +2632,7 @@ function marquerConseils(fiche, choix, classe = null) {
 async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = null) {
   const f = ficheParNom(Partie.d.fiches, nom);
   let ameliorations = "";
+  const avantNiveau = f ? photoAvantNiveau(f) : null;
   if (f) {
     const classesAvant = classesDeFiche(f).map(c => ({ ...c }));   // avant de changer le niveau total
     f.niveau = niveau; f.pvMax = (f.pvMax || 0) + gainPV; f.pv = (f.pv || 0) + gainPV;
@@ -2639,7 +2686,7 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
         f.capacites = [...(f.capacites || []), `${c.titre} — ${String(c.valeur).trim()}`]; continue;
       }
       if (/tour(s)? de magie/.test(t) || /\bsort/.test(t)) {
-        const nom = String(c.valeur).trim(), deja = (f.sorts || []).some(x => sansAccentsMJ(nomSort(x)) === sansAccentsMJ(nom));
+        const nom = typeof renommerSort === "function" ? renommerSort(String(c.valeur).trim()) : String(c.valeur).trim(), deja = (f.sorts || []).some(x => sansAccentsMJ(nomSort(x)) === sansAccentsMJ(nom));
         if (!deja) f.sorts = [...(f.sorts || []), /tour(s)? de magie/.test(t) ? `${nom} (tour de magie)` : nom];
         // Lanceur qui prépare (clerc, druide…) : le sort choisi à ce niveau est aussi préparé tant qu'il reste de la place
         const info = !/tour(s)? de magie/.test(t) && typeof infoPreparation === "function" && infoPreparation(f);
@@ -2669,11 +2716,76 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
   if (f) normaliserEmplacements(f);
   const attendu = f ? { niveau, pv: f.pv, pvMax: f.pvMax, desVie: f.desVie, classes: f.classes, classe: f.classe,
     ...(f.caracs && choixFaits.some(c => c.carac) ? { caracs: { ...f.caracs } } : {}) } : null;
-  const rep = await actionDirecte(`[MONTÉE DE NIVEAU VALIDÉE] ${nom} passe au niveau ${niveau}${classeNiveau && f?.classes?.length > 1 ? ` (${f.classe})` : ""} : points de vie maximum ${f?.pvMax ?? "?"}. Choix du joueur : ${choix}. Mets à jour sa fiche complète dans le bloc [FICHES] (niveau, capacités, sorts, emplacements, bonus de maîtrise), félicite-le en une ou deux phrases, puis reprends l'aventure là où elle en était.`);
+  // D'autres montées de niveau attendent ce personnage (remplaçant qui monte au niveau du groupe…) :
+  // fiche mise à jour en silence, sans récit, pour que l'histoire n'avance pas à chaque niveau
+  const encore = Partie.d.niveauxEnAttente.some(x => sansAccentsMJ(x.nom) === sansAccentsMJ(nom));
+  let rep;
+  if (encore && f) {
+    const brut = await demanderIA(`Tu tiens les fiches d'une partie de Donjons et Dragons 5e (Manuel des joueurs, termes de la version française). ${nom} passe au niveau ${niveau}${classeNiveau && f.classes?.length > 1 ? ` (${f.classe})` : ""} : points de vie maximum ${f.pvMax}. Choix du joueur : ${choix}.
+Fiche actuelle (JSON) : ${JSON.stringify(f)}
+Renvoie UNIQUEMENT sa fiche complète mise à jour (capacités, sorts, bonus de maîtrise des compétences et sauvegardes) dans un bloc [FICHES] [ { … } ] [/FICHES]. Aucun récit, aucun autre bloc.`);
+    const notifs = [];
+    extraireSuivi(((brut || "").match(/\[FICHES\][\s\S]*?\[\/FICHES\]/i) || [""])[0], notifs);
+    rep = { silencieux: true };
+  } else rep = await actionDirecte(`[MONTÉE DE NIVEAU VALIDÉE] ${nom} passe au niveau ${niveau}${classeNiveau && f?.classes?.length > 1 ? ` (${f.classe})` : ""} : points de vie maximum ${f?.pvMax ?? "?"}. Choix du joueur : ${choix}. Mets à jour sa fiche complète dans le bloc [FICHES] (niveau, capacités, sorts, emplacements, bonus de maîtrise), félicite-le en une ou deux phrases, puis rends la main aux joueurs dans la MÊME scène, sans faire avancer l'histoire : aucun nouvel événement, déplacement, ennemi ni combat ; même carte, mêmes positions, mêmes suggestions qu'avant.`);
   // Les points de vie et le niveau calculés par l'application font foi, même si le MJ s'est trompé
   const g = attendu && ficheParNom(Partie.d.fiches, nom);
-  if (g) { Object.assign(g, attendu); normaliserEmplacements(g); Partie.sauver(); }
+  if (g) { Object.assign(g, attendu); normaliserEmplacements(g); ajusterApresNiveau(g, avantNiveau); Partie.sauver(); }
   return rep;
+}
+
+// État de la fiche juste avant une montée de niveau (pour calculer ce que le niveau ajoute)
+function photoAvantNiveau(f) {
+  let emp = null;
+  try { emp = emplacementsMax(f); } catch (e) {}
+  return { niveau: +f.niveau || 1, caracs: { ...(f.caracs || {}) }, competences: [...(f.competences || [])], sauvegardes: [...(f.sauvegardes || [])],
+    empMax: emp, emplacements: String(f.emplacements || ""), ressources: JSON.parse(JSON.stringify(f.ressources || {})) };
+}
+// Après la montée de niveau (et la fiche renvoyée par le MJ), l'application recalcule ce qui suit des règles :
+// - compétences et sauvegardes maîtrisées : modificateur + bonus de maîtrise du nouveau niveau (double pour une expertise) ;
+// - un emplacement ou une utilisation de plus (2/3 → 3/4) s'ajoute aussi à ce qui reste, au lieu d'être perdu.
+function ajusterApresNiveau(f, avant) {
+  if (!avant) return;
+  const bmA = bonusMaitrise(avant.niveau), bmN = bonusMaitrise(+f.niveau || 1);
+  const caracSauv = Object.fromEntries(Object.entries(NOMS_CARACS).map(([k, v]) => [sansAccentsMJ(v), k]));
+  const caracComp = Object.fromEntries(Object.entries(COMP_CARAC).map(([k, v]) => [sansAccentsMJ(k), v]));
+  const recalculer = (anciennes, actuelles, table) => {
+    const liste = [...(actuelles || [])];
+    for (const ligne of anciennes) {
+      const m = String(ligne).match(/^\s*(.+?)\s*([+\-−]\s*\d+)\s*$/);
+      if (!m) continue;
+      const nom = m[1].trim(), c = table[sansAccentsMJ(nom)];
+      if (!c || avant.caracs[c] == null || f.caracs?.[c] == null) continue;
+      const part = parseInt(m[2].replace(/[−\s]/g, x => x === "−" ? "-" : ""), 10) - modificateur(avant.caracs[c]);
+      const mult = part === bmA ? 1 : part === 2 * bmA ? 2 : 0;
+      if (!mult) continue;
+      const val = modificateur(f.caracs[c]) + mult * bmN, texte = `${nom} ${val >= 0 ? "+" : ""}${val}`;
+      const i = liste.findIndex(x => sansAccentsMJ(String(x)).startsWith(sansAccentsMJ(nom)));
+      if (i >= 0) liste[i] = texte; else liste.push(texte);
+    }
+    return liste;
+  };
+  if (avant.competences.length) f.competences = recalculer(avant.competences, f.competences, caracComp);
+  if (avant.sauvegardes.length) f.sauvegardes = recalculer(avant.sauvegardes, f.sauvegardes, caracSauv);
+  // Emplacements : ceux qui restaient avant la montée, plus ceux que le niveau ajoute
+  let max = null;
+  try { max = emplacementsMax(f); } catch (e) {}
+  if (max?.niveaux) {
+    const restants = {};
+    for (const m of avant.emplacements.matchAll(/niv(?:eau|\.)?\s*(\d)\s*:\s*(\d+)/gi)) restants[+m[1]] = +m[2];
+    const ancien = avant.empMax?.niveaux || [];
+    const parties = max.niveaux.map((n, i) => {
+      const a = ancien[i] || 0, r = i + 1 in restants && a ? Math.min(n, restants[i + 1] + Math.max(0, n - a)) : n;
+      return `niv. ${i + 1} : ${r}/${n}`;
+    });
+    const pacte = String(f.emplacements || "").match(/pacte[^·]*/i);
+    f.emplacements = [...parties, ...(pacte ? [pacte[0].trim()] : [])].join(" · ");
+  }
+  // Ressources (Conduit divin 1/2 → 2/2 au niveau 6…) : l'utilisation gagnée est disponible
+  for (const [k, r] of Object.entries(f.ressources || {})) {
+    const a = avant.ressources[k];
+    if (a && r && +r.max > +a.max) r.reste = Math.min(+r.max, (+a.reste || 0) + (+r.max - +a.max));
+  }
 }
 
 

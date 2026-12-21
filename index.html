@@ -513,9 +513,9 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=36580ca9"></script>
-<script src="web/regles.js?v=deca2faf"></script>
-<script src="web/combat.js?v=093f859d"></script>
+<script src="web/moteur.js?v=43998c17"></script>
+<script src="web/regles.js?v=092b8429"></script>
+<script src="web/combat.js?v=b8524610"></script>
 <script src="web/journal.js?v=191d9398"></script>
 <script src="web/grille.js?v=843e1040"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
@@ -1250,7 +1250,7 @@ async function lancerJetGuide(i) {
   let av = 0, echecAuto = false, critAuto = false;
   if (type === "attaque") {
     const distance = j.distance ?? /\b(arc|arbalete|fronde|flechette|distance|lance|jette|trait|rayon|decharge|projectile)\b/.test(sansAccents(j.nom));
-    const m = Combat.modificateursAttaque(f, ennemi, distance);
+    const m = Combat.modificateursAttaque(f, ennemi, distance, (f && typeof calculerAttaque === "function" && calculerAttaque(f, j.nom)?.arme) || j.nom);
     av = m.av; critAuto = m.critAuto; if (m.raisons.length) notes.push(m.raisons.join(", "));
     if (m.aide && f) Combat.consommerAide(f);   // l'aide d'un allié ne sert qu'une fois
     // Grille : allonge et portée (sorts : vérifiés au lancement)
@@ -2949,7 +2949,12 @@ function dessinerNiveau() {
       $("ecranNiveau").classList.remove("ouvert");
       occupe = true; cacherGuide(); statut(attenteHtml("Le Maître du Jeu met à jour la fiche…"));
       enPause = false;
-      try { const rep = await validerNiveau(niv.nom, niv.niveau, niv.gainPV, niv.reponses.filter(x => !x.ignorer), Options.multiclasse() ? niv.classeChoisie?.id : null); statut(""); await afficher(rep, `${niv.nom} passe au niveau ${niv.niveau}`); }
+      try {
+        const rep = await validerNiveau(niv.nom, niv.niveau, niv.gainPV, niv.reponses.filter(x => !x.ignorer), Options.multiclasse() ? niv.classeChoisie?.id : null);
+        // Niveau intermédiaire (d'autres niveaux attendent ce personnage) : pas de récit, la scène ne bouge pas
+        if (rep?.silencieux) statut(`⭐ ${echapper(niv.nom)} est maintenant niveau ${niv.niveau} : continue avec le niveau suivant.`);
+        else { statut(""); await afficher(rep, `${niv.nom} passe au niveau ${niv.niveau}`); }
+      }
       catch (err) { statut(""); afficher({ type: "erreur", message: err.message }); afficherGuide(Partie.d.dernier?.aides); }
       // Fiches du groupe (niveau, PV) et bande d'aide (montées de niveau des autres personnages) redessinées
       finally { occupe = false; try { afficherGroupe(); afficherGuide(Partie.d.dernier?.aides); } catch { } if (!zoneOuverte()) (premierJetEnAttente() || $("guide").querySelector(".niveau") || $("parler")).focus(); }

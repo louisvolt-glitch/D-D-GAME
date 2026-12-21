@@ -945,9 +945,21 @@ const EFFETS_EPUISEMENT = ["", "désavantage aux tests de caractéristique", "vi
 // ================= Sorts : noms du SRD 5.1 et listes de classe =================
 // Quelques sorts portent un autre nom dans le SRD ; ceux du seul Manuel des joueurs restent proposés (gérés par le MJ)
 const RENOMMAGES_SORTS = { "Passer sans trace": "Passage sans trace", "Fouet d'épines": "Fouet épineux", "Fouet d’épines": "Fouet épineux", "Épargner les mourants": "Stabilisation", "Éclair traçant": "Rayon traçant", "Fou rire de Tasha": "Fou rire",
-  "Disque flottant de Tenser": "Disque flottant", "Création ou destruction d'eau": "Création ou destruction d’eau",
+  "Disque flottant de Tenser": "Disque flottant", "Sphère résiliente d'Otiluke": "Sphère résiliente", "Sphère résiliente d’Otiluke": "Sphère résiliente", "Sphère enflammée": "Sphère de feu", "Création ou destruction d'eau": "Création ou destruction d’eau",
   "Purification de nourriture et d'eau": "Purification de la nourriture et de l’eau" };
-const renommerSort = n => RENOMMAGES_SORTS[n] || n;
+// Nom de sort écrit par le MJ → nom de la liste de l'application : alias connus, puis sans le nom du mage
+// qui l'a créé (« Sphère résiliente d'Otiluke » → « Sphère résiliente », « Main de Bigby » → « Main »… si ce sort existe)
+let INDEX_NOMS_SORTS = null;
+const renommerSort = n => {
+  const r = RENOMMAGES_SORTS[n] || n;
+  if (typeof SORTS_SRD === "undefined" || !r) return r;
+  const cle = t => sansAccentsRegles(String(t)).replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
+  INDEX_NOMS_SORTS ||= new Map(SORTS_SRD.map(s => [cle(s.nom), s.nom]));
+  const k = cle(r);
+  if (INDEX_NOMS_SORTS.has(k)) return INDEX_NOMS_SORTS.get(k);
+  const sans = k.replace(/\s+(?:de |d')\s*[a-z-]+$/, "");
+  return sans !== k && INDEX_NOMS_SORTS.has(sans) ? INDEX_NOMS_SORTS.get(sans) : r;
+};
 const sortsSRDDeClasse = (id, niveau) => (typeof SORTS_SRD !== "undefined" ? SORTS_SRD : [])
   .filter(s => s.niveau === niveau && s.classes.includes(id === "rodeur" ? "rôdeur" : id)).map(s => s.nom);
 const parNomFr = (a, b) => a.localeCompare(b, "fr");

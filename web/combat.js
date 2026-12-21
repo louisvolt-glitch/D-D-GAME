@@ -133,6 +133,7 @@ const Combat = {
     };
     if (concerne(m.immunites)) { n = 0; note = " (immunisé)"; }
     else if (concerne(m.resistances)) { n = Math.floor(n / 2); note = " (résistance : moitié)"; }
+    else if (this.feuSousLEau(type)) { n = Math.floor(n / 2); note = " (sous l'eau : feu réduit de moitié)"; }
     else if (concerne(m.vulnerabilites)) { n *= 2; note = " (vulnérable : double)"; }
     const avant = e.pv;
     e.pv = Math.max(0, e.pv - n);
@@ -252,7 +253,7 @@ const Combat = {
   reductionPJ(f, n, type) {
     const t = sansAccentsC(type || "").replace(/s$/, "");
     const resist = [...(f.resistances || []), ...((f.etats || []).some(e => /^rage$/i.test(e)) ? ["contondant", "perforant", "tranchant"] : [])].map(x => sansAccentsC(x).replace(/s$/, ""));
-    return t && resist.some(x => t.startsWith(x) || x.startsWith(t)) ? Math.floor(n / 2) : n;
+    return (t && resist.some(x => t.startsWith(x) || x.startsWith(t))) || this.feuSousLEau(type) ? Math.floor(n / 2) : n;
   },
   // Pour le MJ : liste des monstres disponibles et profils des ennemis présents
   contexte() {
@@ -302,9 +303,30 @@ const niveauEpuisement = c => +(c?.epuisement || 0);
 Object.assign(Combat, {
   // Avantage / désavantage d'une attaque selon les états de l'attaquant et de la cible
   // → { av: -1 | 0 | 1, raisons: [], critAuto }
-  modificateursAttaque(attaquant, cible, distance) {
+  // Combat sous l'eau (Guide du maître) : attaquant sans vitesse de nage naturelle désavantagé au corps à corps,
+  // sauf dague, javeline, épée courte, lance ou trident ; à distance, désavantage sauf arbalète, filet ou arme de jet
+  // (javeline, lance, trident, fléchette). Les sorts ne sont pas concernés.
+  nageur(cr) {
+    if (!cr) return false;
+    const m = cr.modele ? this.modele(cr.modele) : null;
+    if (m) return /nage|swim/i.test(JSON.stringify(m.vitesse || m.vitesses || ""));
+    return /triton|elfe de mer|kenku aquatique|homme-poisson|vitesse de nage/i.test(`${cr.peuple || ""} ${(cr.capacites || []).join(" ")} ${cr.vitesse || ""}`);
+  },
+  modSousLEau(attaquant, distance, arme) {
+    if (!Partie.d.sousLEau || !arme) return null;
+    const x = sansAccentsC(arme);
+    if (this.sort(arme) || /\bsort\b|rayon|decharge|trait de feu|flamme sacree|projectile magique|arme spirituelle/.test(x)) return null;
+    if (distance) return /arbalete|filet|javeline|fletchette|flechette|trident|\blance\b(?! d.arcon)|crossbow|net|javelin|dart|spear/.test(x) ? null : "sous l'eau : arme à distance inadaptée";
+    if (this.nageur(attaquant)) return null;
+    return /dague|javeline|epee courte|trident|\blance\b(?! d.arcon)|dagger|javelin|shortsword|spear/.test(x) ? null : "sous l'eau : arme inadaptée (sans vitesse de nage)";
+  },
+  // Sous l'eau, toute créature immergée résiste au feu
+  feuSousLEau(type) { return !!Partie.d.sousLEau && /^feu/.test(sansAccentsC(type || "")); },
+  modificateursAttaque(attaquant, cible, distance, arme = "") {
     const plus = [], moins = [];
     const a = attaquant?.etats, c = cible?.etats;
+    const eau = this.modSousLEau(attaquant, distance, arme);
+    if (eau) moins.push(eau);
     if (aEtat(a, "aveugle")) moins.push("attaquant aveuglé");
     if (aEtat(a, "empoisonne")) moins.push("attaquant empoisonné");
     if (aEtat(a, "aterre")) moins.push("attaquant à terre");
@@ -347,6 +369,7 @@ Object.assign(Combat, {
     let note = "";
     const resist = [...(f.resistances || []), ...(aEtat(f.etats, "rage") ? ["contondant", "perforant", "tranchant"] : [])].map(x => sansAccentsC(x).replace(/s$/, ""));
     if (t && resist.some(x => t.startsWith(x) || x.startsWith(t))) { n = Math.floor(n / 2); note += " (résistance : moitié)"; }
+    else if (this.feuSousLEau(type)) { n = Math.floor(n / 2); note += " (sous l'eau : feu réduit de moitié)"; }
     if ((f.pv ?? 0) <= 0) {
       if (aEtat(f.etats, "inconscient") || /stable/i.test((f.etats || []).join(" "))) {
         const m = f.jetsMort ||= { succes: 0, echecs: 0 };
@@ -823,7 +846,7 @@ Combat.attaque = function (texte) {
   if (refus) return { texte: [...lignes, refus].join(" ; ") };
   const f = ficheParNom(Partie.d.fiches || [], cible || "");
   const distance = /a distance/.test(sansAccentsC(a.attaque.type)) && !/corps a corps/.test(sansAccentsC(a.attaque.type));
-  const mods = this.modificateursAttaque(e, f, distance);
+  const mods = this.modificateursAttaque(e, f, distance, `${a.nom} ${fr(a)}`);
   const avMJ = /desavantage/.test(sansAccentsC(mode)) ? -1 : /avantage/.test(sansAccentsC(mode)) ? 1 : 0;
   const sources = [avMJ, mods.av].filter(Boolean);
   const av = sources.includes(1) && sources.includes(-1) ? 0 : (sources[0] || 0);
