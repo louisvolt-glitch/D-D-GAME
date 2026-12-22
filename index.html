@@ -100,6 +100,7 @@
   .accueil { align-items:center; justify-content:center; text-align:center; background:radial-gradient(ellipse at center, #2a2016 0%, var(--fond) 70%); }
   .accueil h1 { font-size:min(3.6vw,5.6vh); margin-bottom:.2em; }
   .accueil .sous-titre { font-size:min(1.5vw,2.7vh); }
+  .accueil .version { font-size:min(1.15vw,2.1vh); color:var(--doux); margin:.7em 0 0; }
   /* Tailles limitées aussi par la hauteur : le menu tient à l'écran même avec un bouton de plus (rappel de sauvegarde) */
   .menu { display:flex; flex-direction:column; gap:min(1.1vw,1.3vh); width:min(52vw,900px); margin-top:min(1.5vw,1.8vh); }
   .menu button { font-size:min(1.9vw,2.6vh); padding:min(1.1vw,1.2vh) 2vw; text-align:left; white-space:normal; }
@@ -326,6 +327,7 @@
   <h1>🐉 Table D&amp;D</h1>
   <p class="sous-titre">Le Maître du Jeu vous attend.</p>
   <div class="menu" id="menuAccueil"></div>
+  <p class="version" id="versionTable"></p>
   <div class="statut-ecran"></div>
 </div>
 
@@ -3152,6 +3154,28 @@ function fermerFinAventure() {
   $("parler").focus();
 }
 
+// Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
+const VERSION_TABLE = "22 décembre 2026 à 16 h 56 #6b9e4aad";
+// Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
+async function verifierVersion() {
+  const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
+  e.textContent = `Version du ${date}`;
+  if (!/^http/.test(location.protocol)) return;
+  try {
+    const page = await fetch(`${location.origin}${location.pathname}?verif=${Date.now()}`, { cache: "no-store" }).then(r => r.ok ? r.text() : "");
+    const enLigne = (page.match(/^const VERSION_TABLE = "([^"]+)"/m) || [])[1];
+    if (!enLigne) return;
+    if (enLigne === VERSION_TABLE) { e.textContent = `✅ À jour · version du ${date}`; return; }
+    e.textContent = `⚠️ Version du ${date} · une autre version est en ligne`;
+    if (!ouvert("ecranAccueil") || $("menuMaj")) return;
+    $("menuAccueil").insertAdjacentHTML("afterbegin", `<button type="button" id="menuMaj">🔄 Mettre à jour<small>Version du ${echapper(enLigne.replace(/\s*#.*$/, ""))} · les campagnes et les clés sont gardées</small></button>`);
+    $("menuMaj").addEventListener("click", async () => {
+      e.textContent = "🔄 Mise à jour…";
+      try { await fetch(location.href.split("#")[0], { cache: "reload" }); } catch {}
+      location.reload();
+    });
+  } catch { /* pas de connexion : on garde seulement la date */ }
+}
 function ouvrirAccueil() {
   fermerEcrans();
   // Pause : le narrateur se tait tout de suite ; la musique du menu reprend
@@ -3187,6 +3211,7 @@ function ouvrirAccueil() {
   $("menuReglages").addEventListener("click", () => ouvrirReglages());
   $("menuAide").addEventListener("click", () => ouvrirAide());
   $("ecranAccueil").classList.add("ouvert");
+  verifierVersion();
   ($("continuer") || $("menuNouvelle")).focus();
 }
 
