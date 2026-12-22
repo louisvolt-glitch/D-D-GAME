@@ -1841,7 +1841,9 @@ Object.assign(Grille, {
         // « zone=Council Hall » : le nom du lieu lui-même (nom de la carte) désigne sa salle principale
         const nomLieu = sansAccentsG(nomCarte.replace(/\.[a-z]+$/, "").replace(/^[a-z]+_/, "").replace(/_/g, " "));
         const vise = sansAccentsG(o.zone || o.salle).replace(/[_-]/g, " ");
-        const z = this.trouverZone(T, o.zone || o.salle) || (nomLieu.length > 4 && (vise.includes(nomLieu) || nomLieu.includes(vise)) ? T.objets.find(x => x.type === "zone") : null);
+        // « zone=Salle », « salle commune », « intérieur »… : un nom générique désigne la salle principale (1re zone de la carte)
+        const generique = /^(la |le |l')?(grande salle|salle commune|salle principale|salle|piece principale|interieur|rez de chaussee|taverne|auberge|entree|hall)$/.test(vise.trim());
+        const z = this.trouverZone(T, o.zone || o.salle) || ((nomLieu.length > 4 && (vise.includes(nomLieu) || nomLieu.includes(vise))) || generique ? T.objets.find(x => x.type === "zone") : null);
         // Seule zone de la carte (toute l'auberge, tout le navire…) : un pion déjà sur la carte n'a pas à bouger
         // (sinon il partait vers l'étiquette de la zone, parfois dans une chambre, en ouvrant des portes)
         const zoneUnique = z && T.objets.filter(ob => ob.type === "zone").length === 1;

@@ -513,11 +513,11 @@
 <script src="web/bestiaire.js?v=0d04feb9"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=43998c17"></script>
+<script src="web/moteur.js?v=f0eead01"></script>
 <script src="web/regles.js?v=092b8429"></script>
 <script src="web/combat.js?v=b8524610"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=843e1040"></script>
+<script src="web/grille.js?v=630c7760"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
@@ -1898,6 +1898,9 @@ function repondre(valeur) {
     c.tirage = tirage.map(t => t.total); c.tirageDetail = tirage.map(t => `${t.total} (${t.des.join(", ")})`);
     statut(`🎲 4d6 par caractéristique : ${c.tirageDetail.join(" · ")}`);
   }
+  // « Peu importe » pour homme ou femme : tiré tout de suite, pour que les questions (il/elle), les idées de noms,
+  // le portrait et le récit du MJ parlent tous du même personnage
+  if (q.etape === "genre" && valeur === "hasard") valeur = Portraits.hasard(Portraits.PHYSIQUE.genre)[0];
   c[q.etape] = valeur;
   prep.q++;
   dessinerQuestion();

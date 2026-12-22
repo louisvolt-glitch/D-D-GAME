@@ -1340,6 +1340,18 @@ function extraireSuivi(texte, notifications) {
         // Durée : « Effrayé (fin du prochain tour de Gobelin 1) », « Paralysé (sauvegarde Sagesse DD 13) », « Empoisonné (1 minute) »
         const duree = !retirer && Combat.dureeEtat(cible, ch);
         if (duree) ch = duree;
+        // Charmé : par qui (on ne peut pas attaquer celui qui nous charme) ; chant de harpie et effets semblables :
+        // la cible charmée est aussi neutralisée (ni action ni réaction) tant que dure le charme
+        if (/^charm/.test(cle)) {
+          cible.etats = cible.etats.filter(e => !/^neutralise \(charme/.test(sansAccentsMJ(e)));
+          if (!retirer) {
+            const neutralise = Combat.vivants().find(e => /charme[e]?s?[^"]{0,400}neutralise/.test(sansAccentsMJ(JSON.stringify(Combat.modele?.(e.modele) || ""))));
+            const nomme = (ch.match(/\((?:par |de )?([^)]+)\)/i) || [])[1];
+            const auteur = nomme && Combat.trouver(nomme.trim()) ? Combat.trouver(nomme.trim()).nom : neutralise?.nom;
+            if (auteur && !/\(/.test(ch)) ch = `${ch} (par ${auteur})`;
+            if (neutralise && ficheParNom(d.fiches, cible.nom)) cible.etats.push(`Neutralisé (charmé par ${auteur || neutralise.nom})`);
+          }
+        }
         if (!retirer) cible.etats.push(ch.charAt(0).toUpperCase() + ch.slice(1));
         // Un sort ou un effet (« Armure du mage », « Bénédiction ») n'est pas un adjectif : « est sous l'effet de… »
         const effet = typeof Combat !== "undefined" && Combat.sort(ch.split(" (")[0]);
@@ -1352,6 +1364,15 @@ function extraireSuivi(texte, notifications) {
     }
     return "";
   });
+  // Le charme d'une créature vaincue (harpie tuée…) prend fin, et la neutralisation qui va avec
+  for (const f of d.fiches || []) {
+    const auteur = (f.etats || []).map(e => (String(e).match(/^charm\S*\s*\((?:par |de )?([^)]+)\)/i) || [])[1]).find(Boolean);
+    const e = auteur && Combat.trouver(auteur.trim());
+    if (auteur && Combat.vivants().length + (d.ennemis || []).length && (!e || (e.pv ?? 1) <= 0)) {
+      f.etats = f.etats.filter(x => !/^charm|^neutralise \(charme/.test(sansAccentsMJ(x)));
+      notifications.push(`✅ ${f.nom} n'est plus charmé (${auteur} est hors de combat)`);
+    }
+  }
   // « Stable » n'a de sens qu'à 0 PV : un personnage soigné dans la même réponse ([SOINS] lu avant [ETAT]) ne l'est plus
   for (const f of d.fiches || []) if ((f.pv ?? 0) > 0 && (f.etats || []).some(e => /^stable$/i.test(e))) f.etats = f.etats.filter(e => !/^stable$/i.test(e));
   // [RESSOURCE] Varga | Rage [| 1] [/RESSOURCE] ; nombre négatif = récupérer
@@ -1677,8 +1698,16 @@ function analyserReponse(brute) {
     const fn = ficheParNom(Partie.d.fiches || [], j.perso);
     const bloque = fn && (fn.etats || []).find(e => /paralys|etourdi|inconscient|petrifi|neutralis|endormi/i.test(sansAccentsMJ(e)));
     if (bloque && /attaque|sort|degats|opportunit/i.test(sansAccentsMJ(j.nom)) && !/sauvegarde|mort/i.test(sansAccentsMJ(j.nom))) {
-      const msg = `${fn.nom} est ${bloque.toLowerCase()} : il ne peut ni attaquer ni lancer de sort (« ${j.nom} » annulé)`;
-      if (!resultatsCombat.some(x => x.startsWith(`${fn.nom} est ${bloque.toLowerCase()}`))) resultatsCombat.push(msg);
+      const etat = bloque.charAt(0).toLowerCase() + bloque.slice(1);
+      const msg = `${fn.nom} est ${etat} : il ne peut ni attaquer ni lancer de sort (« ${j.nom} » annulé)`;
+      if (!resultatsCombat.some(x => x.startsWith(`${fn.nom} est ${etat}`))) resultatsCombat.push(msg);
+      return false;
+    }
+    // Charmé : on ne peut pas attaquer celui qui nous charme (ni le viser d'un sort offensif)
+    const charme = fn && (fn.etats || []).map(e => (String(e).match(/^charm\S*\s*\((?:par |de )?([^)]+)\)/i) || [])[1]).find(Boolean);
+    if (charme && j.cible && /attaque|sort|degats|opportunit/i.test(sansAccentsMJ(j.nom)) && sansAccentsMJ(j.cible) === sansAccentsMJ(charme)) {
+      const msg = `${fn.nom} est charmé par ${charme} : il ne peut pas l'attaquer (« ${j.nom} » annulé)`;
+      if (!resultatsCombat.includes(msg)) resultatsCombat.push(msg);
       return false;
     }
     // Réaction d'un personnage (attaque d'opportunité…) : une seule par round
