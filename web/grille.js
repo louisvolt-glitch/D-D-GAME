@@ -815,12 +815,19 @@ const Grille = {
     Partie.d.mouvements = {};
   },
 
+  // Ennemis que ce combattant voit d'où il est (pour que le MJ choisisse une cible possible au lieu de redemander la même)
+  enVue(nom) {
+    try {
+      const vus = this.hostiles(nom, this.carte().positions).filter(h => this.ligneDeVue(nom, h.nom).vue).map(h => h.nom);
+      return vus.length ? ` — d'où il est, il voit : ${vus.join(", ")}` : " — d'où il est, il ne voit aucun ennemi : il doit d'abord se déplacer";
+    } catch (e) { return ""; }
+  },
   // Portée d'une attaque d'arme : { impossible, desavantage, texte }
   porteeArme(attaquant, cible, nomArme, distanceArme) {
     const d = this.entre(attaquant, cible);
     if (d == null) return null;
     const ldv = this.ligneDeVue(attaquant, cible);
-    if (!ldv.vue) return { impossible: true, texte: ldv.etage ? `${attaquant} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${attaquant} ne voit pas ${cible} (mur ou porte fermée entre eux)` };
+    if (!ldv.vue) return { impossible: true, texte: ldv.etage ? `${attaquant} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${attaquant} ne voit pas ${cible} (mur ou porte fermée entre eux)${this.enVue(attaquant)}` };
     const res = this._porteeArme(attaquant, cible, nomArme, distanceArme, d);
     if (res && !res.impossible && ldv.abri) { res.abri = 2; res.texte += " ; cible derrière un obstacle : demi-abri (+2 CA)"; }
     return res;
@@ -844,7 +851,7 @@ const Grille = {
   porteeSort(lanceur, cible, porteeTexte) {
     const d = this.entre(lanceur, cible);
     if (d == null || !porteeTexte) return null;
-    if (sansAccentsG(lanceur) !== sansAccentsG(cible)) { const l = this.ligneDeVue(lanceur, cible); if (!l.vue) return l.etage ? `${lanceur} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${lanceur} ne voit pas ${cible} (mur ou porte fermée entre eux)`; }
+    if (sansAccentsG(lanceur) !== sansAccentsG(cible)) { const l = this.ligneDeVue(lanceur, cible); if (!l.vue) return l.etage ? `${lanceur} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${lanceur} ne voit pas ${cible} (mur ou porte fermée entre eux)${this.enVue(lanceur)}`; }
     const t = sansAccentsG(porteeTexte);
     // « personnelle (cône de 4,50 m) » : la zone part du lanceur ; « personnelle » seule : pas de cible à vérifier
     const max = /contact/.test(t) ? 1.5 : parseFloat((t.match(/(\d+(?:,\d+)?)\s*m\b/) || [])[1]?.replace(",", ".") || "NaN");

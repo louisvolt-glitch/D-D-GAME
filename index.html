@@ -510,14 +510,14 @@
 
 <script src="web/constantes.js?v=85a732aa"></script>
 <script src="web/monstres.js?v=4fdeb775"></script>
-<script src="web/bestiaire.js?v=0d04feb9"></script>
+<script src="web/bestiaire.js?v=1de7024d"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=f0eead01"></script>
+<script src="web/moteur.js?v=86c54a13"></script>
 <script src="web/regles.js?v=092b8429"></script>
-<script src="web/combat.js?v=b8524610"></script>
+<script src="web/combat.js?v=be2e3aab"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=630c7760"></script>
+<script src="web/grille.js?v=859bbb8c"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
@@ -1391,8 +1391,13 @@ async function lancerJetGuide(i) {
     res.verdict = { bon: false, texte: "Aucun dégât", pourMJ: `AUCUN DÉGÂT : l'attaque de ${j.perso} n'a pas touché, ce jet de dégâts est sans effet` };
   } else if (ennemi && type === "degats") {
     if (Partie.d.touchesEnAttente?.[cle] > 0) Partie.d.touchesEnAttente[cle]--;
-    const typeDegats = j.typeDegats || (j.nom.match(/\b(feu|froid|foudre|tonnerre|acide|poison|nécrotiques?|radiants?|force|psychiques?|contondants?|perforants?|tranchants?)\b/i) || [])[1] || "";
-    const d = Combat.degats(ennemi.nom, res.total, typeDegats, /magique/i.test(j.nom));
+    // Type de dégâts : nommé dans le jet, sinon celui de l'arme du personnage (une hache tranche, un poing frappe…),
+    // pour que résistances et immunités s'appliquent (une nuée résiste aux coups)
+    const fArme = ficheParNom(Partie.d.fiches || [], j.perso);
+    const calcArme = !j.typeDegats && fArme && !Combat.sort(j.nom.replace(/^d[ée]g[âa]ts\s*(de|d'|—|-)?\s*/i, "").trim()) ? calculerAttaque(fArme, j.nom) : null;
+    const typeDegats = j.typeDegats || (j.nom.match(/\b(feu|froid|foudre|tonnerre|acide|poison|nécrotiques?|radiants?|force|psychiques?|contondants?|perforants?|tranchants?)\b/i) || [])[1] || calcArme?.type || "";
+    const magiqueArme = calcArme && /\+\s*\d/.test((fArme.inventaire || []).find(o => sansAccents(o).includes(sansAccents(calcArme.arme || "#"))) || "");
+    const d = Combat.degats(ennemi.nom, res.total, typeDegats, /magique/i.test(j.nom) || magiqueArme);
     if (d) { res.verdict = { bon: true, texte: d.e.pv > 0 ? `${d.e.nom} est touché${d.note}` : `${d.e.nom} est hors de combat !`, pourMJ: d.texte }; Partie.sauver(); afficherEnnemis(); }
   }
   // DD fixé par le MJ avant le jet : l'application tranche (règle maison : 20 et 1 naturels décisifs)

@@ -425,7 +425,7 @@ Object.assign(Combat, {
       return { bon: false, texte: `${f.nom} a déjà fait son jet contre la mort ce round`, pourMJ: `AUCUN EFFET : ${f.nom} a déjà fait son jet contre la mort pour ce tour ; le suivant viendra au début de son prochain tour, après celui des ennemis` };
     m.marque = marque;
     let texte;
-    if (res.naturel === 20) { f.pv = 1; f.etats = (f.etats || []).filter(e => !/inconscient|stable/i.test(e)); delete f.jetsMort; return { bon: true, texte: "20 naturel : il reprend 1 PV et se relève !", pourMJ: "20 naturel : il reprend 1 PV et se relève" }; }
+    if (res.naturel === 20) { f.pv = 1; f.etats = (f.etats || []).filter(e => !/inconscient|stable/i.test(e)); delete f.jetsMort; (Partie.d.releves ||= {})[f.nom] = true; return { bon: true, texte: "20 naturel : il reprend 1 PV et se relève !", pourMJ: "20 naturel : il reprend 1 PV et se relève (déjà appliqué par l'application : pas de [SOINS])" }; }
     if (res.naturel === 1) { m.echecs += 2; texte = "1 naturel : deux échecs"; }
     else if (res.total >= 10) { m.succes++; texte = "Succès"; }
     else { m.echecs++; texte = "Échec"; }
@@ -452,7 +452,10 @@ Object.assign(Combat, {
     const cap = (f.capacites || []).find(c => /^souffle draconique/i.test(c)) || "";
     const m = cap.match(/\(([^,()]+),\s*sauvegarde\s+(FOR|DEX|CON|INT|SAG|CHA)\s+DD\s*(\d+),\s*(\d+d\d+)/i);
     const niv = f.niveau || 1, prof = 2 + Math.floor((niv - 1) / 4);
-    const type = (m ? m[1] : "feu").trim().toLowerCase();
+    // Sans précision sur la fiche : le type vient de l'ascendance (« Drakéide (noir) » → acide)
+    const couleur = (sansAccentsC(`${f.peuple || ""} ${f.sousRace || ""}`).match(/\b(noir|cuivre|bleu|bronze|airain|or|rouge|argent|blanc|vert)\b/) || [])[1];
+    const parCouleur = { noir: "acide", cuivre: "acide", bleu: "foudre", bronze: "foudre", airain: "feu", or: "feu", rouge: "feu", argent: "froid", blanc: "froid", vert: "poison" };
+    const type = (m ? m[1] : parCouleur[couleur] || "feu").trim().toLowerCase();
     const carac = m ? m[2].toUpperCase() : (/froid|poison/.test(type) ? "CON" : "DEX");
     const dd = m ? +m[3] : 8 + modificateur(f.caracs?.CON ?? 10) + prof;
     const des = `${niv >= 16 ? 5 : niv >= 11 ? 4 : niv >= 6 ? 3 : 2}d6`;
@@ -921,6 +924,11 @@ Object.assign(Combat, {
     // Tour de magie : plus de dés aux niveaux 5, 11 et 17 (la Décharge occulte crée plutôt des rayons en plus)
     if (s.niveau === 0 && m && s.tourDeMagie && !/decharge occulte/.test(sansAccentsC(s.nom))) { const k = this.paliersTour(f); des = `${+m[1] * k}d${m[2]}${m[3]}`; }
     if (s.parNiveau && niv > s.niveau) des += `+${(niv - s.niveau) * +s.parNiveau.split("d")[0]}d${s.parNiveau.split("d")[1]}`;
+    // Décharge agonisante (manifestation occulte) : + modificateur de Charisme aux dégâts de chaque rayon
+    if (f && /decharge occulte/.test(sansAccentsC(s.nom)) && /decharge agonisante|agonizing blast/.test(sansAccentsC((f.capacites || []).join(" ")))) {
+      const cha = modificateur(f.caracs?.CHA ?? 10);
+      if (cha > 0) des += `+${cha}`;
+    }
     return des;
   },
   paliersTour(f) { const n = f.niveau || 1; return n >= 17 ? 4 : n >= 11 ? 3 : n >= 5 ? 2 : 1; },

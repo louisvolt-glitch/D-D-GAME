@@ -1312,6 +1312,8 @@ function extraireSuivi(texte, notifications) {
       const [qui, n] = ligne.split("|").map(x => (x || "").trim());
       if (qui) soinsFaits.push(`${sansAccentsMJ(qui)}|${parseInt(n, 10) || 0}`);
       const pj = ficheParNom(d.fiches, qui || ""), e = !pj && Combat.trouver(qui || "");
+      // 20 naturel au jet contre la mort : l'application a déjà rendu 1 PV ; le [SOINS] 1 du MJ qui raconte ce réveil ne compte pas deux fois
+      if (pj && d.releves?.[pj.nom] && (parseInt(n, 10) || 0) <= 1) { delete d.releves[pj.nom]; continue; }
       if (pj) notifications.push(`💚 ${Combat.soinsPJ(pj, parseInt(n, 10) || 0)}`);
       else if (e) { e.pv = Math.min(e.pvMax, e.pv + (parseInt(n, 10) || 0)); notifications.push(`💚 ${e.nom} se soigne`); }
     }
@@ -1364,6 +1366,7 @@ function extraireSuivi(texte, notifications) {
     }
     return "";
   });
+  d.releves = {};   // le réveil sur un 20 naturel ne protège que la réponse qui le raconte
   // Le charme d'une créature vaincue (harpie tuée…) prend fin, et la neutralisation qui va avec
   for (const f of d.fiches || []) {
     const auteur = (f.etats || []).map(e => (String(e).match(/^charm\S*\s*\((?:par |de )?([^)]+)\)/i) || [])[1]).find(Boolean);
@@ -1399,6 +1402,8 @@ function extraireSuivi(texte, notifications) {
       if (r.ok && /second souffle|^rage|ruse/i.test(sansAccentsMJ(nom))) Combat.utiliserAction(pj.nom, "bonus");
       // Souffle draconique : c'est l'action du tour, et le MJ doit raconter les sauvegardes et les dégâts calculés
       if (r.ok && /souffle draconique/i.test(nom)) { Combat.utiliserAction(pj.nom, "action"); resultatsCombat.push(r.texte); }
+      // Imposition des mains, Conduit divin : ils prennent l'action du tour (pas d'attaque ensuite)
+      else if (r.ok && /imposition des mains|canalisation divine|conduit divin/i.test(nom)) Combat.utiliserAction(pj.nom, "action");
       if (r.ok) notifications.push(`🔋 ${r.texte}`); else resultatsCombat.push(r.texte + ". Raconte que ce n'est pas possible et laisse le joueur choisir une autre action.");
     }
     return "";
@@ -1685,12 +1690,28 @@ function analyserReponse(brute) {
     resultatsCombat.push(...grille.attaques); jetsCombat.push(...grille.jets);
     // Même remarque qu'au message précédent (le MJ replace le pion au même endroit) : on ne la répète pas à l'écran
     const dejaVues = new Set(Partie.d.notesGrillePrec || []);
-    for (const n of notesGrille) if (!dejaVues.has(n)) notifications.push(`📏 ${n}`);
+    // Les corrections techniques destinées au MJ (coordonnées, noms de zone, consignes « utilise… ») ne s'affichent pas aux joueurs
+    const pourMJ = n => /utilise |zone=|coordonn|inconnue sur cette carte|n'existe pas sur cette carte|noms? exacts?|l'application a pris/i.test(n);
+    for (const n of notesGrille) if (!dejaVues.has(n) && !pourMJ(n)) notifications.push(`📏 ${n}`);
     Partie.d.notesGrillePrec = notesGrille.slice();
     if (notesGrille.length) Partie.d.noteMJ = [Partie.d.noteMJ, ...notesGrille.map(n => n + " (l'application a corrigé sa position sur la carte)")].filter(Boolean).join(" ");
   }
   const { texte: sansAides, aides } = extraireAides(extraireSuivi(brute, notifications));
   aides.suggestions = suggestionsPossibles(aides.suggestions, aides.tour);
+  // Un combattant de l'initiative qui n'est ni un personnage ni un ennemi déclaré (PNJ du livre sans profil, nom inconnu) :
+  // il ne pourrait ni attaquer ni être blessé ; on le redemande au MJ tant qu'il n'est pas déclaré avec un profil
+  {
+    const sansProfil = (aides.initiative || []).map(n => String(n).trim()).filter(n => n && !/^groupe$/i.test(n)
+      && !ficheParNom(Partie.d.fiches || [], n) && !Combat.trouver(n) && !Combat.trouver(n.replace(/\s+\d+$/, ""))
+      // un PNJ allié placé sur la carte (type=pnj) n'est pas un ennemi à déclarer
+      && !(Partie.d.carteCombat?.positions || Partie.d.dernier?.positions || []).some(p => p.type === "pnj" && sansAccentsMJ(p.nom) === sansAccentsMJ(n))
+      && !new RegExp(`- ${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:[^\\n]*type=pnj`, "i").test(brute));
+    if (sansProfil.length) {
+      const liste = [...new Set(sansProfil.map(n => n.replace(/\s+\d+$/, "")))];
+      Partie.d.listeMonstres = true;
+      Partie.d.noteMJ = [Partie.d.noteMJ, `COMBATTANTS SANS PROFIL : ${liste.join(", ")} ${liste.length > 1 ? "sont" : "est"} dans l'initiative mais pas dans la liste des ennemis : l'application ne peut ni ${liste.length > 1 ? "les" : "le"} faire attaquer ni ${liste.length > 1 ? "les" : "le"} blesser. Déclare-${liste.length > 1 ? "les" : "le"} maintenant avec le profil le plus proche, de puissance comparable à ce que dit le livre : [ENNEMIS] ${liste.map(n => `${n} (Profil)`).join(" ; ")} [/ENNEMIS] (Profil = nom exact d'un monstre du SRD en français, ou d'un profil officiel en anglais).`].filter(Boolean).join(" ");
+    }
+  }
   // Attaque supplémentaire : pas plus d'attaques qu'autorisé (+1 pour une attaque d'action bonus ; Fougue double l'action)
   const parPerso = {};
   aides.jets = aides.jets.filter(j => {
@@ -1701,6 +1722,15 @@ function analyserReponse(brute) {
       const etat = bloque.charAt(0).toLowerCase() + bloque.slice(1);
       const msg = `${fn.nom} est ${etat} : il ne peut ni attaquer ni lancer de sort (« ${j.nom} » annulé)`;
       if (!resultatsCombat.some(x => x.startsWith(`${fn.nom} est ${etat}`))) resultatsCombat.push(msg);
+      return false;
+    }
+    // Attaque d'un personnage dont ce n'est pas le tour (le MJ passe la main à un autre et redemande l'attaque du précédent) :
+    // hors réaction (attaque d'opportunité…), elle est refusée
+    const tourNom = String(aides.tour || "").trim();
+    if (fn && Combat.vivants().length && tourNom && !/^(groupe|tous|table)$/i.test(tourNom) && typeJet(j.nom) === "attaque"
+      && !/opportunit|reaction|sauvegarde/.test(sansAccentsMJ(j.nom)) && sansAccentsMJ(tourNom) !== sansAccentsMJ(fn.nom)
+      && (ficheParNom(Partie.d.fiches || [], tourNom) || Combat.trouver(tourNom))) {
+      Partie.d.noteMJ = [Partie.d.noteMJ, `${fn.nom} n'agit pas maintenant : c'est le tour de ${tourNom}. « ${j.nom} » retiré (son tour est passé ; une attaque hors de son tour n'est possible qu'en réaction).`].filter(Boolean).join(" ");
       return false;
     }
     // Charmé : on ne peut pas attaquer celui qui nous charme (ni le viser d'un sort offensif)
@@ -2799,16 +2829,21 @@ function ajusterApresNiveau(f, avant) {
   // Emplacements : ceux qui restaient avant la montée, plus ceux que le niveau ajoute
   let max = null;
   try { max = emplacementsMax(f); } catch (e) {}
-  if (max?.niveaux) {
+  if (max?.niveaux || max?.pacte) {
     const restants = {};
     for (const m of avant.emplacements.matchAll(/niv(?:eau|\.)?\s*(\d)\s*:\s*(\d+)/gi)) restants[+m[1]] = +m[2];
     const ancien = avant.empMax?.niveaux || [];
-    const parties = max.niveaux.map((n, i) => {
+    const parties = (max.niveaux || []).map((n, i) => {
       const a = ancien[i] || 0, r = i + 1 in restants && a ? Math.min(n, restants[i + 1] + Math.max(0, n - a)) : n;
       return `niv. ${i + 1} : ${r}/${n}`;
     });
-    const pacte = String(f.emplacements || "").match(/pacte[^·]*/i);
-    f.emplacements = [...parties, ...(pacte ? [pacte[0].trim()] : [])].join(" · ");
+    // Emplacements de pacte (occultiste) : ceux qui restaient, plus ceux que le niveau ajoute
+    if (max.pacte) {
+      const rP = avant.emplacements.match(/pacte[^:]*:\s*(\d+)/i), aP = avant.empMax?.pacte?.nombre || 0;
+      const r = rP && aP ? Math.min(max.pacte.nombre, +rP[1] + Math.max(0, max.pacte.nombre - aP)) : max.pacte.nombre;
+      parties.push(`pacte (niv. ${max.pacte.niveau}) : ${r}/${max.pacte.nombre}`);
+    }
+    f.emplacements = parties.join(" · ");
   }
   // Ressources (Conduit divin 1/2 → 2/2 au niveau 6…) : l'utilisation gagnée est disponible
   for (const [k, r] of Object.entries(f.ressources || {})) {
