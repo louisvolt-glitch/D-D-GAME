@@ -2290,7 +2290,7 @@ function avecEtat(prompt) {
 // anglais courants ; s'il y en a, une relecture rapide corrige seulement ces passages (sinon aucun délai ajouté).
 const MOTS_ANGLAIS = new Set(("the and with his her she they them their your yours from into this that these those was were been have has had " +
   "would could should will what which who whom when where while there then than just only very also back down over after before because " +
-  "through without against upon shoulder swallowed reinforced scrawled hallway deck stairs sword shield goblin wizard captain ship crew " +
+  "eldritch submerged through without against upon shoulder swallowed reinforced scrawled hallway deck stairs sword shield goblin wizard captain ship crew " +
   "guard guards room door doors chest window floor wall walls dagger blade knife spell spells smuggler smugglers ghost haunted " +
   "house cellar sea boat lantern tower however though although maybe yes yeah").split(" "));
 const MOTS_FRANCAIS_EN_W = /^(wagon|wagons|week-end|week-ends|kiwi|kiwis|whisky|western|westerns|watt|watts|wapiti|clown|clowns|show|shows|sandwich|sandwichs|tramway|interview|bowling|cow-boy|cow-boys|squaw|crawl|swing|ouest|wyverne|wyvernes|kobold)$/;
@@ -2566,6 +2566,40 @@ Réponds UNIQUEMENT par du JSON valide, sans texte autour, sur ce modèle :
   limiterSortsAppris(fiche, choix, niveauClasse || niveau, classe, gains);
   return { gains, choix };
 }
+// Barde du Collège du savoir : 3 compétences de plus au niveau 3, 2 sorts de n'importe quelle classe au niveau 6.
+// L'application pose elle-même ces questions (le MJ les oubliait) ; retire de « choix » les doublons du MJ.
+function questionsCollegeSavoir(f, id, niveauClasse, choix) {
+  if (id !== "barde") return [];
+  const estSavoir = t => /savoir|lore/.test(sansAccentsMJ(t || ""));
+  if (niveauClasse === 3) {
+    for (let i = 0; i < choix.length; i++) if (/competence|maitrise/.test(sansAccentsMJ(choix[i].titre || "")) && !/expertise/.test(sansAccentsMJ(`${choix[i].titre} ${choix[i].aide || ""}`))) choix.splice(i--, 1);
+    const connues = (f.competences || []).map(x => sansAccentsMJ(String(x))), bm = bonusMaitrise((f.niveau || 1) + 1);
+    const options = Object.keys(COMP_CARAC).filter(c => !connues.some(x => x.startsWith(sansAccentsMJ(c)))).map(c => {
+      const m = modificateur(f.caracs?.[COMP_CARAC[c]] ?? 10), b = m + bm;
+      return { nom: c, competence: true, desc: `${DESC_COMPETENCES[c] || ""} (bonus ${b >= 0 ? "+" : ""}${b})`, conseil: ["Perception", "Intuition", "Investigation"].includes(c) };
+    });
+    return [1, 2, 3].map(rang => ({ titre: "Compétence du Collège du savoir", rang, total: 3, options,
+      aide: "Maîtrises supplémentaires : le Collège du savoir apprend trois compétences de ton choix.",
+      si: reps => estSavoir(f.sousClasse) || reps.some(x => !x.competence && estSavoir(x.valeur) && /college|sous-classe/.test(sansAccentsMJ(x.titre))) }));
+  }
+  if (niveauClasse === 6 && estSavoir(f.sousClasse)) {
+    for (let i = 0; i < choix.length; i++) if (/secrets? magiques?/.test(sansAccentsMJ(choix[i].titre || ""))) choix.splice(i--, 1);
+    const connus = (f.sorts || []).map(x => sansAccentsMJ(nomSort(x)).replace(/[’']/g, "'"));
+    const conseil = ["Boule de feu", "Contresort", "Esprits gardiens", "Retour à la vie", "Hâte", "Vol", "Éclair", "Arme spirituelle", "Foulée brumeuse", "Rayon de lune", "Toile d’araignée", "Bouclier"];
+    const options = conseil.map(n => SORTS_SRD.find(s => sansAccentsMJ(s.nom).replace(/[’']/g, "'") === sansAccentsMJ(n).replace(/[’']/g, "'"))).filter(s => s && !connus.includes(sansAccentsMJ(s.nom).replace(/[’']/g, "'")))
+      .map((s, i) => ({ nom: s.nom, desc: `niveau ${s.niveau} — ${(DESC_SORTS[s.nom] || s.texte || "").split(/(?<=\.)\s/)[0].slice(0, 140)}`, conseil: i < 3 }));
+    return [1, 2].map(rang => ({ titre: "Sort des Secrets magiques", rang, total: 2, options, aide: "Secrets magiques supplémentaires : deux sorts pris dans la liste de n'importe quelle classe." }));
+  }
+  return [];
+}
+// Compétences gagnées en montant de niveau : ajoutées à la fiche avec leur bonus
+function ajouterCompetences(f, noms) {
+  for (const c of noms) {
+    if ((f.competences || []).some(x => sansAccentsMJ(String(x)).startsWith(sansAccentsMJ(c)))) continue;
+    const b = modificateur(f.caracs?.[COMP_CARAC[c]] ?? 10) + bonusMaitrise(+f.niveau || 1);
+    f.competences = [...(f.competences || []), `${c} ${b >= 0 ? "+" : ""}${b}`];
+  }
+}
 // Nom d'un terrain du Cercle de la Terre → sa clé dans SORTS_CERCLE_TERRE (ou null)
 function terrainCercle(valeur) {
   const v = sansAccentsMJ(String(valeur || "")).replace(/^(l'|le |la |les )/, "");
@@ -2621,9 +2655,13 @@ function filtrerOptionsSorts(choix, id, niveauClasse, fiche = null) {
   const index = new Map(SORTS_SRD.map(x => [cle(x.nom), x]));
   const connus = new Set((fiche?.sorts || []).map(x => cle(canon(typeof nomSort === "function" ? nomSort(x) : x))));
   for (let i = 0; i < choix.length; i++) {
+    // « Secrets magiques » sans le mot « sort » : le choix serait rangé dans les capacités au lieu des sorts
+    if (/secrets? magiques?/i.test(choix[i].titre || "") && !/sort/i.test(choix[i].titre)) choix[i].titre = "Sort des Secrets magiques";
     const t = sansAccentsMJ(choix[i].titre || ""), tour = /tour/.test(t);
     if (!/\bsorts?\b|tours? de magie/.test(t) || !Array.isArray(choix[i].options)) continue;
-    const accessible = s => s.classes.includes(nomClasse) && (tour ? s.niveau === 0 : s.niveau >= 1 && s.niveau <= Math.max(1, max));
+    // Secrets magiques (barde 10, 14, 18) : sorts de n'importe quelle classe
+    const secrets = /secrets? magiques?/.test(t);
+    const accessible = s => (secrets || s.classes.includes(nomClasse)) && (tour ? s.niveau === 0 : s.niveau >= 1 && s.niveau <= Math.max(1, max));
     // Chaque option ramenée au nom exact de la liste de l'application ; un sort qu'elle ne connaît pas est retiré
     // (sinon ses règles ne seraient pas appliquées et il ne serait pas reconnu au lancement)
     const vus = new Set();
@@ -2728,7 +2766,8 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
     const don = choixFaits.find(c => c.don);
     if (don) { const x = DONS.find(d => d.nom === don.valeur); f.capacites = [...(f.capacites || []), `Don — ${don.valeur}${x ? ` : ${x.desc}` : ""}`]; }
     // Sorts et tours de magie appris, sous-classe : ajoutés tout de suite (sans attendre que le MJ renvoie la fiche)
-    for (const c of choixFaits.filter(x => !x.carac && !x.don && x.valeur)) {
+    ajouterCompetences(f, choixFaits.filter(x => x.competence).map(x => x.valeur));
+    for (const c of choixFaits.filter(x => !x.carac && !x.don && !x.competence && x.valeur)) {
       const t = sansAccentsMJ(c.titre || "");
       // « Restauration partielle (Niveau 2) » : le niveau affiché sur le bouton n'est pas dans le nom du sort
       if (/sort|tour(s)? de magie/.test(t)) c.valeur = String(c.valeur).replace(/\s*\((?:sort )?(?:de )?(?:niveau|niv\.?)\s*\d+\)\s*$/i, "").replace(/\s*\((?:tour de magie|sort mineur)\)\s*$/i, "").trim();
@@ -2789,7 +2828,7 @@ Renvoie UNIQUEMENT sa fiche complète mise à jour (capacités, sorts, bonus de 
   } else rep = await actionDirecte(`[MONTÉE DE NIVEAU VALIDÉE] ${nom} passe au niveau ${niveau}${classeNiveau && f?.classes?.length > 1 ? ` (${f.classe})` : ""} : points de vie maximum ${f?.pvMax ?? "?"}. Choix du joueur : ${choix}. Mets à jour sa fiche complète dans le bloc [FICHES] (niveau, capacités, sorts, emplacements, bonus de maîtrise), félicite-le en une ou deux phrases, puis rends la main aux joueurs dans la MÊME scène, sans faire avancer l'histoire : aucun nouvel événement, déplacement, ennemi ni combat ; même carte, mêmes positions, mêmes suggestions qu'avant.`);
   // Les points de vie et le niveau calculés par l'application font foi, même si le MJ s'est trompé
   const g = attendu && ficheParNom(Partie.d.fiches, nom);
-  if (g) { Object.assign(g, attendu); normaliserEmplacements(g); ajusterApresNiveau(g, avantNiveau); Partie.sauver(); }
+  if (g) { Object.assign(g, attendu); normaliserEmplacements(g); ajusterApresNiveau(g, avantNiveau); ajouterCompetences(g, choixFaits.filter(x => x.competence).map(x => x.valeur)); appliquerExpertises(g); Partie.sauver(); }
   return rep;
 }
 
@@ -2799,6 +2838,20 @@ function photoAvantNiveau(f) {
   try { emp = emplacementsMax(f); } catch (e) {}
   return { niveau: +f.niveau || 1, caracs: { ...(f.caracs || {}) }, competences: [...(f.competences || [])], sauvegardes: [...(f.sauvegardes || [])],
     empMax: emp, emplacements: String(f.emplacements || ""), ressources: JSON.parse(JSON.stringify(f.ressources || {})) };
+}
+// Expertise choisie en montant de niveau (barde 3 et 10, roublard 6) : le bonus de maîtrise est doublé sur la fiche
+function appliquerExpertises(f) {
+  const bm = bonusMaitrise(+f.niveau || 1);
+  for (const cap of f.capacites || []) {
+    const v = (String(cap).match(/^expertise\s*—\s*(.+)$/i) || [])[1]; if (!v) continue;
+    for (const nom of v.split(/,| et /).map(x => x.trim())) {
+      const c = Object.keys(COMP_CARAC).find(k => sansAccentsMJ(k) === sansAccentsMJ(nom)); if (!c) continue;
+      const val = modificateur(f.caracs?.[COMP_CARAC[c]] ?? 10) + 2 * bm, texte = `${c} ${val >= 0 ? "+" : ""}${val} (expertise)`;
+      f.competences ||= [];
+      const i = f.competences.findIndex(x => sansAccentsMJ(String(x)).startsWith(sansAccentsMJ(c)));
+      if (i >= 0) f.competences[i] = texte; else f.competences.push(texte);
+    }
+  }
 }
 // Après la montée de niveau (et la fiche renvoyée par le MJ), l'application recalcule ce qui suit des règles :
 // - compétences et sauvegardes maîtrisées : modificateur + bonus de maîtrise du nouveau niveau (double pour une expertise) ;
@@ -2811,14 +2864,14 @@ function ajusterApresNiveau(f, avant) {
   const recalculer = (anciennes, actuelles, table) => {
     const liste = [...(actuelles || [])];
     for (const ligne of anciennes) {
-      const m = String(ligne).match(/^\s*(.+?)\s*([+\-−]\s*\d+)\s*$/);
+      const m = String(ligne).match(/^\s*(.+?)\s*([+\-−]\s*\d+)\s*(\(.*\))?\s*$/);
       if (!m) continue;
       const nom = m[1].trim(), c = table[sansAccentsMJ(nom)];
       if (!c || avant.caracs[c] == null || f.caracs?.[c] == null) continue;
       const part = parseInt(m[2].replace(/[−\s]/g, x => x === "−" ? "-" : ""), 10) - modificateur(avant.caracs[c]);
       const mult = part === bmA ? 1 : part === 2 * bmA ? 2 : 0;
       if (!mult) continue;
-      const val = modificateur(f.caracs[c]) + mult * bmN, texte = `${nom} ${val >= 0 ? "+" : ""}${val}`;
+      const val = modificateur(f.caracs[c]) + mult * bmN, texte = `${nom} ${val >= 0 ? "+" : ""}${val}${m[3] ? ` ${m[3]}` : ""}`;
       const i = liste.findIndex(x => sansAccentsMJ(String(x)).startsWith(sansAccentsMJ(nom)));
       if (i >= 0) liste[i] = texte; else liste.push(texte);
     }

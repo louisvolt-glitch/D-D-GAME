@@ -513,11 +513,11 @@
 <script src="web/bestiaire.js?v=1de7024d"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=86c54a13"></script>
-<script src="web/regles.js?v=092b8429"></script>
-<script src="web/combat.js?v=be2e3aab"></script>
+<script src="web/moteur.js?v=72bf200f"></script>
+<script src="web/regles.js?v=bd924e6b"></script>
+<script src="web/combat.js?v=1eb55f9b"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=859bbb8c"></script>
+<script src="web/grille.js?v=ec89a197"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
@@ -1211,6 +1211,12 @@ function demanderDes(j, doubler, av) {
   });
 }
 
+// Attaque sournoise sans avantage : un autre personnage valide se tient à 1,50 m de la cible
+function allieAuContact(f, ennemi) {
+  if (!ennemi) return false;
+  return (Partie.d.fiches || []).some(x => x !== f && (x.pv ?? 0) > 0 && !(x.etats || []).some(e => /inconscient|paralys|etourdi|neutralis|petrifi/.test(sansAccents(e)))
+    && (Grille.entre(x.nom, ennemi.nom) ?? 99) <= 1.5);
+}
 async function lancerJetGuide(i) {
   const j = guide.jets[i];
   if (!j || j.resultat || occupe || j.enCours) return;
@@ -1262,8 +1268,16 @@ async function lancerJetGuide(i) {
     const carac = (j.nom.match(/(Force|Dextérité|Constitution|Intelligence|Sagesse|Charisme)/i) || [])[1];
     const m = Combat.modificateursSauvegarde(f, NOMS_CARAC_LONGS[sansAccentsC(carac || "")]);
     if (m.echecAuto) echecAuto = true; else av = m.av;
+    // Peuple et classe : avantage contre le poison, le charme, la peur, la magie…
+    const contexte = [j.nom, j.effet?.etat, j.effet?.source, j.effet?.degats?.type].filter(Boolean).join(" ");
+    const magie = !!j.effet?.sort || /\bsort\b|magi/i.test(contexte) || !!(j.effet?.source && Combat.sort(j.effet.source));
+    const plus = echecAuto ? [] : avantagesSauvegarde(f, NOMS_CARAC_LONGS[sansAccentsC(carac || "")], contexte, magie);
+    if (plus.length) { av = av < 0 ? 0 : 1; notes.push(`avantage : ${plus.join(", ")}`); }
     if (m.raisons.length) notes.push(m.raisons.join(", "));
   } else if (type === "test" && f) {
+    // Bonus de compétence repris de la fiche (le MJ se trompe parfois) ; jets créés par l'application : déjà justes
+    const bt = !j.effet && !j.opposition && !j.bousculade && /^\s*[+\-−]?\s*\d+\s*$/.test(j.expr) ? bonusTestFiche(f, j.nom) : null;
+    if (bt && bt.bonus !== parseInt(j.expr.replace(/\s/g, "").replace("−", "-"), 10)) { notes.push(`bonus corrigé : ${signe(bt.bonus)} au lieu de ${j.expr} (${bt.detail})`); j.expr = signe(bt.bonus); }
     const moins = [];
     if ((f.epuisement || 0) >= 1) moins.push("épuisement");
     if ((f.etats || []).some(e => /empoisonn/i.test(e))) moins.push("empoisonné");
@@ -1282,7 +1296,7 @@ async function lancerJetGuide(i) {
     const roublard = classesDeFiche(f).find(c => c.id === "roublard");
     const derniere = Partie.d.dernieresAttaques?.[cle];
     const calcArme = calculerAttaque(f, j.nom);
-    if (roublard && f.sournoiseTour !== Partie.d.tours && (calcArme?.finesseOuDistance ?? true) && (derniere?.av || /sournoise/i.test(j.nom)) && !/\dd6.*\dd6/.test(j.expr)) {
+    if (roublard && f.sournoiseTour !== Partie.d.tours && (calcArme?.finesseOuDistance ?? true) && (derniere?.av || /sournoise/i.test(j.nom) || (!derniere?.desav && allieAuContact(f, ennemi))) && !/\dd6.*\dd6/.test(j.expr)) {
       j.expr += `+${desSournoise(roublard.niveau)}`; f.sournoiseTour = Partie.d.tours; notes.push(`attaque sournoise +${desSournoise(roublard.niveau)}`);
     }
     const chat = sansAccents(j.nom).match(/chatiment divin(?:[^\d]*(\d))?/);
@@ -1298,6 +1312,11 @@ async function lancerJetGuide(i) {
       } else notes.push("châtiment divin impossible : plus d'emplacement de sort");
     }
   }
+  // Châtiment divin amélioré (paladin de niveau 11) : +1d8 radiant à chaque coup au corps à corps
+  if (type === "degats" && f && (classesDeFiche(f).find(c => c.id === "paladin")?.niveau || 0) >= 11) {
+    const ca = calculerAttaque(f, j.nom);
+    if (ca?.de && !ca.distance) { j.expr += "+1d8"; notes.push("châtiment divin amélioré : +1d8 radiants"); }
+  }
   // Dégâts après un coup critique : la table double les dés
   // Dés physiques : le joueur lance son vrai dé et donne le chiffre ; l'application ajoute bonus et règles
   const doubler = type === "degats" && !!critiques[cle];
@@ -1311,6 +1330,20 @@ async function lancerJetGuide(i) {
   DES_IMPOSES = imposes;
   try { res = echecAuto ? { total: 0, detail: "échec automatique", naturel: null, echecAuto: true } : lancerJetMJ(j, doubler, av); }
   finally { DES_IMPOSES = null; }
+  // Chanceux (halfelin) : un 1 naturel à une attaque, un test ou une sauvegarde est relancé une fois
+  if (f && !res.echecAuto && res.naturel === 1 && ["attaque", "test", "sauvegarde", "mort", "initiative"].includes(type) && estHalfelin(f.peuple)) {
+    const autres = (res.desLances || []).map(x => x.v), un = autres.indexOf(1);
+    if (un >= 0) autres.splice(un, 1);
+    const nouveau = 1 + Math.floor(Math.random() * 20), dav = /\bd[ée]savantage\b/.test(res.detail);
+    const garde = autres.length ? (dav ? Math.min(nouveau, ...autres) : Math.max(nouveau, ...autres)) : nouveau;
+    res.total += garde - 1; res.naturel = garde === 20 ? 20 : garde === 1 ? 1 : null;
+    res.detail += ` ; Chanceux : 1 relancé → ${nouveau}`; notes.push(`Chanceux : 1 relancé → ${nouveau}`);
+  }
+  // Aura de protection du paladin
+  if (type === "sauvegarde" && f && !res.echecAuto) {
+    const aura = Combat.auraProtection(f);
+    if (aura) { res.total += aura.bonus; res.detail += ` + aura de protection de ${aura.de} ${aura.bonus}`; }
+  }
   // Bénédiction : +1d4 aux jets d'attaque et de sauvegarde
   if ((type === "attaque" || type === "sauvegarde") && f && !res.echecAuto && (f.etats || []).some(e => /^beni/i.test(sansAccents(e)))) {
     const x = lancerJetMJ({ nom: "bénédiction", expr: "1d4" }).total; res.total += x; res.detail += ` + bénédiction 1d4 = ${x}`;
@@ -1319,6 +1352,8 @@ async function lancerJetGuide(i) {
     // Critique brutal du barbare : 1, 2 ou 3 dés d'arme de plus sur un critique au corps à corps
     const barbare = classesDeFiche(f).find(c => c.id === "barbare"), calcArme = calculerAttaque(f, j.nom);
     const k = barbare ? (barbare.niveau >= 17 ? 3 : barbare.niveau >= 13 ? 2 : barbare.niveau >= 9 ? 1 : 0) : 0;
+    // Attaques sauvages du demi-orc : un dé d'arme de plus sur un critique au corps à corps
+    if (/demi.orc/.test(sansAccents(f.peuple || "")) && calcArme?.de && !calcArme.distance) { const x = lancerJetMJ({ nom: "dégâts", expr: `1d${calcArme.de.split("d")[1]}` }).total; res.total += x; res.detail += ` + attaques sauvages 1 dé = ${x}`; }
     if (k && calcArme?.de && !calcArme.distance) { const x = lancerJetMJ({ nom: "dégâts", expr: `${k}d${calcArme.de.split("d")[1]}` }).total; res.total += x; res.detail += ` + critique brutal ${k} dé(s) = ${x}`; }
   }
   if (type === "degats" && f) {
@@ -1352,7 +1387,7 @@ async function lancerJetGuide(i) {
     f.etats = f.etats.filter(e => e !== inspi);
     notes.push(`inspiration bardique +${bonus}`);
   }
-  if (type === "attaque") { (Partie.d.dernieresAttaques ||= {})[cle] = { av: av > 0 || /avec avantage/i.test(j.nom), touche: null, critique: false }; }
+  if (type === "attaque") { (Partie.d.dernieresAttaques ||= {})[cle] = { av: av > 0 || /avec avantage/i.test(j.nom), desav: av < 0 || /d[ée]savantage/i.test(j.nom), touche: null, critique: false }; }
   if (type === "attaque" && ennemi && j.horsPortee) {
     delete critiques[cle];
     // Attaque impossible (hors d'allonge, hors de vue) : elle ne compte pas dans son action
@@ -1417,7 +1452,7 @@ async function lancerJetGuide(i) {
     const deja = guide.jets.some(x => x !== j && memeNom(x.perso, j.perso) && typeJet(x.nom) === "degats" && !x.resultat);
     const smite = /chatiment divin/.test(sansAccents((f.capacites || []).join(" ")));
     if (calc && !calc.sort && calc.degats && calc.arme !== "mains nues" && !deja && !smite)
-      guide.jets.push({ perso: j.perso, nom: `Dégâts — ${calc.arme}`, expr: calc.degats, cible: j.cible, auto: true });
+      guide.jets.push({ perso: j.perso, nom: `Dégâts — ${calc.arme}${calc.seconde ? " (seconde arme)" : ""}`, expr: calc.degats, cible: j.cible, auto: true });
     // Sort à jet d'attaque demandé directement par le MJ (« Trait de feu ») : ses dés de dégâts sont connus
     else if (!deja && !j.sortDegats) {
       const sort = Combat.sort(j.nom.replace(/^(attaque de sort|jet d'attaque|attaque)\s*(:|de|du|avec)?\s*/i, "").trim());
@@ -2830,7 +2865,13 @@ async function chargerGainsNiveau() {
       if (Options.dons()) niv.questions.push({ titre: "Don", aide: "Un talent spécial à la place de l'amélioration de caractéristiques. Le Maître du Jeu appliquera ses effets.",
         si: reps => reps.some(x => x.ignorer), options: DONS.filter(d => !(f.capacites || []).some(c => c.includes(d.nom))).map(d => ({ nom: d.nom, desc: d.desc, don: true })) });
     }
+    const questionsSavoir = questionsCollegeSavoir(f, niv.classeChoisie?.id || classesDeFiche(f)[0]?.id, niv.niveauClasse, res.choix);
     res.choix.forEach(c => { const k = Math.max(1, Math.min(6, +c.nombre || 1)); for (let i = 0; i < k; i++) niv.questions.push({ ...c, rang: i + 1, total: k }); });
+    // Juste après le choix du collège, donc avant l'Expertise : une compétence apprise ici peut avoir son bonus doublé
+    if (questionsSavoir.length) {
+      const iC = niv.questions.findIndex(q => /college|sous-classe/i.test(sansAccents(q.titre || "")));
+      niv.questions.splice(iC < 0 ? 0 : iC + 1, 0, ...questionsSavoir);
+    }
     niv.etape = "gains";
   } catch (e) { niv.etape = "erreur"; niv.erreur = e.message; }
   if (ouvert("ecranNiveau")) dessinerNiveau();
@@ -2897,7 +2938,11 @@ function dessinerNiveau() {
       options = CARACS.filter(x => (caracs[x] ?? 10) < 20).map(x => ({ nom: NOMS_CARACS[x], carac: x, conseil: x === utile,
         desc: `${caracs[x] ?? 10} → ${(caracs[x] ?? 10) + 1}, modificateur ${signe(modificateur((caracs[x] ?? 10) + 1))}` }));
       if (q.asi === 1 && Options.dons()) options.push({ nom: "🎖️ Un don à la place", ignorer: true, desc: "Pas d'amélioration : il choisit un talent spécial." });
-    } else options = q.options.filter(o => !dejaPris.includes(o.nom));
+    } else {
+      options = q.options.filter(o => !dejaPris.includes(o.nom));
+      if (/expertise/i.test(q.titre)) niv.reponses.filter(r => r.competence && r.q < niv.q && !dejaPris.includes(r.valeur) && !options.some(o => o.nom === r.valeur))
+        .forEach(r => options.push({ nom: r.valeur, desc: "Compétence apprise à l'instant : son bonus de maîtrise serait doublé." }));
+    }
     const n = options.length, colonnes = n <= 3 ? n : n === 4 ? 2 : n <= 9 ? 3 : 4;
     e.innerHTML = `${titre}<h1 class="question">${echapper(q.titre)}${q.total > 1 ? ` (${q.rang} sur ${q.total})` : ""}</h1>
       <p class="sous-titre">${echapper(q.aide || "")}</p>
@@ -2908,7 +2953,7 @@ function dessinerNiveau() {
     const choisir = nom => {
       const o = options.find(x => x.nom === nom);
       niv.reponses = niv.reponses.filter(x => x.q < niv.q);
-      niv.reponses.push({ q: niv.q, titre: q.titre, valeur: nom, carac: o?.carac, don: o?.don, ignorer: o?.ignorer });
+      niv.reponses.push({ q: niv.q, titre: q.titre, valeur: nom, carac: o?.carac, don: o?.don, competence: o?.competence, ignorer: o?.ignorer });
       niv.q = questionValide(niv.q + 1, 1);
       if (niv.q >= niv.questions.length) niv.etape = "recap"; dessinerNiveau();
     };

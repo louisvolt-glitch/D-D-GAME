@@ -515,11 +515,11 @@ const Grille = {
   vitesse(nom) {
     const f = ficheParNom(Partie.d.fiches || [], nom);
     if (f) {
-      let v = parseFloat(String(f.vitesse || "").replace(",", ".")) || (/nain|halfelin|gnome/.test(sansAccentsG(f.peuple)) ? 7.5 : 9);
+      let v = parseFloat(String(f.vitesse || "").replace(",", ".")) || (estPetitPeuple(f.peuple) ? 7.5 : 9);
       const barbare = classesDeFiche(f).find(c => c.id === "barbare"), moine = classesDeFiche(f).find(c => c.id === "moine");
       if (barbare?.niveau >= 5 && armurePortee(f)?.categorie !== "lourde") v += 3;
       if (moine?.niveau >= 2 && !armurePortee(f) && !bouclierPorte(f)) v += [0, 3, 4.5, 6, 7.5, 9][Math.min(5, Math.floor((moine.niveau + 2) / 4))];
-      if (penalitesArmure(f).forceManquante) v -= 3;
+      if (penalitesArmure(f).forceManquante && !/\bnain\b/.test(sansAccentsG(f.peuple || ""))) v -= 3;   // une armure lourde ne ralentit pas un nain
       if ((f.epuisement || 0) >= 5 || (f.etats || []).some(e => /entrav|agripp|paralys|petrifi|etourdi|inconscient|neutralis/.test(sansAccentsG(e)))) return 0;
       if ((f.epuisement || 0) >= 2) v /= 2;
       return v;

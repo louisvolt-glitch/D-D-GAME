@@ -361,6 +361,20 @@ Object.assign(Combat, {
     return { av: plus.length && moins.length ? 0 : plus.length ? 1 : moins.length ? -1 : 0, raisons: [...plus, ...moins] };
   },
 
+  // Aura de protection : un paladin conscient de niveau 6+ ajoute son Charisme (minimum +1) aux sauvegardes à 3 m
+  auraProtection(f) {
+    let b = 0, de = "";
+    for (const p of Partie.d.fiches || []) {
+      const pal = classesDeFiche(p).find(c => c.id === "paladin");
+      if (!(pal?.niveau >= 6) || (p.pv ?? 0) <= 0 || aEtat(p.etats, "inconscient")) continue;
+      const d = p === f ? 0 : (typeof Grille !== "undefined" ? Grille.entre(p.nom, f.nom) : null);
+      if (d == null || d > (pal.niveau >= 18 ? 9 : 3)) continue;
+      const v = Math.max(1, modificateur(p.caracs?.CHA ?? 10));
+      if (v > b) { b = v; de = p.nom; }
+    }
+    return b ? { bonus: b, de } : null;
+  },
+
   // ================= Points de vie des personnages =================
   // Dégâts : PV temporaires d'abord, résistances (peuple, Rage), 0 PV, mort sur le coup, jets contre la mort, concentration
   degatsPJ(f, n, type = "", critique = false) {
@@ -639,7 +653,11 @@ Object.assign(Combat, {
     }
     const pvAvant = f.pv;
     if (e.degatsTotal) {
-      const n = reussi ? (e.moitie ? Math.floor(e.degatsTotal / 2) : 0) : e.degatsTotal;
+      let n = reussi ? (e.moitie ? Math.floor(e.degatsTotal / 2) : 0) : e.degatsTotal;
+      // Esquive totale (roublard et moine de niveau 7) : sauvegarde de Dextérité réussie = aucun dégât, ratée = la moitié
+      if (e.carac === "DEX" && e.moitie && classesDeFiche(f).some(c => ["roublard", "moine"].includes(c.id) && c.niveau >= 7) && !aEtat(f.etats, "neutralise")) {
+        n = reussi ? 0 : Math.floor(e.degatsTotal / 2); parts.push(`Esquive totale : ${reussi ? "aucun dégât" : "dégâts réduits de moitié"}`);
+      }
       if (n) parts.push(this.degatsPJ(f, n, e.degats?.type || ""));
     }
     // Piège qui fait tomber (plancher pourri, balcon) : le pion passe à l'étage du dessous
@@ -928,6 +946,11 @@ Object.assign(Combat, {
     if (f && /decharge occulte/.test(sansAccentsC(s.nom)) && /decharge agonisante|agonizing blast/.test(sansAccentsC((f.capacites || []).join(" ")))) {
       const cha = modificateur(f.caracs?.CHA ?? 10);
       if (cha > 0) des += `+${cha}`;
+    }
+    // Évocation améliorée (magicien évocateur, niveau 10) : + modificateur d'Intelligence aux dégâts d'un sort d'évocation
+    if (f && /evocation/.test(sansAccentsC(s.ecole || "")) && /evocation amelioree/.test(sansAccentsC((f.capacites || []).join(" ")))) {
+      const int = modificateur(f.caracs?.INT ?? 10);
+      if (int > 0) des += `+${int}`;
     }
     return des;
   },

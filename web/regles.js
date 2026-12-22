@@ -869,13 +869,17 @@ function calculerAttaque(f, nomJet, deuxMains = false) {
       const n = moine.niveau, arts = n >= 17 ? "1d10" : n >= 11 ? "1d8" : n >= 5 ? "1d6" : "1d4";
       if (+arts.split("d")[1] > +(de.split("d")[1] || 0) && !/^2d/.test(de)) de = arts;
     }
-    const bonusDegats = m + magie + duel + (enRage ? bonusRage(classesDeFiche(f).find(c => c.id === "barbare")?.niveau || 1) : 0);
-    return { arme: arme.nom, type: arme.type, distance, de, finesseOuDistance: arme.props.includes("finesse") || arme.portee === "d",
+    // Combat à deux armes : l'attaque de la seconde arme (action bonus) n'ajoute pas le modificateur aux dégâts, sauf avec ce style
+    const seconde = !armeDeMoine && arme.portee === "m" && /legere/.test(sansAccentsRegles(arme.props)) && /seconde arme|deuxieme arme|main gauche|main secondaire|action bonus/.test(t)
+      && !/style de combat[^|]*deux armes|combat a deux armes/.test(capa);
+    const mDegats = seconde ? Math.min(0, m) : m;
+    const bonusDegats = mDegats + magie + duel + (enRage ? bonusRage(classesDeFiche(f).find(c => c.id === "barbare")?.niveau || 1) : 0);
+    return { arme: arme.nom, seconde, type: arme.type, distance, de, finesseOuDistance: arme.props.includes("finesse") || arme.portee === "d",
       deuxMainsStyle: /arme a deux mains/.test(capa) && arme.portee === "m" && (arme.props.includes("deux mains") || ((deuxMains || /deux mains/.test(t)) && !!arme.polyvalent)),
       attaque: m + (maitrisee ? maitrise : 0) + magie + archerie,
       degats: `${de}${bonusDegats ? (bonusDegats > 0 ? "+" : "") + bonusDegats : ""}`,
       detail: `${NOMS_CARACS[carac]} ${signe(m)}${maitrisee ? `, maîtrise +${maitrise}` : ", arme non maîtrisée"}${magie ? `, magique +${magie}` : ""}${archerie ? ", Archerie +2" : ""}`,
-      detailDegats: `${de} de l'arme, ${NOMS_CARACS[carac]} ${signe(m)}${magie ? `, magique +${magie}` : ""}${duel ? ", Duel +2" : ""}${enRage ? `, Rage +${bonusRage(classesDeFiche(f).find(c => c.id === "barbare")?.niveau || 1)}` : ""}` };
+      detailDegats: `${de} de l'arme, ${seconde ? "seconde arme : sans modificateur" : `${NOMS_CARACS[carac]} ${signe(m)}`}${magie ? `, magique +${magie}` : ""}${duel ? ", Duel +2" : ""}${enRage ? `, Rage +${bonusRage(classesDeFiche(f).find(c => c.id === "barbare")?.niveau || 1)}` : ""}` };
   }
   // Mains nues : arts martiaux du moine (Dextérité possible, dé d'arts martiaux), sinon 1 + Force
   if (/mains nues|\bpoing|coup de pied|deluge de coups|frappe a mains/.test(t)) {
@@ -935,6 +939,33 @@ function resistancesDePeuple(peuple) {
     return k ? [couleur[k]] : [];
   }
   return [];
+}
+// Un halfelin est enregistré sous le nom de sa variante (« Pied-léger », « Robuste »)
+const estHalfelin = peuple => /halfelin|pied.leger|\brobuste\b/.test(sansAccentsRegles(peuple || ""));
+const estPetitPeuple = peuple => estHalfelin(peuple) || /\bnain\b|gnome/.test(sansAccentsRegles(peuple || ""));
+// Avantages permanents aux sauvegardes (peuple, classe) selon ce qui les provoque → liste de raisons
+function avantagesSauvegarde(f, carac, contexte = "", magie = false) {
+  const p = sansAccentsRegles(f.peuple || ""), c = sansAccentsRegles(contexte), r = [];
+  if ((/\bnain\b/.test(p) || /\brobuste\b/.test(p)) && /poison/.test(c)) r.push("résistance au poison (peuple)");
+  if (/elfe|drow/.test(p) && /charm/.test(c)) r.push("ascendance féerique");
+  if (estHalfelin(p) && /effray|peur|terreur|effroi/.test(c)) r.push("brave (halfelin)");
+  if (/gnome/.test(p) && magie && ["INT", "SAG", "CHA"].includes(carac)) r.push("ruse gnome");
+  const barbare = classesDeFiche(f).find(x => x.id === "barbare");
+  if (carac === "DEX" && barbare?.niveau >= 2 && !(f.etats || []).some(e => /^(aveugl|assourdi|neutralis|paralys|etourdi|inconscient)/.test(sansAccentsRegles(e)))) r.push("sens du danger");
+  return r;
+}
+// Bonus d'un test de compétence ou de caractéristique d'après la fiche (null si le nom du jet n'en désigne pas une seule)
+function bonusTestFiche(f, nomJet) {
+  const t = sansAccentsRegles(nomJet), mod = c => modificateur(f.caracs?.[c] ?? 10);
+  const barde = classesDeFiche(f).find(c => c.id === "barde");
+  const touche = barde?.niveau >= 2 ? Math.floor(bonusMaitrise(f.niveau || 1) / 2) : 0;
+  const comps = Object.keys(COMP_CARAC).filter(c => new RegExp(`\\b${sansAccentsRegles(c)}\\b`).test(t));
+  if (comps.length !== 1 || /outils|instrument|vehicule/.test(t)) return null;
+  const ligne = (f.competences || []).find(x => sansAccentsRegles(x).startsWith(sansAccentsRegles(comps[0])));
+  const n = ligne && String(ligne).match(/([+\-−])\s*(\d+)/);
+  if (n) return { bonus: (n[1] === "+" ? 1 : -1) * +n[2], detail: comps[0] };
+  if (ligne) return null;
+  return { bonus: mod(COMP_CARAC[comps[0]]) + touche, detail: `${comps[0]}, non maîtrisée${touche ? `, Touche-à-tout +${touche}` : ""}` };
 }
 // Capacité de charge : Force × 7,5 kg (Manuel des joueurs, version métrique)
 const capaciteCharge = f => Math.round((f.caracs?.FOR ?? 10) * 7.5);
