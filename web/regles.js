@@ -825,6 +825,30 @@ function maitriseArme(f, arme) {
   const peuple = /drow|elfe noir/.test(p) ? "drow" : /elfe/.test(p) && !/demi/.test(p) ? "elfe" : /nain/.test(p) ? "nain" : null;
   return !!(peuple && ARMES_DE_PEUPLE[peuple].includes(arme.nom)) || (/elfe/.test(p) && !/demi/.test(p) && ARMES_DE_PEUPLE.elfe.includes(arme.nom));
 }
+// Attaques de la fiche : une ligne par arme transportée (et mains nues), bonus et dégâts calculés comme au combat
+function attaquesFiche(f) {
+  const vues = new Set(), lignes = [], singulier = x => x.replace(/([a-zà-ÿ]{3,})s\b/gi, "$1");
+  const trouver1 = x => armeDans(x) || ARMES.find(a => sansAccentsRegles(singulier(x)).includes(sansAccentsRegles(singulier(a.nom)))) || null;
+  for (const o of f.inventaire || []) for (const part of String(o).split(/,|;|\bet\b|\+(?!\s*\d)/)) {
+    const arme = trouver1(part);
+    if (!arme || vues.has(arme.nom)) continue;
+    vues.add(arme.nom);
+    const a = calculerAttaque(f, arme.nom), deux = arme.polyvalent ? calculerAttaque(f, arme.nom, true) : null;
+    if (a) lignes.push({ nom: arme.nom, attaque: a.attaque, degats: a.degats, deuxMains: deux && deux.degats !== a.degats ? deux.degats : "", type: a.type, maitrisee: maitriseArme(f, arme) });
+  }
+  const n = calculerAttaque(f, "mains nues");
+  if (n) lignes.push({ nom: "Mains nues", attaque: n.attaque, degats: n.degats, deuxMains: "", type: n.type, maitrisee: true });
+  return lignes;
+}
+// Maîtrises d'armes et d'armures, en clair (les listes suivent maitriseArme et maitriseArmure)
+function maitrisesFiche(f) {
+  const cat = c => ARMES.filter(a => a.cat === c), tout = c => cat(c).every(a => maitriseArme(f, a));
+  const armes = [tout("c") && "armes courantes", tout("g") && "armes de guerre",
+    ...ARMES.filter(a => !tout(a.cat) && maitriseArme(f, a)).map(a => a.nom.toLowerCase())].filter(Boolean);
+  const armures = [["legere", "armures légères"], ["intermediaire", "armures intermédiaires"], ["lourde", "armures lourdes"], ["bouclier", "boucliers"]]
+    .filter(([c]) => maitriseArmure(f, c)).map(x => x[1]);
+  return { armes, armures };
+}
 // Arme nommée dans un texte (« Attaque à la hache à deux mains ») : le nom le plus long gagne
 function armeDans(texte) {
   const t = " " + sansAccentsRegles(texte).replace(/[’']/g, " ") + " ";
@@ -959,6 +983,11 @@ function bonusTestFiche(f, nomJet) {
   const t = sansAccentsRegles(nomJet), mod = c => modificateur(f.caracs?.[c] ?? 10);
   const barde = classesDeFiche(f).find(c => c.id === "barde");
   const touche = barde?.niveau >= 2 ? Math.floor(bonusMaitrise(f.niveau || 1) / 2) : 0;
+  // Initiative : un test de Dextérité (Touche-à-tout du barde, don Vigilant)
+  if (/\binitiative\b/.test(t)) {
+    const vigilant = (f.capacites || []).some(c => /^don\s*[—:-]\s*vigilant/i.test(c)) ? 5 : 0;
+    return { bonus: mod("DEX") + touche + vigilant, detail: `initiative : Dextérité ${signe(mod("DEX"))}${touche ? `, Touche-à-tout +${touche}` : ""}${vigilant ? ", Vigilant +5" : ""}` };
+  }
   const comps = Object.keys(COMP_CARAC).filter(c => new RegExp(`\\b${sansAccentsRegles(c)}\\b`).test(t));
   if (comps.length !== 1 || /outils|instrument|vehicule/.test(t)) return null;
   const ligne = (f.competences || []).find(x => sansAccentsRegles(x).startsWith(sansAccentsRegles(comps[0])));

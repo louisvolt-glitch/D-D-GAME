@@ -515,7 +515,8 @@ const Grille = {
   vitesse(nom) {
     const f = ficheParNom(Partie.d.fiches || [], nom);
     if (f) {
-      let v = parseFloat(String(f.vitesse || "").replace(",", ".")) || (estPetitPeuple(f.peuple) ? 7.5 : 9);
+      let v = parseFloat(String(f.vitesse || "").replace(",", ".")) || (estPetitPeuple(f.peuple) ? 7.5 : /elfe (des bois|sylvestre)/.test(sansAccentsG(f.peuple || "")) ? 10.5 : 9);
+      if ((f.capacites || []).some(c => /^don\s*[—:-]\s*mobile\b/i.test(c))) v += 3;
       const barbare = classesDeFiche(f).find(c => c.id === "barbare"), moine = classesDeFiche(f).find(c => c.id === "moine");
       if (barbare?.niveau >= 5 && armurePortee(f)?.categorie !== "lourde") v += 3;
       if (moine?.niveau >= 2 && !armurePortee(f) && !bouclierPorte(f)) v += [0, 3, 4.5, 6, 7.5, 9][Math.min(5, Math.floor((moine.niveau + 2) / 4))];

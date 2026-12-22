@@ -516,10 +516,10 @@
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
 <script src="web/moteur.js?v=72bf200f"></script>
-<script src="web/regles.js?v=bd924e6b"></script>
+<script src="web/regles.js?v=a70293a6"></script>
 <script src="web/combat.js?v=1eb55f9b"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=ec89a197"></script>
+<script src="web/grille.js?v=4689fd50"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
@@ -1276,7 +1276,7 @@ async function lancerJetGuide(i) {
     const plus = echecAuto ? [] : avantagesSauvegarde(f, NOMS_CARAC_LONGS[sansAccentsC(carac || "")], contexte, magie);
     if (plus.length) { av = av < 0 ? 0 : 1; notes.push(`avantage : ${plus.join(", ")}`); }
     if (m.raisons.length) notes.push(m.raisons.join(", "));
-  } else if (type === "test" && f) {
+  } else if ((type === "test" || type === "initiative") && f) {
     // Bonus de compétence repris de la fiche (le MJ se trompe parfois) ; jets créés par l'application : déjà justes
     const bt = !j.effet && !j.opposition && !j.bousculade && /^\s*[+\-−]?\s*\d+\s*$/.test(j.expr) ? bonusTestFiche(f, j.nom) : null;
     if (bt && bt.bonus !== parseInt(j.expr.replace(/\s/g, "").replace("−", "-"), 10)) { notes.push(`bonus corrigé : ${signe(bt.bonus)} au lieu de ${j.expr} (${bt.detail})`); j.expr = signe(bt.bonus); }
@@ -2723,6 +2723,12 @@ function remplirOnglets(liste, panneau, onglets, choisir) {
 // ================= Fiches des personnages =================
 let retourEcran = null;
 const listeFiche = (titre, elements) => elements?.length ? `<h3>${titre}</h3><ul>${elements.map(x => `<li>${formater(x)}</li>`).join("")}</ul>` : "";
+// Bonus des sauvegardes et compétences non maîtrisées, sur une seule ligne
+const autresBonus = (titre, liste) => liste?.length ? `<p><b>${titre} :</b> ${liste.map(([n, b]) => `${echapper(n)} ${signe(b)}`).join(", ")}</p>` : "";
+// Classes qui lancent des sorts : caractéristique, DD et bonus d'attaque
+const lanceursFiche = f => f.caracs ? classesDeFiche(f).filter(c => CARAC_LANCEUR[c.id]).map(c => {
+  const carac = CARAC_LANCEUR[c.id], b = modificateur(f.caracs[carac] ?? 10) + bonusMaitrise(f.niveau || 1);
+  return { classe: c.nom || c.id, carac, dd: 8 + b, attaque: b }; }) : [];
 function htmlFiche(f) {
   const ratio = f.pvMax ? Math.max(0, Math.min(1, f.pv / f.pvMax)) : 0;
   const caracs = f.caracs && Object.keys(f.caracs).length ? `<div class="caracs">${CARACS.filter(k => f.caracs[k] != null).map(k =>
@@ -2739,6 +2745,8 @@ function htmlFiche(f) {
       ${f.epuisement ? `<div class="bloc"><div class="n">Épuisement</div><div class="v">${f.epuisement}</div></div>` : ""}
       ${f.inspiration ? `<div class="bloc"><div class="n">Inspiration</div><div class="v">✨</div></div>` : ""}
       ${f.xp != null || Options.xp() ? `<div class="bloc"><div class="n">Expérience</div><div class="v">${+f.xp || 0}${(f.niveau || 1) < 20 ? ` / ${SEUILS_XP[f.niveau || 1]}` : ""} PX</div></div>` : ""}
+      ${f.caracs ? `<div class="bloc"><div class="n">Initiative</div><div class="v">${signe(bonusTestFiche(f, "initiative").bonus)}</div></div>
+      <div class="bloc"><div class="n">Vitesse</div><div class="v">${metresTexte(Grille.vitesse(f.nom) ?? 9)}</div></div>` : ""}
       <div class="bloc"><div class="n">Bonus de maîtrise</div><div class="v">+${bonusMaitrise(f.niveau || 1)}</div></div>
       ${f.po != null ? `<div class="bloc"><div class="n">Pièces d'or</div><div class="v">${f.po}</div></div>` : ""}
     </div>
@@ -2749,11 +2757,15 @@ function htmlFiche(f) {
     ${f.epuisement ? `<p><b>Épuisement ${f.epuisement} :</b> ${echapper(EFFETS_EPUISEMENT.slice(1, f.epuisement + 1).join(", "))}.</p>` : ""}
     ${Object.keys(f.ressources || {}).length ? `<h3>Ressources</h3><ul>${Object.entries(f.ressources).map(([k, v]) => `<li><b>${echapper(k)}</b> : ${v.max >= 99 ? "illimité" : `${v.reste}/${v.max}`} <span class="vide">(revient après un repos ${v.recharge})</span></li>`).join("")}</ul>` : ""}
     ${f.sens || f.resistances?.length || f.caracs ? `<p>${[f.sens && `<b>Sens :</b> ${echapper(f.sens)}`, f.resistances?.length && `<b>Résistances :</b> ${echapper(f.resistances.join(", "))}`, f.caracs && `<b>Charge :</b> ${capaciteCharge(f)} kg au maximum`].filter(Boolean).join(" · ")}</p>` : ""}
+    ${f.caracs ? `<h3>Attaques</h3><ul>${attaquesFiche(f).map(a => `<li><b>${echapper(a.nom)}</b> : ${signe(a.attaque)} pour toucher, ${a.degats} dégâts ${echapper(a.type)}${a.deuxMains ? ` (${a.deuxMains} à deux mains)` : ""}${a.maitrisee ? "" : " · arme non maîtrisée"}</li>`).join("")}</ul>` : ""}
     ${listeFiche("Jets de sauvegarde maîtrisés", f.sauvegardes)}
+    ${autresBonus("Autres sauvegardes", f.caracs && CARACS.filter(c => !(f.sauvegardes || []).some(x => sansAccents(x).startsWith(sansAccents(NOMS_CARACS[c])))).map(c => [NOMS_CARACS[c], modificateur(f.caracs[c] ?? 10)]))}
     ${listeFiche("Compétences maîtrisées", f.competences)}
+    ${autresBonus("Autres compétences", f.caracs && Object.keys(COMP_CARAC).filter(c => !(f.competences || []).some(x => sansAccents(x).startsWith(sansAccents(c)))).map(c => [c, bonusTestFiche(f, c)?.bonus ?? modificateur(f.caracs[COMP_CARAC[c]] ?? 10)]))}
+    ${f.caracs && f.classe ? (() => { const m = maitrisesFiche(f); return `<h3>Maîtrises</h3><p><b>Armes :</b> ${echapper(m.armes.join(", ") || "aucune")} · <b>Armures :</b> ${echapper(m.armures.join(", ") || "aucune")}</p>`; })() : ""}
     ${f.langues?.length ? `<h3>Langues</h3><p>${f.langues.map(echapper).join(", ")}</p>` : ""}
     ${listeFiche("Capacités", f.capacites)}
-    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li${sortConnuSRD(x) ? ` tabindex="0" data-sort="${echapper(nomSort(x))}"` : ""}>${formater(x)}</li>`).join("")}</ul>` : ""}
+    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${lanceursFiche(f).map(l => `<p><b>${echapper(l.classe)}</b> (${NOMS_CARACS[l.carac]}) · <b>DD de sauvegarde :</b> ${l.dd} · <b>Attaque avec un sort :</b> ${signe(l.attaque)}</p>`).join("")}${infoPreparation(f) ? `<p>Sorts à préparer chaque jour : ${infoPreparation(f).nombre}</p>` : ""}${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li${sortConnuSRD(x) ? ` tabindex="0" data-sort="${echapper(nomSort(x))}"` : ""}>${formater(x)}</li>`).join("")}</ul>` : ""}
     ${listeFiche("Inventaire", f.inventaire)}
     ${f.trait || f.passe || f.apparence ? `<h3>Personnalité</h3>${f.apparence ? `<p><b>Apparence :</b> ${echapper(f.apparence)}</p>` : ""}${f.trait ? `<p><b>Trait :</b> ${echapper(f.trait)}</p>` : ""}${f.passe ? `<p><b>Passé :</b> ${echapper(f.passe)}</p>` : ""}` : ""}
     ${!f.ca && !f.competences?.length ? `<p class="recap">Le Maître du Jeu complétera cette fiche (classe d'armure, compétences, sorts…) au fil de la partie.</p>` : ""}`;
@@ -3155,7 +3167,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "22 décembre 2026 à 16 h 56 #6b9e4aad";
+const VERSION_TABLE = "22 décembre 2026 à 17 h 46 #f300e86c";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
