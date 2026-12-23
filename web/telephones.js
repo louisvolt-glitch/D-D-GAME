@@ -106,7 +106,7 @@ const Telephones = {
     // Dernier récit du MJ, pour le relire sur le téléphone (jamais avant que la TV l'affiche)
     const recit = (Partie.d?.dernier?.segments || []).map(s => s.texte).join("\n").slice(0, 2500);
     const persos = (Partie.d?.fiches || []).map(f => ({ cle: this.cleDe(f.nom), nom: f.nom, classe: `${f.classe || ""}${f.niveau ? ` · niv. ${f.niveau}` : ""}`, couleur: couleurJoueur(f.nom) }));
-    const etat = { phase: p, recit, persos, titre: Partie.d?.titre || "" };
+    const etat = { phase: p, recit, persos, titre: Partie.d?.titre || "", carte: this.vueCarte(p) };
     const change = Object.fromEntries(Object.entries(etat).filter(([k, v]) => JSON.stringify(v) !== this.publie["e:" + k]));
     if (!Object.keys(change).length) return;
     this.enEcriture = true;
@@ -132,6 +132,82 @@ const Telephones = {
     finally { this.enFiches = false; }
   },
 
+  // ---------- Carte de combat : cases où le personnage dont c'est le tour peut aller ----------
+  // Cases atteignables : mêmes règles que la surbrillance bleue de la TV (murs, portes, terrain difficile, cases occupées, brouillard)
+  casesPossibles(nom) {
+    const { nom: carte, positions } = Grille.carte(), moi = Grille.pion(nom, positions || []);
+    if (!moi || !Grille.tactique(carte)) return null;
+    const T = Grille.aDisposition(carte) ? Grille.terrain(carte) : null, reste = Grille.resteDeplacement(nom), A = Grille.celluleDe(moi, carte);
+    const cellules = positions.filter(p => p !== moi && !(ficheParNom(Partie.d.fiches || [], p.nom)?.pv <= 0) && !(Combat.trouver(p.nom)?.pv <= 0)).map(p => ({ ...Grille.celluleDe(p, carte), e: !!Combat.trouver(p.nom) }));
+    const res = [];
+    let vis = null;
+    if (T) {
+      const i = q => q.r * T.cols + q.c, occupees = new Set(cellules.map(i)), nage = Grille.typeCase(T, A.c, A.r) === "e";
+      vis = Grille.visibles(carte, positions);
+      if (reste > 0) for (const [k, cout] of Grille.accessibles(T, A, reste, new Set(cellules.filter(q => q.e).map(i)))) {
+        const c = k % T.cols, r = (k / T.cols) | 0;
+        if ((c === A.c && r === A.r) || occupees.has(k) || !Grille.caseLibre(T, carte, c, r) || (!nage && Grille.typeCase(T, c, r) === "e") || (Grille.brumeActive() && vis && !vis.vu.has(k) && !vis.deja[k])) continue;
+        res.push({ c, r, m: Math.round(cout * 10) / 10 });
+      }
+    } else for (let n = Math.floor(reste / 1.5), dc = -n; dc <= n; dc++) for (let dr = -n; dr <= n; dr++)
+      if ((dc || dr) && !cellules.some(q => q.c === A.c + dc && q.r === A.r + dr)) res.push({ c: A.c + dc, r: A.r + dr, m: 1.5 * Math.max(Math.abs(dc), Math.abs(dr)) });
+    return { carte, positions, T, vis, moi: A, reste, cases: res };
+  },
+  desengage(nom) { const d = Partie.d.desengage; return !!d && d.nom === nom && d.round === (Partie.d.round || 0) && d.combat === (Partie.d.combatNo || 0); },
+  vueCarte(p) {
+    const noms = pjNoms(), qui = Partie.d?.tourPJ?.nom || p.tour;
+    if (!Combat.vivants().length || !qui || p.mode === "attente" && enPause) return null;
+    const { nom, positions } = Grille.carte(), actif = p.mode === "tour" && p.combat;
+    if (!positions?.length || !Grille.pion(qui, positions)) return null;
+    // Calcul refait seulement quand quelque chose a bougé
+    const cle = JSON.stringify([nom, positions.map(x => [x.nom, x.x, x.y]), qui, actif, this.desengage(qui), Grille.resteDeplacement(qui), Combat.vivants().map(e => e.nom), (Partie.d.fiches || []).map(f => f.pv > 0), Grille.aDisposition(nom) ? Grille.terrain(nom).etat.portes : 0]);
+    if (cle === this.cleCarte) return this.carteVue;
+    this.cleCarte = cle;
+    const v = this.casesPossibles(qui);
+    if (!v) return (this.carteVue = null);
+    const e = Grille.echelle(nom), R = Math.max(6, Math.min(13, Math.ceil(v.reste / 1.5) + 2)), cols = v.T?.cols || Math.floor(e.W / e.cx) + 2, rows = v.T?.rows || Math.floor(e.H / e.cy) + 2;
+    const w = { c0: Math.max(1, v.moi.c - R), r0: Math.max(1, v.moi.r - R), c1: Math.min(cols - 1, v.moi.c + R), r1: Math.min(rows - 1, v.moi.r + R) };
+    // 0 = jamais vu, 1 = déjà vu, 2 = en vue (le téléphone cache le reste, comme la TV)
+    let vue = "";
+    if (v.vis && Grille.brumeActive()) for (let r = w.r0; r <= w.r1; r++) for (let c = w.c0; c <= w.c1; c++) { const i = r * v.T.cols + c; vue += v.vis.vu.has(i) ? 2 : v.vis.deja[i] ? 1 : 0; }
+    const pions = positions.filter(x => !v.vis || Grille.pionVisible(nom, x, v.vis)).map(x => {
+      const f = ficheParNom(Partie.d.fiches || [], x.nom), en = !f && Combat.trouver(x.nom);
+      return { n: f?.nom || x.nom, t: f ? "pj" : en ? "ennemi" : "pnj", ...Grille.celluleDe(x, nom), ko: f ? !(f.pv > 0) : !!en && en.pv <= 0, ...(en ? { al: Grille.allonge(en.nom) } : {}), ...(f ? { k: this.cleDe(f.nom), coul: couleurJoueur(f.nom) } : {}) };
+    }).filter(x => !(x.t === "ennemi" && x.ko));
+    return (this.carteVue = { img: `assets/cartes/${nom}`, titre: Grille.titreCarte(nom), cx: e.cx, cy: e.cy, ox: e.pxOx, oy: e.pxOy, w, vue, pions, qui, k: this.cleDe(qui), reste: v.reste, des: this.desengage(qui),
+      cases: actif ? v.cases.filter(q => q.c >= w.c0 && q.c <= w.c1 && q.r >= w.r0 && q.r <= w.r1).map(q => `${q.c},${q.r},${q.m}`).join(";") : "" });
+  },
+  // Le joueur a touché une case : l'application déplace le pion avec toutes les règles (pièges, attaques d'opportunité…)
+  bouger(nom, c, r) {
+    const v = this.casesPossibles(nom);
+    if (!v || !v.cases.some(q => q.c === c && q.r === r)) return;
+    const pos = v.positions.map(p => ({ ...p })), moi = Grille.pion(nom, pos), notes = [], etages = [];
+    Object.assign(moi, Grille.centreDe(c, r, v.carte)); delete moi.decale; delete moi.ordre;
+    Combat.viderCoups();
+    const res = Grille.deplacer(v.carte, pos, this.desengage(nom) ? `${nom} se désengage` : "", "", notes, etages);
+    const fait = Math.max(0, v.reste - Grille.resteDeplacement(nom)), d = Partie.d;
+    d.depTel = { nom, round: d.round || 0, combat: d.combatNo || 0, m: (d.depTel?.nom === nom && d.depTel.round === (d.round || 0) && d.depTel.combat === (d.combatNo || 0) ? d.depTel.m : 0) + fait };
+    if (d.dernier) { d.dernier.nomCarte = res.nomCarte; d.dernier.positions = res.positions; }
+    Carte.dessiner($("canvas"), res.nomCarte, res.positions).catch(() => {});
+    afficherGroupe();
+    statut(`📱 ${echapper(nom)} se déplace de ${metresTexte(fait)}.${notes.length ? " " + echapper(notes[0]) : ""}`);
+    if (!res.attaques.length && !res.jets.length) { Partie.sauver(); afficherGuide(guide.source); return; }
+    // Attaque d'opportunité, piège, chute : les dés s'affichent sur la TV, puis le MJ raconte
+    const lignes = res.attaques.length ? res.attaques : [`${nom} se déplace : ${notes.join(" ; ") || "un jet est nécessaire"}`];
+    this.n++; resultatsAffiches = lignes.slice();
+    const bloc = document.createElement("div"); bloc.className = "resultats-combat tour-ennemi";
+    bloc.innerHTML = `<div class="titre">🎲 Pendant le déplacement ${echapper(Combat.deNom ? Combat.deNom(nom) : "de " + nom)}</div><div class="lignes-res">${lignes.map(htmlLigneDe).join("")}</div>`;
+    $("recit").querySelectorAll(".resultats-combat").forEach(x => x.remove()); ($("recit").querySelector("h1") || $("recit").firstChild)?.after(bloc); $("recit").scrollTop = 0;
+    const texte = `${nom} s'est déplacé de ${metresTexte(fait)} sur la carte : ${lignes.join(" ; ")}`;
+    if (res.jets.length) {
+      d.resultatsEnAttente = texte; guide.jets = res.jets.map(j => ({ ...j })); if (guide.source) guide.source.jets = res.jets.map(j => ({ ...j }));
+      Partie.sauver(); afficherGuide(guide.source); afficherReactions(); programmerJets(1500); return;
+    }
+    const m = `[RÉSULTATS LANCÉS PAR L'APPLICATION — ils sont définitifs] ${texte} Raconte ces résultats tels quels (sans changer les chiffres ni redemander de jet), puis rends la main à ${nom} s'il est conscient : c'est toujours son tour, il n'a pas encore utilisé son action.`;
+    Partie.sauver(); afficherReactions();
+    if (pauseNecessaire()) { cacherGuide(); attendreContinuer(m); } else envoyer(m, "brut-auto");
+  },
+
   // ---------- Actions reçues ----------
   // Texte d'un joueur : sans crochets (blocs du MJ) ni « ; Nom : » (tour de table), 500 caractères au plus
   propre(t) { return String(t || "").replace(/[\[\]{}⟦⟧⟪⟫]/g, "").replace(/;/g, ",").replace(/\s+/g, " ").trim().slice(0, 500); },
@@ -139,6 +215,13 @@ const Telephones = {
     for (const [k, a] of Object.entries(this.recues || {})) {
       if (!a || !a.ts || this.traites[k] === a.ts) continue;
       const ph = this.phase();
+      // Pion déplacé du doigt : seulement pendant son propre tour de combat
+      if (k.startsWith("mv-")) {
+        this.traites[k] = a.ts;
+        const nom = pjNoms().find(n => this.cleDe(n) === k.slice(3));
+        if (nom && a.phase === ph.id && ph.mode === "tour" && ph.combat && ph.pour.includes(k.slice(3)) && Number.isInteger(a.c) && Number.isInteger(a.r)) { this.vus[k.slice(3)] = Date.now(); this.bouger(nom, a.c, a.r); return; }
+        continue;
+      }
       if (a.phase !== ph.id || !ph.pour.includes(k)) { if (a.phase !== ph.id && ph.mode !== "attente") this.traites[k] = a.ts; continue; }
       const nom = pjNoms().find(n => this.cleDe(n) === k), texte = this.propre(a.texte);
       if (!nom) continue;

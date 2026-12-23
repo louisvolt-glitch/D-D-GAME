@@ -145,7 +145,7 @@ Comme à une vraie table, **le MJ ne fait jamais agir vos personnages à votre p
 
 ## 📱 Téléphones des joueurs
 
-Chaque joueur voit sa fiche sur son téléphone (attaques et sorts, inventaire, caractéristiques et compétences, talents) et y écrit son action **en secret** : la TV montre seulement qui est prêt.
+Chaque joueur voit sa fiche sur son téléphone (attaques et sorts, inventaire, caractéristiques et compétences, talents) et y écrit son action **en secret** : la TV montre seulement qui est prêt. En combat, pendant son tour, il déplace aussi son pion en touchant une case bleue sur la carte du téléphone (vitesse, murs, pièges et attaques d'opportunité sont appliqués).
 
 1. Dans la [console Firebase](https://console.firebase.google.com/), crée un projet gratuit, puis une **Realtime Database** en mode verrouillé.
 2. Dans l'onglet **Règles**, colle le contenu de `outils/firebase_regles.json`, puis publie.

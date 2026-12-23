@@ -562,6 +562,15 @@ const Grille = {
         notes.push(`${loin.map(p => p.nom).join(", ")} ${loin.length > 1 ? "sont" : "est"} sur un autre étage : pour changer d'étage, il faut prendre un escalier`);
       }
     }
+    // Pion déplacé du doigt par le joueur ce round-ci : le MJ ne le remet pas ailleurs, sauf si le joueur demande encore à bouger
+    // ou si quelque chose le déplace de force
+    const dt = Partie.d.depTel;
+    if (dt && dt.round === (Partie.d.round || 0) && dt.combat === (Partie.d.combatNo || 0) && Combat.vivants().length && nomCarte === this.carte().nom && texte
+      && !/\b(approch|avance|recul|deplac|cours\b|courir|fonce|m.eloign|(vais|va) (a cote|au|vers|jusqu|dans|derriere|devant|pres|sur|a la|a l.(?!att|ass))|bouge|rejoin|contourn|saute|monte(r)?\b|descend|grimp|fui[st]?\b|m.enfui|me place|me mets|me cache)/.test(Partie.d.derniereAction || "")
+      && !new RegExp(`${sansAccentsG(dt.nom).split(" ")[0]}[^.!?]{0,120}(pousse|projet|traine|teleport|emport|tombe|englouti|bouscul)|(pousse|projet|traine|emport|bouscul)[^.!?]{0,60}${sansAccentsG(dt.nom).split(" ")[0]}`).test(sansAccentsG(texte))) {
+      const p = this.pion(dt.nom, positions), a = this.pion(dt.nom, this.carte().positions || []);
+      if (p && a) { p.x = a.x; p.y = a.y; delete p.ordre; if (a.decale) p.decale = a.decale; }
+    }
     // Un ennemi = un pion : « Ettercap 1 » écrit par le MJ quand le combat ne connaît qu'« Ettercap » prend le nom du combat
     // (sinon deux pions pour le même monstre : l'un bouge, l'autre reste figé à côté)
     if (Combat.vivants().length) for (const p of positions) {
@@ -804,6 +813,9 @@ const Grille = {
           const e = Combat.trouver(h.nom), m = Combat.modele(e.modele) || {};
           const a = (m.actions || []).find(x => x.attaque && /corps a corps/.test(sansAccentsG(x.attaque.type)));
           if (a) res.attaques.push(`ATTAQUE D'OPPORTUNITÉ — ${Combat.attaque(`${e.nom} | ${a.nom} | ${p.nom} | réaction`).texte}`);
+          // L'attaque frappe avant qu'il quitte le contact : à 0 PV, il tombe sur place
+          const fp = ficheParNom(Partie.d.fiches || [], p.nom);
+          if (a && fp && !(fp.pv > 0)) { p.x = ancien.x; p.y = ancien.y; if (ancien.decale) p.decale = ancien.decale; notes.push(`${p.nom} tombe avant d'avoir pu s'éloigner`); break; }
         }
       }
     }

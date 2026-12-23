@@ -51,6 +51,9 @@
   .persos button { width:100%; display:flex; justify-content:space-between; align-items:center; gap:1rem; text-align:left; padding:1rem; margin-bottom:.7rem; min-height:64px; border-radius:14px; border:1px solid var(--bord); border-left:6px solid var(--c); background:var(--panneau); font-size:1.15rem; font-weight:600; } .persos small { font-weight:400; color:var(--doux); font-size:.88rem; }
   .bandeau { position:sticky; top:0; z-index:9; background:#7a2d22; text-align:center; font-size:.86rem; padding:.4rem; } [hidden] { display:none !important; }
   .recit { white-space:pre-line; font-family:Georgia, serif; font-style:italic; }
+  .plan { position:relative; } .plan canvas { width:100%; display:block; border-radius:12px; border:1px solid var(--bord); background:#0b0806; touch-action:manipulation; }
+  .risque { border-left:3px solid #e0803a; padding:.3rem .7rem; margin:.5rem 0; }
+  .legende { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin:.5rem 0; font-size:.84rem; color:var(--doux); } .legende i { display:inline-block; width:.8rem; height:.8rem; border-radius:50%; margin-right:.35rem; vertical-align:-.08rem; }
   @media (prefers-reduced-motion:no-preference) { nav button.appel i { animation:bat 1.2s infinite; } @keyframes bat { 50% { transform:scale(1.25); } } }
 </style>
 </head>
@@ -143,6 +146,11 @@ const pages = {
         ${d && p.mode === "table" ? `<button class="btn" data-a="passer">Je ne fais rien de particulier</button>` : ""}${d && combat ? `<button class="btn" data-a="fin">⏭️ Finir mon tour</button>` : ""}</div>`;
       if ((fiche.idees || []).length) h += `<h2>Des idées pour toi</h2><div class="idees">${fiche.idees.map(i => `<button data-idee="${esc(i)}">${esc(i)}</button>`).join("")}</div>`;
     }
+    if (etat.carte) {
+      const m = etat.carte, amoi = d && p.mode === "tour" && m.k === moi && m.cases;
+      h += `<h2>${amoi ? "Me déplacer" : `La carte (tour de ${esc(m.qui)})`}</h2><div class="plan"><canvas id="plan" role="img" aria-label="Carte du combat"></canvas></div>
+        ${amoi ? `<div id="choixCase">${htmlCase()}</div>` : d && m.k === moi ? `<p class="doux">${m.reste ? "Aucune case libre à ta portée." : "Tu n'as plus de déplacement ce tour-ci."}</p>` : ""}`;
+    }
     if (etat.recit) h += `<h2>Dernier récit</h2><div class="carte recit">${esc(etat.recit)}</div>`;
     return h;
   },
@@ -179,6 +187,53 @@ const pages = {
   },
 };
 
+// ---------- Carte du combat ----------
+let image = null, choix = null, mouvement = 0;
+const lireCases = () => new Map((etat.carte?.cases || "").split(";").filter(Boolean).map(t => { const [c, r, m] = t.split(",").map(Number); return [`${c},${r}`, { c, r, m }]; }));
+const metres = n => String(Math.round(n * 10) / 10).replace(".", ",") + " m";
+function htmlCase() {
+  const m = etat.carte; if (!m) return "";
+  if (mouvement) return `<p class="doux">Déplacement en cours…</p>`;
+  if (!choix) return `<p class="doux">Touche une case bleue pour y aller. Il te reste <b class="fort">${metres(m.reste)}</b>.</p>`;
+  const pres = (m.pions || []).filter(x => x.t === "ennemi").map(x => ({ n: x.n, d: 1.5 * Math.max(Math.abs(x.c - choix.c), Math.abs(x.r - choix.r)) })).sort((a, b) => a.d - b.d).slice(0, 3);
+  const ici = m.pions.find(x => x.k === moi), loin = (x, q) => 1.5 * Math.max(Math.abs(x.c - q.c), Math.abs(x.r - q.r)), quitte = m.des || !ici ? [] : m.pions.filter(x => x.t === "ennemi" && loin(x, ici) <= (x.al || 1.5) && loin(x, choix) > (x.al || 1.5)).map(x => x.n);
+  return `${quitte.length ? `<p class="risque">⚠️ Tu t'éloignes de ${esc(quitte.join(", "))} : attaque d'opportunité possible. Pour l'éviter, écris d'abord « je me désengage » (cela prend ton action).</p>` : ""}<div class="legende">${pres.map(x => `<span>${esc(x.n)} : ${x.d <= 1.5 ? "au contact" : metres(x.d)}</span>`).join("")}</div><button class="btn p" data-a="bouger">Aller ici (${metres(choix.m)})</button><button class="btn" data-a="pasbouger">Choisir une autre case</button>`;
+}
+function dessinerPlan() {
+  const cv = $("plan"), m = etat.carte; if (!cv || !m) return;
+  if (image?.src0 !== m.img) { if (!/^assets\/cartes\/[\w-]+\.(jpg|png|webp)$/.test(m.img)) return; image = new Image(); image.src0 = m.img; image.onload = dessinerPlan; image.src = m.img; }
+  const w = m.w, nc = w.c1 - w.c0 + 1, nr = w.r1 - w.r0 + 1, L = cv.clientWidth * Math.min(3, devicePixelRatio || 1), pas = L / nc, x = cv.getContext("2d");
+  cv.width = Math.round(L); cv.height = Math.round(pas * nr); x.fillStyle = "#0b0806"; x.fillRect(0, 0, cv.width, cv.height);
+  const X = c => (c - w.c0) * pas, Y = r => (r - w.r0) * pas;
+  if (image.complete && image.naturalWidth) x.drawImage(image, m.ox + (w.c0 - 1) * m.cx, m.oy + (w.r0 - 1) * m.cy, nc * m.cx, nr * m.cy, 0, 0, cv.width, cv.height);
+  if (m.vue) for (let i = 0; i < m.vue.length; i++) if (m.vue[i] !== "2") { x.fillStyle = m.vue[i] === "1" ? "rgba(8,5,3,.5)" : "#0b0806"; x.fillRect(X(w.c0 + i % nc) - .5, Y(w.r0 + (i / nc | 0)) - .5, pas + 1, pas + 1); }
+  const cases = m.k === moi && demande() ? lireCases() : new Map();
+  for (const q of cases.values()) { x.fillStyle = "rgba(70,160,255,.34)"; x.fillRect(X(q.c), Y(q.r), pas, pas); x.strokeStyle = "rgba(170,215,255,.6)"; x.lineWidth = Math.max(1, pas / 26); x.strokeRect(X(q.c), Y(q.r), pas, pas); }
+  if (choix && cases.has(`${choix.c},${choix.r}`)) { x.strokeStyle = "#fff"; x.lineWidth = pas / 8; x.strokeRect(X(choix.c) + pas / 12, Y(choix.r) + pas / 12, pas * 5 / 6, pas * 5 / 6); }
+  for (const p of m.pions || []) {
+    if (p.c < w.c0 || p.c > w.c1 || p.r < w.r0 || p.r > w.r1) continue;
+    const cx = X(p.c) + pas / 2, cy = Y(p.r) + pas / 2, R = pas * .46;
+    x.globalAlpha = p.ko ? .5 : 1; x.beginPath(); x.arc(cx, cy, R, 0, 7); x.fillStyle = p.t === "ennemi" ? "#a32a20" : p.t === "pj" ? "#17110c" : "#5b5347"; x.fill();
+    x.lineWidth = pas * .1; x.strokeStyle = p.t === "ennemi" ? "#ffb3a8" : /^#[0-9a-f]{3,8}$/i.test(p.coul || "") ? p.coul : "#ddd"; x.stroke();
+    if (p.k === moi && moi) { x.beginPath(); x.arc(cx, cy, R * 1.3, 0, 7); x.strokeStyle = "#fff"; x.lineWidth = pas * .06; x.stroke(); }
+    const num = (p.n.match(/\d+$/) || [""])[0]; x.fillStyle = "#fff"; x.font = `700 ${pas * .42}px system-ui, sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillText(p.n[0].toUpperCase() + (num || p.n[1] || ""), cx, cy + pas * .02); x.globalAlpha = 1;
+  }
+}
+// Le doigt est plus gros qu'une case : on prend la case bleue la plus proche du toucher
+document.addEventListener("click", ev => {
+  if (ev.target.id !== "plan" || mouvement || !demande()) return;
+  const m = etat.carte, b = ev.target.getBoundingClientRect(), pas = b.width / (m.w.c1 - m.w.c0 + 1), c = m.w.c0 + (ev.clientX - b.left) / pas - .5, r = m.w.r0 + (ev.clientY - b.top) / pas - .5;
+  const q = [...lireCases().values()].map(x => ({ ...x, d: Math.hypot(x.c - c, x.r - r) })).sort((a, z) => a.d - z.d)[0];
+  choix = q && q.d < 1.6 ? q : null; if ($("choixCase")) $("choixCase").innerHTML = htmlCase(); dernierHtml = pages.action(); dessinerPlan();
+});
+addEventListener("resize", dessinerPlan);
+async function bouger() {
+  if (!choix || !demande()) return;
+  const q = choix; mouvement = Date.now(); dessiner(true);
+  try { await ecrire("actions/mv-" + moi, { phase: etat.phase.id, c: q.c, r: q.r, ts: Date.now() }); } catch { $("bandeau").textContent = "Déplacement impossible : vérifie ta connexion."; $("bandeau").hidden = false; }
+  setTimeout(() => { if (mouvement) { mouvement = 0; choix = null; dessiner(true); } }, 5000);
+}
+
 let dernierHtml = "";
 function dessiner(force = false) {
   const page = $("page");
@@ -206,6 +261,7 @@ function dessiner(force = false) {
     page.innerHTML = dernierHtml = h;
     if (sel && $("texte")) { $("texte").focus(); $("texte").setSelectionRange(...sel); }
   }
+  if (onglet === "action") dessinerPlan();
   // C'est à moi : vibration et retour sur l'onglet Action (une seule fois par demande)
   if (appel && etat.phase.mode !== "continuer" && etat.phase.mode !== "libre" && derniereAlerte !== etat.phase.id) {
     derniereAlerte = etat.phase.id; try { navigator.vibrate?.([120, 80, 120]); } catch {}
@@ -223,13 +279,16 @@ document.addEventListener("click", ev => {
   else if (b.dataset.a === "passer" || b.dataset.a === "fin" || b.dataset.a === "continuer") envoyer(b.dataset.a);
   else if (b.dataset.a === "modifier") { brouillon = envoye?.texte || brouillon; envoye = { ...(envoye || {}), modifier: true }; dessiner(true); $("texte")?.focus(); }
   else if (b.dataset.a === "changer") choisir(null);
+  else if (b.dataset.a === "bouger") bouger();
+  else if (b.dataset.a === "pasbouger") { choix = null; dessiner(true); }
 });
 document.addEventListener("input", ev => { if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) b.disabled = !(demande() && brouillon.trim()); if (onglet === "action") dernierHtml = pages.action(); });
 document.addEventListener("toggle", ev => { const k = ev.target.dataset?.cle; if (k) ev.target.open ? ouverts.add(k) : ouverts.delete(k); }, true);
 
 if (valide) {
   $("bandeau").hidden = false;
-  ecouter("etat", e => { const avant = etat.phase?.id; etat = e; if (avant && avant !== e.phase?.id) envoye = null; dessiner(); });
+  let carteAvant = "";
+  ecouter("etat", e => { const avant = etat.phase?.id; etat = e; const cc = JSON.stringify(e.carte || 0); if (cc !== carteAvant) { carteAvant = cc; choix = null; mouvement = 0; } if (avant && avant !== e.phase?.id) envoye = null; dessiner(); });
   if (moi) choisir(moi);
   setInterval(signe, 25000);
 }

@@ -2387,10 +2387,12 @@ function avecEtat(prompt) {
   const aTerre = fiches.filter(f => (f.pv ?? 1) <= 0 && !morts.includes(f));
   const v = Partie.d.voyage, fixes = !vivants.length && v && !v.tous && Grille.aDesEtages() ? fiches.filter(f => !(v.noms || []).some(n => sansAccentsMJ(n) === sansAccentsMJ(f.nom))).map(f => f.nom) : [];
   const etages = fixes.length ? `\n[DÉPLACEMENTS] ${fixes.join(", ")} ${fixes.length > 1 ? "n'ont" : "n'a"} pas demandé à bouger : si ${(v.noms || []).join(", ") || "un autre"} change d'étage, ${fixes.length > 1 ? "ils restent" : "il reste"} sur place (ne raconte pas qu'${fixes.length > 1 ? "ils suivent" : "il suit"}).` : "";
+  const dt = Partie.d.depTel, depTel = vivants.length && dt && dt.round === (Partie.d.round || 0) && dt.combat === (Partie.d.combatNo || 0) && dt.m > 0
+    ? `\n[DÉPLACEMENT DÉJÀ FAIT PAR LE JOUEUR] ${dt.nom} s'est déplacé lui-même sur la carte de ${metresTexte(dt.m)} ce tour-ci : sa position ci-dessus est la bonne. Écris « reste » pour ce pion dans [CARTE] ; ne le déplace que si le joueur le demande ensuite avec des mots.` : "";
   const chute = aTerre.length && !groupeATerre ? `\n[À TERRE MAIS VIVANTS] ${aTerre.map(f => `${f.nom} (0 PV, ${(f.etats || []).some(e => /stable/i.test(e)) ? "stable" : `inconscient, ${f.jetsMort?.succes || 0} succès et ${f.jetsMort?.echecs || 0} échecs contre la mort`})`).join(", ")} : pas mort. L'application s'occupe des jets contre la mort.` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
   const milieu = Partie.d.sousLEau ? "\nMILIEU : le groupe est SOUS L'EAU (règles du combat sous-marin appliquées par l'application). Écris [MILIEU] hors de l'eau [/MILIEU] dès qu'il en sort." : "";
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depTel}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Relecture : mots anglais glissés dans le récit ----------
@@ -2565,6 +2567,9 @@ function aJoue(action) {
 // Jets et suites automatiques : on garde la dernière intention (« je monte » → jet → l'étage).
 function noterVoyage(action) {
   if (!action || /^\[(?!TOUR DE TABLE)|^Résultats des jets/.test(action)) return;
+  // Se désengager vaut pour tout le tour, même si le pion est ensuite déplacé avec le téléphone
+  if (Partie.d.tourPJ?.nom && !/^\s*\[/.test(action) && /\bdesengag|\bme degage\b/.test(sansAccentsMJ(action)) && !/\b(sans|pas)\b[^.]{0,15}desengag/.test(sansAccentsMJ(action))) Partie.d.desengage = { nom: Partie.d.tourPJ.nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 };
+  Partie.d.derniereAction = /^\s*\[RÉSULTATS/.test(action) ? "" : sansAccentsMJ(action).toLowerCase();
   const fiches = Partie.d.fiches || [], ech = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (fiches.length < 2) { Partie.d.voyage = { tous: true, acteur: fiches[0]?.nom }; return; }
   const table = /^\[TOUR DE TABLE\]/.test(action);
