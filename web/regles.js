@@ -1084,7 +1084,8 @@ const resumeCapacite = c => {
 function sousClasseSRD(classeId, nomSousClasse) {
   const sc = typeof CAPACITES_SRD !== "undefined" && CAPACITES_SRD[classeId]?.sousClasse;
   if (!sc || !nomSousClasse) return null;
-  const a = sansAccentsRegles(sc.nom).replace(/[’']/g, " "), b = sansAccentsRegles(nomSousClasse).replace(/[’']/g, " ");
+  // (la « Voie de la Paume » du SRD est la « Voie de la Main Ouverte » du Manuel des joueurs)
+  const a = sansAccentsRegles(sc.nom).replace(/[’']/g, " "), b = sansAccentsRegles(nomSousClasse).replace(/[’']/g, " ").replace(/main ouverte/, "paume");
   const motCle = a.split(" ").filter(m => m.length > 3 && !["voie", "college", "domaine", "cercle", "lignee", "ecole", "serment", "tradition"].includes(m)).pop();
   return b.includes(a) || (motCle && b.includes(motCle)) ? sc : null;
 }
@@ -1094,6 +1095,27 @@ function capacitesAuNiveau(classeId, niveau, nomSousClasse) {
   const base = CAPACITES_SRD[classeId].capacites.filter(c => c.niveau === niveau);
   const sc = sousClasseSRD(classeId, nomSousClasse);
   return [...base, ...(sc ? sc.capacites.filter(c => c.niveau === niveau) : [])];
+}
+// Pouvoirs de la voie choisie (magicien évocateur : Façonneur de sorts…). La voie se choisit pendant la montée de niveau :
+// ses premiers pouvoirs s'ajoutent donc après ce choix. Répare aussi les fiches déjà créées. Renvoie les noms ajoutés.
+function completerVoie(f) {
+  if (!f?.sousClasse) return [];
+  const net = t => sansAccentsRegles(t).replace(/[’']/g, " ").trim(), racines = t => new Set((net(t).match(/[a-z]{5,}/g) || []).slice(0, 40).map(m => m.slice(0, 5)));
+  const ajouts = [];
+  for (const c of classesDeFiche(f)) {
+    // (domaine, origine et protecteur se choisissent à la création, avec leurs pouvoirs)
+    if (["clerc", "ensorceleur", "occultiste"].includes(c.id)) continue;
+    const sc = sousClasseSRD(c.id, f.sousClasse); if (!sc) continue;
+    for (const p of sc.capacites) {
+      if (p.niveau > c.niveau) continue;
+      const nom = net(p.nom), r = racines(`${p.nom} ${p.texte}`);
+      // Déjà sur la fiche, sous ce nom ou décrit autrement par le MJ
+      if ((f.capacites || []).some(x => { if (net(x).includes(nom)) return true; const q = [...racines(x)]; return q.length >= 5 && q.filter(m => r.has(m)).length / q.length >= 0.6; })) continue;
+      ajouts.push(p);
+    }
+  }
+  if (ajouts.length) f.capacites = [...(f.capacites || []), ...ajouts.map(resumeCapacite)];
+  return ajouts.map(p => p.nom);
 }
 // Attaques par action Attaquer (Attaque supplémentaire ; ne s'additionnent pas en multiclasse)
 function attaquesParAction(f) {

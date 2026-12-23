@@ -748,6 +748,9 @@ Object.assign(Combat, {
     if (!reussi && e.chute && typeof Grille !== "undefined") { const t = Grille.tomber(f.nom, e.chute); if (t) parts.push(t); }
     if (!reussi && e.etat) {
       this.poserEtat(f, e.etat); parts.push(`${f.nom} est ${e.etat.replace(/\s*\(.*\)/, "").toLowerCase()}`);
+      // (inconscient, paralysé… : la concentration tombe tout de suite, et la table le voit)
+      const perdue = (f.etats || []).find(x => /^concentration/i.test(x));
+      if (perdue && ["paralyse", "etourdi", "inconscient", "petrifie", "neutralise"].some(k => aEtat([e.etat], k))) { f.etats = f.etats.filter(x => x !== perdue); parts.push(`${f.nom} perd sa concentration sur ${perdue.replace(/^concentration\s*:\s*/i, "")}`); }
       // Sort ou poison qui dure : suivi (concentration du lanceur, sauvegarde à la fin de chaque tour)
       if (e.sort || e.repete) {
         this.ajouterEffet({ cible: f.nom, etat: e.etat, lanceur: e.lanceur, sort: e.sort, conc: !!e.conc, ...(e.repete ? { sauv: { carac: e.carac, dd: e.dd } } : {}) });
@@ -1057,6 +1060,7 @@ Object.assign(Combat, {
     }
     return des;
   },
+  faconne(f, s) { return !!s && /evocation/.test(sansAccentsC(s.ecole || "")) && /faconneur de sorts|sculpt/.test(sansAccentsC((f.capacites || []).join(" "))); },
   paliersTour(f) { const n = f.niveau || 1; return n >= 17 ? 4 : n >= 11 ? 3 : n >= 5 ? 2 : 1; },
   sauvegardeMonstre(e, carac, dd) {
     const m = this.modele(e.modele) || {}, b = this.bonusSauvegarde(m, carac);
@@ -1110,8 +1114,11 @@ Object.assign(Combat, {
     // Sort lancé par une réaction (bouclier, contresort…) : une seule réaction par round
     const enReaction = /reaction/.test(sansAccentsC(s?.temps || ""));
     if (enReaction && this.reactionUtilisee(f.nom)) return { texte: `${f.nom} a déjà utilisé sa réaction ce round : ${s.nom} est IMPOSSIBLE. Aucun emplacement dépensé.` };
+    // Zone placée du doigt par le joueur : l'application connaît exactement ceux qu'elle touche (portée et murs déjà vérifiés)
+    const zt = Partie.d.zoneTel, zonePlacee = !!(s && zt && zt.nom === f.nom && zt.sort === s.nom && zt.round === (Partie.d.round || 0) && zt.combat === (Partie.d.combatNo || 0));
+    if (zonePlacee) { ciblesTxt = zt.cibles.filter(c => this.trouver(c)?.pv > 0 || ficheParNom(Partie.d.fiches || [], c)).join(", "); delete Partie.d.zoneTel; }
     // Grille : chaque cible doit être à portée du sort
-    if (s && typeof Grille !== "undefined") {
+    if (s && !zonePlacee && typeof Grille !== "undefined") {
       const liste = (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean);
       const verdicts = liste.map(c => ({ c, pb: Grille.porteeSort(f.nom, c, s.portee) }));
       const horsPortee = verdicts.filter(v => v.pb).map(v => v.pb);
@@ -1192,8 +1199,11 @@ Object.assign(Combat, {
       const carac = NOMS_CARAC_LONGS[sansAccentsC(s.sauvegarde)], total = des ? lancerJetMJ({ nom: "dégâts", expr: des }).total : 0;
       lignes.push(`${s.nom} : sauvegarde de ${s.sauvegarde} DD ${l.dd}${des ? ` ; ${total} dégâts ${s.degats.type} (${des})${s.moitie ? ", la moitié en cas de réussite" : ""}` : ""}`);
       let affecte = false;
+      // Façonneur de sorts (magicien évocateur, niveau 2) : jusqu'à 1 + niveau du sort alliés réussissent d'office et n'ont aucun dégât
+      let epargnes = this.faconne(f, s) ? 1 + niv : 0;
       for (const c of cibles) {
         const e = this.trouver(c), pj = !e && ficheParNom(Partie.d.fiches, c);
+        if (pj && pj !== f && epargnes > 0) { epargnes--; lignes.push(`${pj.nom} est épargné (Façonneur de sorts) : aucun dégât`); continue; }
         if (!e) affecte = true;
         if (e) {
           const r = this.sauvegardeMonstre(e, carac, l.dd);
@@ -1243,7 +1253,7 @@ Object.assign(Combat, {
       const ajouter = cr => { if (cr && !vues.has(cr.nom)) { vues.add(cr.nom); liste.push(cr); } };
       for (const c of cibles) ajouter(this.trouver(c) || ficheParNom(Partie.d.fiches || [], c));
       const centre = liste[0]?.nom;
-      if (centre && typeof Grille !== "undefined" && Grille.entre) for (const e of this.vivants()) { const d = Grille.entre(centre, e.nom); if (d != null && d <= 6) ajouter(e); }
+      if (centre && !zonePlacee && typeof Grille !== "undefined" && Grille.entre) for (const e of this.vivants()) { const d = Grille.entre(centre, e.nom); if (d != null && d <= 6) ajouter(e); }
       const endormi = cr => (cr.etats || []).some(x => /^inconscient|^mort$|^stable$/i.test(x)) || (cr.pv ?? 1) <= 0;
       const immunise = cr => {
         if (Partie.d.fiches?.includes(cr)) return /elfe/.test(sansAccentsC(cr.peuple || cr.race || "")) ? "ascendance féerique" : null;
@@ -1380,6 +1390,13 @@ Object.assign(Combat, {
   // Concentration : les effets d'un lanceur qui ne se concentre plus prennent fin ; une prise s'arrête si celui qui agrippe est hors de combat
   nettoyer() {
     const textes = [];
+    // Endormi, paralysé, étourdi… : incapable d'agir, on perd aussitôt sa concentration (même sans être blessé)
+    for (const cr of [...(Partie.d.fiches || []), ...this.ennemis()]) {
+      if (!["paralyse", "etourdi", "inconscient", "petrifie", "neutralise"].some(k => aEtat(cr.etats, k))) continue;
+      const c = (cr.etats || []).find(e => /^concentration/i.test(e));
+      if (c) { cr.etats = cr.etats.filter(e => !/^concentration/i.test(e)); textes.push(`${cr.nom} ne peut plus agir : sa concentration sur ${c.replace(/^concentration\s*:\s*/i, "")} est perdue`); }
+      if (cr.concentration) { textes.push(`${cr.nom} ne peut plus agir : sa concentration sur ${cr.concentration.nom} est perdue`); delete cr.concentration; }
+    }
     for (const ef of [...this.effets()]) {
       const cible = this.creature(ef.cible);
       if (!cible || (cible.pv ?? 1) <= 0 && this.trouver(ef.cible)) { Partie.d.effets = this.effets().filter(e => e.id !== ef.id); continue; }
@@ -1754,7 +1771,7 @@ Object.assign(Combat, {
       if ((av.pv ?? 0) <= 0 || (av.etats || []).some(e => /inconscient|paralys|etourdi|neutralis|petrifi|mort/i.test(sansAccentsC(e)))) continue;
       if (this.reactionUtilisee(f.nom)) continue;
       const cle = t => `${f.nom}|${t}`;
-      const ajoute = (type, libelle) => { if (!vus.has(cle(type))) { vus.add(cle(type)); offres.push({ coup: c.id, perso: f.nom, type, libelle }); } };
+      const ajoute = (type, libelle) => { if (!c.refus?.[type] && !vus.has(cle(type))) { vus.add(cle(type)); offres.push({ coup: c.id, perso: f.nom, type, libelle }); } };
       if (c.naturel !== 20 && c.ca != null && c.total < c.ca + 5 && this.connaitSort(f, "Bouclier") && this.emplacementLibre(f))
         ajoute("bouclier", `🛡️ ${f.nom} : Bouclier (CA ${c.ca} → ${c.ca + 5}, l'attaque ${this.deNom(c.attaquant)} rate)`);
       if (c.apres > 0 && this.aCapacite(f, /esquive instinctive|esquive surnaturelle/))
@@ -1766,6 +1783,8 @@ Object.assign(Combat, {
     }
     return offres;
   },
+  // Le joueur préfère garder sa réaction : elle n'est plus proposée pour les coups de cette réponse
+  refuserReaction(perso, type) { this.coups.filter(c => sansAccentsC(c.cible) === sansAccentsC(perso)).forEach(c => { (c.refus ||= {})[type] = true; }); },
   // Applique la réaction : la fiche revient à son état d'avant le coup, puis les coups de cette réponse sont rejoués
   appliquerReaction(idCoup, type) {
     const c = this.coups.find(x => x.id === idCoup);

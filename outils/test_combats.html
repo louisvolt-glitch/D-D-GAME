@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test des combats</title>
+<style>
+  :root { --fond:#120d09; --carte:#1d1610; --bord:#4a3a26; --or:#d9b25a; --texte:#f1e8d8; --doux:#b7a88f; --rouge:#d9705f; }
+  * { box-sizing:border-box; } [hidden] { display:none !important; }
+  body { margin:0; background:var(--fond); color:var(--texte); font:15px/1.45 system-ui, "Segoe UI", sans-serif; min-height:100vh; }
+  button, select, input { font:inherit; color:inherit; background:#2a2017; border:1px solid var(--bord); border-radius:8px; padding:.45rem .7rem; }
+  button { cursor:pointer; } button:hover { border-color:var(--or); } button:disabled { opacity:.5; cursor:default; }
+  :focus-visible { outline:2px solid var(--or); outline-offset:2px; }
+  .p { background:var(--or); color:#1b1207; border-color:var(--or); font-weight:700; }
+  header { display:flex; flex-wrap:wrap; gap:.5rem; align-items:center; padding:.6rem 1rem; border-bottom:1px solid var(--bord); }
+  h1 { font:700 1.15rem Georgia, serif; color:var(--or); margin:0 auto 0 0; } h2 { font:700 1.05rem Georgia, serif; color:var(--or); margin:0 0 .6rem; }
+  #reglage { max-width:1100px; margin:0 auto; padding:1rem; display:grid; gap:1rem; grid-template-columns:repeat(auto-fit, minmax(min(100%, 430px), 1fr)); }
+  fieldset { margin:0; min-width:0; border:1px solid var(--bord); border-radius:12px; background:var(--carte); padding:1rem; } legend { float:left; width:100%; padding:0; margin-bottom:.6rem; font:700 1.05rem Georgia, serif; color:var(--or); } legend + * { clear:both; }
+  .rang { display:flex; gap:.4rem; margin-bottom:.45rem; } .rang > :first-child { flex:1 1 8rem; min-width:0; } .rang > * { min-width:0; } .rang select { flex:1 1 7rem; } .rang input[type=number] { width:4.6rem; } .rang button { flex:none; }
+  .champ { display:grid; grid-template-columns:11rem 1fr; gap:.6rem; align-items:center; margin-bottom:.55rem; } .champ input[type=number] { width:6rem; } .champ select, .champ input[type=text] { width:100%; min-width:0; }
+  label.coche { display:flex; gap:.5rem; align-items:flex-start; margin:.4rem 0; } label.coche input { margin-top:.3rem; }
+  .doux { color:var(--doux); font-size:.9rem; margin:.3rem 0; } #message { padding:.5rem 1rem; background:#3a1f19; border-bottom:1px solid var(--rouge); }
+  .lancer { grid-column:1/-1; display:flex; gap:.7rem; flex-wrap:wrap; align-items:center; } .lancer .p { font-size:1.1rem; padding:.7rem 1.4rem; }
+  #scene { display:flex; gap:12px; padding:12px; align-items:flex-start; } #boiteTV { flex:1 1 auto; min-width:0; position:relative; overflow:hidden; border:1px solid var(--bord); border-radius:10px; }
+  iframe { border:0; display:block; transform-origin:0 0; background:#000; } #tv { width:1600px; height:900px; }
+  #tels { flex:none; display:grid; gap:10px; grid-template-columns:repeat(var(--col, 2), auto); } .boite { width:234px; } .boite.actif .ecran { border-color:var(--or); box-shadow:0 0 0 2px var(--or); }
+  .boite p { margin:0 0 4px; font-weight:600; display:flex; justify-content:space-between; } .ecran { overflow:hidden; border:3px solid #55452f; border-radius:18px; } .tel { width:390px; height:760px; }
+  #cote { flex:none; } #onglets { display:flex; flex-wrap:wrap; gap:.35rem; margin-bottom:.6rem; max-width:480px; } #onglets button { padding:.25rem .6rem; font-size:.88rem; } #onglets [aria-pressed=true] { background:var(--or); color:#1b1207; font-weight:700; }
+  #vrais { padding:0 12px; text-align:center; max-width:300px; } #vrais canvas { width:260px; height:260px; border-radius:8px; }
+  body:not(.jeu) #scene { position:absolute; left:-99999px; top:0; width:1200px; } body.jeu #reglage { display:none; }
+  .boite.loin { position:absolute; visibility:hidden; pointer-events:none; left:-9999px; }
+  @media (max-width:900px) { #scene { flex-direction:column; } #boiteTV { width:100%; } .champ { grid-template-columns:1fr; gap:.2rem; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚔️ Test des combats</h1>
+  <span class="doux" id="version"></span>
+  <span id="barre" hidden>
+    <button type="button" id="bFinir" title="Fait finir le tour en cours ou appuie sur Continuer">⏭️ Tour suivant</button>
+    <button type="button" id="bSoigner" title="PV, sorts et capacités au maximum">💚 Soigner le groupe</button>
+    <button type="button" id="bBlesser" title="Pour tester les chutes à 0 PV">🩸 Groupe à 1 PV</button>
+    <button type="button" id="bAffaiblir" title="Pour tester la fin du combat">💀 Ennemis à 1 PV</button>
+    <button type="button" id="bNiveau" title="Chaque personnage gagne un niveau">⭐ Niveau +1</button>
+    <button type="button" id="bRepos" title="Soigne et demande les sorts du jour">😴 Repos</button>
+    <button type="button" id="bSecret" title="Envoie un message secret à un joueur au hasard">🤫 Secret</button>
+    <button type="button" id="bRapport">📋 Copier le rapport</button>
+    <button type="button" id="bEncore">🔄 Recommencer</button>
+    <button type="button" id="bModifier" class="p">✏️ Modifier</button>
+  </span>
+</header>
+<div id="message" role="alert" hidden></div>
+
+<form id="reglage">
+  <fieldset><legend>Personnages</legend>
+    <div class="champ"><label for="niveau">Niveau du groupe</label><input type="number" id="niveau" min="1" max="20" value="3"></div>
+    <div id="persos"></div><button type="button" id="plusPerso">+ Ajouter un personnage</button>
+    <p class="doux">Les fiches sont créées par l'application, avec l'équipement, les sorts et les choix conseillés.</p>
+  </fieldset>
+  <fieldset><legend>Ennemis</legend>
+    <div id="monstres"></div><button type="button" id="plusMonstre">+ Ajouter un monstre</button>
+    <datalist id="listeMonstres"></datalist>
+    <p class="doux">Écris le début du nom : la liste contient tous les monstres du jeu, avec leur facteur de puissance (FP).</p>
+  </fieldset>
+  <fieldset><legend>Terrain</legend>
+    <div class="champ"><label for="carte">Carte</label><select id="carte"></select></div>
+    <div class="champ"><label for="distance">Distance de départ</label><select id="distance"><option value="1.5">Au contact</option><option value="6">6 m</option><option value="12" selected>12 m</option><option value="18">18 m</option><option value="27">27 m</option></select></div>
+    <label class="coche"><input type="checkbox" id="pause" checked> <span>Attendre « Continuer » après chaque tour d'ennemi</span></label>
+    <div class="champ"><label for="des">Dés des joueurs</label><select id="des"><option value="auto">Lancés tout seuls</option><option value="tel">Chacun sur son téléphone</option><option value="bouton">Au bouton, sur la TV</option><option value="vrais">Vrais dés</option></select></div>
+  </fieldset>
+  <fieldset><legend>Maître du Jeu et téléphones</legend>
+    <div class="champ"><label for="mj">Maître du Jeu</label><select id="mj"><option value="simule">Simulé (sans clé, réponses instantanées)</option><option value="gemini">Le vrai MJ (Gemini)</option></select></div>
+    <div class="champ"><label for="tel">Téléphones</label><select id="tel"><option value="fenetres">Affichés ici, à côté de la TV</option><option value="vrais">De vrais cellulaires (Firebase)</option><option value="aucun">Aucun</option></select></div>
+    <div class="champ" id="chFirebase" hidden><label for="firebase">Adresse Firebase</label><input type="text" id="firebase" placeholder="nom-du-projet" autocomplete="off" spellcheck="false"></div>
+    <p class="doux" id="aideTel" hidden>Le code QR ouvre la page des téléphones de ton site : envoie d'abord les derniers fichiers sur GitHub.</p>
+    <p class="doux">Le MJ simulé suit les mêmes règles que le vrai, mais il ne raconte pas d'histoire. Le vrai MJ demande ta clé dans les Réglages de la TV.</p>
+  </fieldset>
+  <div class="lancer"><button class="p" id="lancer" disabled>Chargement de l'application…</button><button type="button" id="auHasard">🎲 Combat au hasard</button><span class="doux">Tes vraies campagnes ne sont jamais touchées.</span></div>
+</form>
+
+<div id="scene">
+  <div id="boiteTV"><iframe id="tv" src="../index.html" title="Écran de la TV" allow="autoplay; microphone"></iframe></div>
+  <div id="cote" hidden><div id="onglets" role="group" aria-label="Téléphones affichés"></div><div id="tels"></div></div>
+  <div id="vrais" hidden><h2>📱 Scanne ce code</h2><canvas id="qr"></canvas><p class="doux" id="etatVrais"></p></div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id), tv = $("tv"), CLE = "dnd_essai";
+const LOCAL = location.origin === "http://localhost:8138";
+let T = null, infos = null, config = null, occupe = false;
+const hasard = t => t[Math.floor(Math.random() * t.length)];
+const dire = t => { $("message").textContent = t || ""; $("message").hidden = !t; };
+const NOMS = ["Brokk", "Lila", "Aelar", "Mira", "Torvin", "Sariel"];
+const DEFAUT = { niveau: 3, persos: [["Brokk", "nain", "guerrier"], ["Lila", "halfelin", "roublard"], ["Aelar", "elfe", "magicien"], ["Mira", "humain", "clerc"]].map(([nom, peuple, classe]) => ({ nom, peuple, classe })),
+  ennemis: [{ nom: "Gobelin", nombre: 4 }, { nom: "Loup", nombre: 1 }], carte: "rencontre_gobelins.jpg", distance: 12, pause: true, des: "tel", mj: "simule", tel: "fenetres", firebase: "" };
+
+function option(sel, liste, valeur) { sel.replaceChildren(...liste.map(x => new Option(x.nom, x.id, false, x.id === valeur))); }
+function bouton(texte, titre, action) { const b = document.createElement("button"); b.type = "button"; b.textContent = texte; b.setAttribute("aria-label", titre); b.title = titre; b.onclick = action; return b; }
+function ajouterPerso(p) {
+  if ($("persos").children.length >= 6) return dire("6 personnages au maximum.");
+  const pris = [...$("persos").querySelectorAll("input")].map(i => i.value); p ||= { nom: NOMS.find(n => !pris.includes(n)) || "Héros", peuple: "humain", classe: "guerrier" };
+  const d = document.createElement("div"), n = document.createElement("input"), a = document.createElement("select"), c = document.createElement("select"); d.className = "rang";
+  n.value = p.nom; n.maxLength = 20; n.setAttribute("aria-label", "Nom"); a.setAttribute("aria-label", "Peuple"); c.setAttribute("aria-label", "Classe"); option(a, infos.peuples, p.peuple); option(c, infos.classes, p.classe);
+  d.append(n, a, c, bouton("✕", "Retirer ce personnage", () => d.remove())); $("persos").append(d);
+}
+function ajouterMonstre(m = { nom: "Gobelin", nombre: 1 }) {
+  const d = document.createElement("div"), n = document.createElement("input"), k = document.createElement("input"); d.className = "rang";
+  n.value = m.nom; n.setAttribute("list", "listeMonstres"); n.setAttribute("aria-label", "Monstre"); n.onfocus = () => n.select(); k.type = "number"; k.min = 1; k.max = 12; k.value = m.nombre; k.setAttribute("aria-label", "Nombre");
+  d.append(n, k, bouton("✕", "Retirer ce monstre", () => d.remove())); $("monstres").append(d);
+}
+function remplir(c) {
+  $("persos").replaceChildren(); $("monstres").replaceChildren(); c.persos.forEach(ajouterPerso); c.ennemis.forEach(ajouterMonstre);
+  $("niveau").value = c.niveau; $("distance").value = String(c.distance); $("pause").checked = c.pause; $("des").value = c.des || "tel"; $("mj").value = c.mj; $("tel").value = c.tel; $("firebase").value = c.firebase || "";
+  if (infos.cartes.some(x => x.id === c.carte)) $("carte").value = c.carte; montrerFirebase();
+}
+function montrerFirebase() { const v = $("tel").value === "vrais"; $("chFirebase").hidden = $("aideTel").hidden = !v; }
+$("tel").onchange = montrerFirebase; $("plusPerso").onclick = () => ajouterPerso(); $("plusMonstre").onclick = () => ajouterMonstre();
+const simple = t => t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’']/g, "'").trim();
+function lireFormulaire() {
+  const persos = [...$("persos").children].map(d => ({ nom: d.children[0].value.replace(/[\[\]|:;,=<>]/g, "").trim(), peuple: d.children[1].value, classe: d.children[2].value }));
+  if (!persos.length) throw "Ajoute au moins un personnage.";
+  if (persos.some(p => !p.nom)) throw "Chaque personnage a besoin d'un nom.";
+  if (new Set(persos.map(p => simple(p.nom).split(" ")[0])).size < persos.length) throw "Deux personnages portent le même nom.";
+  const ennemis = [...$("monstres").children].map(d => { const m = infos.monstres.find(x => simple(x.nom) === simple(d.children[0].value)); if (!m) throw `Monstre inconnu : « ${d.children[0].value} ». Choisis-le dans la liste.`; return { nom: m.nom, nombre: Math.max(1, Math.min(12, +d.children[1].value || 1)) }; });
+  if (!ennemis.length) throw "Ajoute au moins un monstre.";
+  if (persos.some(p => ennemis.some(e => simple(e.nom) === simple(p.nom)))) throw "Un personnage porte le nom d'un monstre.";
+  const c = { niveau: Math.max(1, Math.min(20, +$("niveau").value || 1)), persos, ennemis, carte: $("carte").value, distance: +$("distance").value, pause: $("pause").checked, des: $("des").value, mj: $("mj").value, tel: $("tel").value, firebase: $("firebase").value.trim() };
+  if (c.tel === "vrais" && !/^https:/.test(T.adresse(c.firebase) || "")) throw "Écris l'adresse de ta base Firebase (par exemple : nom-du-projet).";
+  return c;
+}
+$("auHasard").onclick = () => {
+  const c = config || DEFAUT, n = 3 + Math.floor(Math.random() * 3), niveau = hasard([1, 2, 3, 4, 5, 6, 8]), fp = f => { const m = String(f).split("/"); return m[1] ? m[0] / m[1] : +f; };
+  const choix = infos.monstres.filter(m => fp(m.fp) >= niveau / 16 && fp(m.fp) <= Math.max(.5, niveau * .8)), a = hasard(choix), nombre = m => Math.max(1, Math.min(6, Math.round(niveau * n / 6 / Math.max(.2, fp(m.fp)))));
+  const melange = [...infos.classes].sort(() => Math.random() - .5);
+  remplir({ ...c, tel: $("tel").value, mj: $("mj").value, firebase: $("firebase").value, niveau, persos: melange.slice(0, n).map((k, i) => ({ nom: NOMS[i], peuple: hasard(infos.peuples).id, classe: k.id })), ennemis: [{ nom: a.nom, nombre: nombre(a) }], carte: hasard(infos.cartes).id, distance: hasard([6, 12, 18]) });
+};
+
+// ---------- Combat ----------
+async function lancer(c) {
+  if (occupe) return; occupe = true; dire(""); $("lancer").disabled = $("bEncore").disabled = true;
+  try {
+    config = c; try { localStorage.setItem(CLE, JSON.stringify(c)); } catch {}
+    document.body.classList.add("jeu"); $("barre").hidden = false;
+    $("cote").hidden = $("vrais").hidden = true; $("tels").replaceChildren(); taille();
+    const r = await T.lancer({ ...c, relais: c.tel === "fenetres" ? "http://localhost:8139" : "", firebase: c.tel === "vrais" ? c.firebase : "" });
+    if (r.erreur) return dire(r.erreur);
+    if (r.note) dire(`Carte : ${r.note}.`);
+    tv.contentWindow.eval("Telephones.demarrer()");
+    if (c.tel === "fenetres") telephones(); else if (c.tel === "vrais") await vraisTelephones();
+  } catch (e) { console.error(e); dire(`Le combat n'a pas pu démarrer : ${e.message || e}`); }
+  finally { occupe = false; $("lancer").disabled = $("bEncore").disabled = false; taille(); }
+}
+// Un téléphone par personnage ; chacun passe par son propre port, car un navigateur limite les connexions par adresse
+function telephones() {
+  const code = T.code();
+  $("tels").replaceChildren(...T.cles().map((p, i) => {
+    const b = document.createElement("div"), t = document.createElement("p"), e = document.createElement("div"), f = document.createElement("iframe"); b.className = "boite"; b.dataset.cle = p.cle; e.className = "ecran"; f.className = "tel"; f.title = `Téléphone de ${p.nom}`; t.textContent = `📱 ${p.nom}`;
+    f.src = `../compagnon.html?essai=${Date.now()}${i}#t=${code}&b=${encodeURIComponent(`http://localhost:${8140 + i}`)}`;
+    f.onload = () => { const s = f.contentDocument.createElement("script"); s.textContent = `(() => { const cle = ${JSON.stringify(p.cle)}, m = setInterval(() => { if ((etat.persos || []).some(x => x.cle === cle)) { clearInterval(m); choisir(cle); } }, 200); })();`; f.contentDocument.body.append(s); };
+    e.append(f); b.append(t, e); return b;
+  }));
+  // « Celui qui joue » : un seul téléphone, bien lisible, qui suit le tour ; « Tous » : tout le groupe côte à côte
+  vue = T.cles().length > 2 ? "tour" : "tous"; suivi = T.cles()[0]?.cle;
+  $("onglets").replaceChildren(...[["tour", "Celui qui joue"], ["tous", "Tous"], ...T.cles().map(p => [p.cle, p.nom])].map(([v, n]) => { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.dataset.v = v; b.onclick = () => { vue = v; if (v !== "tour" && v !== "tous") suivi = v; montrer(); }; return b; }));
+  $("cote").hidden = false; montrer();
+}
+let vue = "tour", suivi = "";
+function montrer() {
+  for (const b of $("onglets").children) b.setAttribute("aria-pressed", b.dataset.v === vue);
+  // (caché avec « visibility », pas « hidden » : un téléphone caché reste connecté)
+  for (const b of $("tels").children) { const oui = vue === "tous" || b.dataset.cle === suivi; b.classList.toggle("loin", !oui); }
+  taille();
+}
+async function vraisTelephones() {
+  $("vrais").hidden = false; T.qr($("qr")); $("etatVrais").textContent = "Vérification de Firebase…";
+  const r = await T.tester(); $("etatVrais").textContent = r.ok ? "Chaque joueur scanne le code, puis touche son personnage." : `Firebase : ${r.texte}`;
+}
+function taille() {
+  if (!document.body.classList.contains("jeu")) return;
+  const nb = $("tels").querySelectorAll(".boite:not(.loin)").length, large = innerWidth > 900, dispo = innerHeight - $("scene").getBoundingClientRect().top - 74;
+  const col = large ? (nb > 4 ? 3 : nb > 1 ? 2 : 1) : Math.max(1, Math.min(nb || 1, Math.floor((innerWidth - 24) / 200))), lignes = Math.ceil(nb / col) || 1;
+  const ht = Math.max(300, Math.min(760, dispo / Math.min(lignes, 2) - 34)), e = Math.min(ht / 760, large ? 1 : (innerWidth - 24) / col / 410);
+  $("tels").style.setProperty("--col", col);
+  for (const b of $("tels").children) { b.style.width = 390 * e + 6 + "px"; const f = b.querySelector("iframe"), z = b.querySelector(".ecran"); f.style.transform = `scale(${e})`; z.style.height = 760 * e + 6 + "px"; z.style.width = 390 * e + 6 + "px"; }
+  const l = $("boiteTV").clientWidth, k = l / 1600; tv.style.transform = `scale(${k})`; $("boiteTV").style.height = 900 * k + 2 + "px";
+}
+addEventListener("resize", taille);
+setInterval(() => { if (!document.body.classList.contains("jeu") || !$("tels").children.length) return; let p = []; try { p = tv.contentWindow.eval("Telephones.phase().pour"); } catch {} for (const b of $("tels").children) b.classList.toggle("actif", p.includes(b.dataset.cle)); if (vue === "tour" && p.length === 1 && p[0] !== suivi) { suivi = p[0]; montrer(); } }, 500);
+
+$("reglage").onsubmit = e => { e.preventDefault(); let c; try { c = lireFormulaire(); } catch (x) { dire(typeof x === "string" ? x : x.message); return; } lancer(c); };
+$("bEncore").onclick = () => lancer(config);
+$("bModifier").onclick = () => { document.body.classList.remove("jeu"); $("barre").hidden = true; dire(""); };
+for (const [b, a] of [["bFinir", "finir"], ["bSoigner", "soigner"], ["bBlesser", "blesser"], ["bAffaiblir", "affaiblir"], ["bNiveau", "niveau"], ["bRepos", "repos"], ["bSecret", "secret"]]) $(b).onclick = () => T.outils[a]();
+$("bRapport").onclick = async () => { const t = T.rapport(), b = $("bRapport"); try { await navigator.clipboard.writeText(t); b.textContent = "✔ Copié"; } catch { const z = document.createElement("textarea"); z.value = t; document.body.append(z); z.select(); document.execCommand("copy"); z.remove(); b.textContent = "✔ Copié"; } setTimeout(() => { b.textContent = "📋 Copier le rapport"; }, 1800); };
+
+// ---------- Démarrage : la vraie application se charge dans le cadre, puis reçoit le banc d'essai ----------
+function brancher() {
+  const s = tv.contentDocument.createElement("script"); s.src = "outils/test_combats.js";
+  s.onerror = () => dire("outils/test_combats.js est introuvable.");
+  s.onload = () => {
+    T = tv.contentWindow.TestCombats; infos = T.infos(); $("version").textContent = `Version du ${infos.version}`;
+    $("listeMonstres").replaceChildren(...infos.monstres.map(m => { const o = new Option(`FP ${m.fp}`, m.nom); return o; }));
+    option($("carte"), infos.cartes.sort((a, b) => a.nom.localeCompare(b.nom, "fr")), DEFAUT.carte);
+    let c = null; try { c = JSON.parse(localStorage.getItem(CLE)); } catch {}
+    try { remplir({ ...DEFAUT, ...c }); } catch { remplir(DEFAUT); }
+    $("lancer").disabled = false; $("lancer").textContent = "⚔️ Lancer le combat";
+  };
+  tv.contentDocument.body.append(s);
+}
+if (!LOCAL) { dire("Cette page fonctionne seulement sur ton ordinateur : double-clique sur tester_combats.bat dans ton dossier D&D."); $("lancer").textContent = "Indisponible ici"; }
+else if (tv.contentDocument?.readyState === "complete" && /index/.test(tv.contentWindow.location.pathname)) brancher(); else tv.addEventListener("load", brancher, { once: true });
+</script>
+</body>
+</html>

@@ -1125,7 +1125,7 @@ Object.assign(Grille, {
     T.lampes = (def.lampes || []).map(([x, y, r]) => ({ x, y, r }));
     if (!T.segs) return;
     // Index par case : chaque case connaît les segments qui la traversent
-    T.seau = new Map();
+    T.seau = new Map(); T.seauPortes = null;
     // Toutes les cases que le segment traverse (un échantillonnage tous les ½ case en sautait au passage d'un coin :
     // les pions traversaient alors le mur à cet endroit)
     segs.forEach((g, k) => {
@@ -1156,15 +1156,38 @@ Object.assign(Grille, {
   },
   // Un mur ou une porte coupe-t-il la ligne ? Pour la vue : portes fermées et verrouillées ; pour la marche : seulement verrouillées (on ouvre les autres)
   bloqueSeg(T, x1, y1, x2, y2, pour) {
-    for (const g of this._segmentsPres(T, x1, y1, x2, y2)) {
-      if (!this._coupe(x1, y1, x2, y2, g)) continue;
-      if (!g.porte || !this.trouve(T, g.porte)) return true;
-      const e = this.etatPorte(T, g.porte);
-      if (e === "verrouillee" || (pour === "vue" && e === "fermee")) return true;
+    // On suit la ligne et on s'arrête au premier mur (chaque segment n'est examiné qu'une fois)
+    const vus = T._marques?.length === T.segs.length ? T._marques : (T._marques = new Uint32Array(T.segs.length)), jeton = (T._jeton = ((T._jeton || 0) + 1) >>> 0) || (vus.fill(0), T._jeton = 1);
+    const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) * 2));
+    for (let t = 0; t <= n; t++) {
+      const x = x1 + (x2 - x1) * t / n, y = y1 + (y2 - y1) * t / n;
+      const cxa = Math.floor(x - 0.01), cxb = Math.floor(x + 0.01), cya = Math.floor(y - 0.01), cyb = Math.floor(y + 0.01);
+      for (let cx = cxa; cx <= cxb; cx++) for (let cy = cya; cy <= cyb; cy++) {
+        const s = T.seau.get(cy * 10000 + cx); if (!s) continue;
+        for (const k of s) {
+          if (vus[k] === jeton) continue; vus[k] = jeton;
+          const g = T.segs[k];
+          if (!this._coupe(x1, y1, x2, y2, g)) continue;
+          if (!g.porte || !this.trouve(T, g.porte)) return true;
+          const e = this.etatPorte(T, g.porte);
+          if (e === "verrouillee" || (pour === "vue" && e === "fermee")) return true;
+        }
+      }
     }
     return false;
   },
-  portesCoupees(T, x1, y1, x2, y2) { return T.segs ? this._segmentsPres(T, x1, y1, x2, y2).filter(g => g.porte && this._coupe(x1, y1, x2, y2, g)).map(g => g.porte) : []; },
+  portesCoupees(T, x1, y1, x2, y2) {
+    if (!T.segs) return [];
+    // Cases où passe une porte : presque aucune, la recherche de chemin n'a donc presque rien à examiner
+    if (!T.seauPortes) { T.seauPortes = new Map(); for (const [cle, s] of T.seau) { const p = [...s].filter(k => T.segs[k].porte); if (p.length) T.seauPortes.set(cle, p); } }
+    if (!T.seauPortes.size) return [];
+    const vus = [], n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) * 2));
+    for (let t = 0; t <= n; t++) {
+      const x = x1 + (x2 - x1) * t / n, y = y1 + (y2 - y1) * t / n;
+      for (const cx of [Math.floor(x - 0.01), Math.floor(x + 0.01)]) for (const cy of [Math.floor(y - 0.01), Math.floor(y + 0.01)]) for (const k of T.seauPortes.get(cy * 10000 + cx) || []) if (!vus.includes(k)) vus.push(k);
+    }
+    return vus.map(k => T.segs[k]).filter(g => this._coupe(x1, y1, x2, y2, g)).map(g => g.porte);
+  },
   hauteur(T, c, r) { return c < 0 || r < 0 || c >= T.cols || r >= T.rows ? 0 : T.h[r * T.cols + c] || 0; },
 
   // Chemin le plus court (une diagonale = une case, terrain difficile ×2, pas de coin de mur coupé).
@@ -1186,17 +1209,19 @@ Object.assign(Grille, {
     const depart = A.r * cols + A.c;
     if (A.c < 0 || A.r < 0 || A.c >= cols || A.r >= rows) return null;
     cout[depart] = 0; poids[depart] = 0;
+    const arrivee = B.c >= 0 && B.r >= 0 && B.c < cols && B.r < rows ? B.r * cols + B.c : -1;
     const tas = [[0, depart]];
     const pousser = x => { tas.push(x); let i = tas.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (tas[p][0] <= tas[i][0]) break; [tas[p], tas[i]] = [tas[i], tas[p]]; i = p; } };
     const tirer = () => { const h = tas[0], d = tas.pop(); if (tas.length) { tas[0] = d; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < tas.length && tas[l][0] < tas[m][0]) m = l; if (r < tas.length && tas[r][0] < tas[m][0]) m = r; if (m === i) break; [tas[m], tas[i]] = [tas[i], tas[m]]; i = m; } } return h; };
     while (tas.length) {
       const [k, i] = tirer();
       if (k > poids[i]) continue;
+      if (i === arrivee) break;                                                    // chemin trouvé : inutile de fouiller le reste de la carte
       const c = i % cols, r = (i / cols) | 0;
       for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
         if (!dc && !dr) continue;
         const cc = c + dc, rr = r + dr;
-        if (cc < 0 || rr < 0 || cc >= cols || rr >= rows || !passable(cc, rr)) continue;
+        if (cc < 0 || rr < 0 || cc >= cols || rr >= rows || poids[i] + CASE >= poids[rr * cols + cc] || !passable(cc, rr)) continue;
         if (this.secteur(T, cc, rr) !== this.secteur(T, c, r)) continue;           // autre secteur : seulement par un passage
         if (dc && dr && (!passable(c + dc, r) || !passable(c, r + dr))) continue;   // pas de coin de mur coupé
         if (T.segs && this.bloqueSeg(T, c - 0.5, r - 0.5, cc - 0.5, rr - 0.5, "marche")) continue;
@@ -1230,12 +1255,37 @@ Object.assign(Grille, {
   },
 
   // Cases vues depuis une case, dans un rayon en mètres (murs et portes fermées cachent ce qui est derrière)
+  // Ce calcul est lourd sur les grandes cartes : son résultat est gardé tant que rien ne change (portes, passages trouvés, trous)
   vues(T, c0, r0, rayon) {
+    const etat = JSON.stringify([T.etat?.portes, T.etat?.trouves, T.etat?.vides]);
+    if (T._vues?.etat !== etat || T._vues.segs !== T.segs || T._vues.lampes !== T.lampes) {
+      const opaque = new Uint8Array(T.cols * T.rows);
+      for (let r = 0, i = 0; r < T.rows; r++) for (let c = 0; c < T.cols; c++, i++) opaque[i] = this.bloqueVue(this.typeCase(T, c, r)) ? 1 : 0;
+      T._vues = { etat, segs: T.segs, lampes: T.lampes, opaque, faites: new Map() };
+    }
+    const faites = T._vues.faites, cle = `${c0},${r0},${rayon}`, deja = faites.get(cle);
+    if (deja) { faites.delete(cle); faites.set(cle, deja); return deja; }
+    const vu = this._calculerVues(T, c0, r0, rayon, T._vues.opaque);
+    faites.set(cle, vu);
+    if (faites.size > 24) faites.delete(faites.keys().next().value);
+    return vu;
+  },
+  // Aucune case opaque entre deux cases (mêmes cases que casesEntre, mais on s'arrête à la première qui cache la vue)
+  _degage(T, opaque, c0, r0, c1, r1) {
+    const dc = c1 - c0, dr = r1 - r0, n = Math.max(Math.abs(dc), Math.abs(dr)), cache = (x, y) => x < 0 || y < 0 || x >= T.cols || y >= T.rows || opaque[y * T.cols + x];
+    for (let i = 1; i < n; i++) {
+      const x = c0 + dc * i / n, y = r0 + dr * i / n, X = Math.round(x), Y = Math.round(y);
+      if (cache(X, Y)) return false;
+      if ((Math.abs(x - X) === 0.5 || Math.abs(y - Y) === 0.5) && cache(Math.floor(x + 0.5 - 1e-9), Math.floor(y + 0.5 - 1e-9))) return false;
+    }
+    return true;
+  },
+  _calculerVues(T, c0, r0, rayon, opaque) {
     const R = Math.min(Math.max(T.cols, T.rows), Math.ceil(rayon / CASE)), vu = new Set(), s0 = this.secteur(T, c0, r0);
     for (let r = Math.max(0, r0 - R); r <= Math.min(T.rows - 1, r0 + R); r++)
       for (let c = Math.max(0, c0 - R); c <= Math.min(T.cols - 1, c0 + R); c++) {
         if ((c - c0) ** 2 + (r - r0) ** 2 > (R + 0.5) ** 2 || this.secteur(T, c, r) !== s0) continue;
-        if (casesEntre(c0, r0, c, r).every(([x, y]) => !this.bloqueVue(this.typeCase(T, x, y))) && !(T.segs && this.bloqueSeg(T, c0 - 0.5, r0 - 0.5, c - 0.5, r - 0.5, "vue"))) vu.add(r * T.cols + c);
+        if (this._degage(T, opaque, c0, r0, c, r) && !(T.segs && this.bloqueSeg(T, c0 - 0.5, r0 - 0.5, c - 0.5, r - 0.5, "vue"))) vu.add(r * T.cols + c);
       }
     // Dans le noir, on voit aussi les endroits éclairés par les lumières de la carte (torches, braseros…) s'ils sont en vue
     // (une case déjà testée n'est pas retestée : certaines cartes ont des centaines de lumières qui se chevauchent)
@@ -1247,7 +1297,7 @@ Object.assign(Grille, {
           const i = r * T.cols + c;
           if (vu.has(i) || teste.has(i) || (c - 0.5 - l.x) ** 2 + (r - 0.5 - l.y) ** 2 > l.r * l.r || this.secteur(T, i % T.cols, (i / T.cols) | 0) !== s0) continue;
           teste.add(i);
-          if (casesEntre(c0, r0, c, r).every(([x, y]) => !this.bloqueVue(this.typeCase(T, x, y))) && !(T.segs && this.bloqueSeg(T, c0 - 0.5, r0 - 0.5, c - 0.5, r - 0.5, "vue"))) vu.add(i);
+          if (this._degage(T, opaque, c0, r0, c, r) && !(T.segs && this.bloqueSeg(T, c0 - 0.5, r0 - 0.5, c - 0.5, r - 0.5, "vue"))) vu.add(i);
         }
     }
     return vu;
@@ -1603,9 +1653,10 @@ Object.assign(Grille, {
     return !T || !["#", "v", "L"].includes(this.typeCase(T, c, r));
   },
   // Deux créatures ne finissent jamais sur la même case : celle qui a bougé se met juste à côté (sans traverser de mur ni de porte fermée)
+  // (un personnage à 0 PV mais vivant garde sa case : un monstre arrêté sur lui se retrouvait superposé dès qu'on le soignait)
   separerPions(T, carte, positions, anciens) {
     const cle = p => { const x = this.celluleDe(p, carte); return x.r * T.cols + x.c; };
-    const partage = p => { const f = ficheParNom(Partie.d.fiches || [], p.nom), e = !f && Combat.trouver(p.nom); return /\bnuee\b/.test(sansAccentsG(p.nom)) || (f && (f.pv ?? 1) <= 0) || (e && e.pv <= 0); };
+    const partage = p => { const f = ficheParNom(Partie.d.fiches || [], p.nom), e = !f && Combat.trouver(p.nom); return /\bnuee\b/.test(sansAccentsG(p.nom)) || (f && (f.etats || []).some(x => /^mort/i.test(x))) || (e && e.pv <= 0); };
     const immobile = p => { const a = this.pion(p.nom, anciens); return a && cle(a) === cle(p) ? 0 : 1; };
     const occ = new Set();
     for (const p of positions.filter(p => !partage(p) && Number.isFinite(p.x)).sort((a, b) => immobile(a) - immobile(b) || (this.estPJ(b) ? 1 : 0) - (this.estPJ(a) ? 1 : 0))) {

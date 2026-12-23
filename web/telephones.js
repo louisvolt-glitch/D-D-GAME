@@ -1,6 +1,11 @@
 // Téléphones des joueurs (page compagnon.html), reliés par une base Firebase Realtime Database (REST, sans bibliothèque).
 // La TV publie les fiches et dit qui doit écrire ; chaque téléphone envoie l'action de son personnage.
 // Rien n'est dans GitHub : l'adresse de la base et le code secret de la table restent dans la TV (Réglages) et dans le code QR.
+// Zones des sorts du SRD placées sur un point choisi (r : rayon, u : côté du carré), en mètres
+const ZONES_SORTS = { "boule de feu": ["r", 6], "boule de feu a retardement": ["r", 6], "brume mortelle": ["r", 6], "cercle de mort": ["r", 18], "colonne de flamme": ["r", 3], "confusion": ["r", 3], "eclat du soleil": ["r", 18],
+  "enchevetrement": ["u", 6], "ennemi subconscient": ["r", 9], "fleau d insectes": ["r", 6], "fracassement": ["r", 3], "graisse": ["u", 3], "motif hypnotique": ["u", 9], "nuage incendiaire": ["r", 6], "nuage nauseabond": ["r", 6],
+  "nuee de meteores": ["r", 12], "rayon de lune": ["r", 1.5], "sphere glacee": ["r", 18], "tempete de grele": ["r", 6], "tempete de neige": ["r", 12], "toile d araignee": ["u", 6], "apaisement des emotions": ["r", 6],
+  "lueurs feeriques": ["u", 6], "zone de verite": ["r", 4.5], "sommeil": ["r", 6], "inversion de la gravite": ["r", 15], "appel de la foudre": ["r", 1.5] };
 const Telephones = {
   n: 0, minuteries: [], sources: [], publie: {}, vus: {}, traites: {}, presences: {}, cle: null, erreur: "", dernierOk: 0,
 
@@ -86,6 +91,49 @@ const Telephones = {
   nombre() { return pjNoms().filter(n => this.connecte(n)).length; },
   cleDe(nom) { return sansAccentsMJ(nom).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "perso"; },
 
+  // ---------- Dés et réactions demandés à un joueur précis ----------
+  attentes: [], numero: 0,
+  // Ce personnage lance ses dés sur son téléphone
+  lance(nom) { return this.actif() && Reglages.lire().desTelephone !== false && this.connecte(nom); },
+  demanderDe(j, info) {
+    j.telId = `${Date.now().toString(36)}${++this.numero}`; delete j.parTel;
+    return new Promise(resolve => {
+      this.attentes.push({ j, info, finir: v => { this.attentes = this.attentes.filter(x => x.j !== j); if (v !== undefined) j.parTel = true; resolve(v); } });
+      this.publierPhase();
+    });
+  },
+  finirDe(j) { this.attentes.find(x => x.j === j)?.finir(null); },
+  // Téléphone parti, option coupée ou jet abandonné : on n'attend plus
+  surveillerDes() { for (const x of [...this.attentes]) if (!guide.jets.includes(x.j) || !this.lance(x.j.perso)) x.finir(undefined); },
+  demandes() {
+    const l = [], tours = Partie.d?.tours || 0;
+    for (const { j, info } of this.attentes) if (guide.jets.includes(j)) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "de", nom: j.nom, ...(j.cible ? { cible: j.cible } : {}), de: info.d20 ? "d20" : info.texte, mod: info.mod || 0, nb: info.nb || 1, av: info.avantage || 0, min: info.min, max: info.max, ...(desPhysiques() ? { reel: 1 } : {}), ...(ddAffiche(j) ? { dd: ddAffiche(j) } : {}) });
+    for (const j of guide.jets) if (j.resultat && j.telId && j.montre) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "res", nom: j.nom, total: j.resultat.echecAuto ? "—" : j.resultat.total, detail: j.resultat.detail || "", ...(j.resultat.verdict?.texte ? { verdict: j.resultat.verdict.texte, bon: j.resultat.verdict.bon ? 1 : 0 } : {}) });
+    // Réactions encore affichées sur la TV
+    if ($("recit").querySelector(".reactions-pj button")) {
+      for (const c of protectionsEnAttente()) l.push({ id: `p${tours}-${c.id}`, k: this.cleDe(c.protecteur), g: "reac", t: "Protéger un allié ?", x: `${c.attaquant} attaque ${c.cible}. Avec ton bouclier, tu peux lui donner un désavantage. Le dé est encore caché.`, oui: "🛡️ Je m'interpose", non: "Je laisse passer" });
+      for (const o of Combat.reactionsPossibles()) { const c = Combat.coups.find(x => x.id === o.coup); l.push({ id: `r${tours}-${o.coup}-${o.type}`, k: this.cleDe(o.perso), g: "reac", t: "Une réaction ?", x: `${c ? `${c.attaquant} t'attaque (${c.arme}) : ${c.total}${c.ca != null ? ` contre ta CA de ${c.ca}` : ""}.` : ""} Une seule réaction par round.`, oui: o.libelle.replace(new RegExp(`${o.perso.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} : `), ""), non: "Je la garde" }); }
+    }
+    return l;
+  },
+  repondre(d, a) {
+    if (d.g === "de") {
+      const x = this.attentes.find(y => y.j.telId === d.id); if (!x) return;
+      if (a.type === "reel") {
+        const v = String(a.texte || "").split(",").map(Number);
+        if (v.length !== d.nb || v.some(n => !Number.isInteger(n) || n < d.min || n > d.max)) return;
+        x.finir(v);
+      } else x.finir(null);
+      return;
+    }
+    const oui = a.type === "oui";
+    if (d.id[0] === "p") { const c = protectionsEnAttente().find(y => d.id.endsWith(`-${y.id}`)); if (c) decider(c.id, oui); return; }
+    const o = Combat.reactionsPossibles().find(y => d.id.endsWith(`-${y.coup}-${y.type}`)); if (!o) return;
+    if (oui) { utiliserReaction(o); return; }
+    Combat.refuserReaction(o.perso, o.type); statut(`📱 ${echapper(o.perso)} garde sa réaction.`);
+    Partie.sauver(); afficherReactions(); programmerJets(200);
+  },
+
   // ---------- Qui doit écrire ? ----------
   phase() {
     const d = Partie.d, noms = pjNoms(), cles = l => l.map(n => this.cleDe(n)), combat = Combat.vivants().length > 0;
@@ -95,7 +143,12 @@ const Telephones = {
     // Tour de table : chacun écrit en secret, tout part ensemble
     if (tdt.actif) return dire("table", "Que fais-tu ? Tout le monde écrit en même temps, en secret.", tdt.ordre, { faits: cles(tdt.ordre.filter(n => n in tdt.actions)) });
     if (occupe) return dire("attente", "Le Maître du Jeu raconte…");
-    if (suiteTour) return $("recit").querySelector(".reactions-pj button") ? dire("attente", "Une réaction est possible : choisissez sur la TV.") : dire("continuer", "Regardez les dés sur la TV.", noms);
+    if ($("recit").querySelector(".reactions-pj button") && (suiteTour || guide.jets.some(j => !j.resultat))) {
+      const qui = [...new Set([...protectionsEnAttente().map(c => c.protecteur), ...Combat.reactionsPossibles().map(o => o.perso)])], tel = qui.filter(n => this.connecte(n));
+      return dire("attente", tel.length === qui.length ? `${tel.join(" et ")} choisi${tel.length > 1 ? "ssent" : "t"} une réaction.` : "Une réaction est possible : choisissez sur la TV.");
+    }
+    if (suiteTour) return dire("continuer", "Regardez les dés sur la TV.", noms);
+    if (this.attentes.length && !animationDe) { const n = [...new Set(this.attentes.map(x => x.j.perso))]; return dire("attente", `🎲 ${n.join(", ")} lance${n.length > 1 ? "nt leurs dés" : " son dé"}.`); }
     if (guide.jets.some(j => !j.resultat) || animationDe) return dire("attente", "🎲 Les dés roulent sur la TV.");
     const actifs = pjActifs(), tour = d.dernier?.aides?.tour || "", vise = actifs.find(n => memeNom(n, tour));
     if (vise) return dire("tour", combat ? "C'est ton tour de combat !" : "Le Maître du Jeu s'adresse à toi.", [vise], { tour: vise });
@@ -103,12 +156,13 @@ const Telephones = {
     return dire("libre", "Le premier qui envoie son action la joue.", actifs);
   },
   async publierPhase() {
+    this.surveillerDes();
     if (this.enEcriture || Date.now() < (this.pauseJusqua || 0)) return;
     const p = this.phase();
     // Dernier récit du MJ, pour le relire sur le téléphone (jamais avant que la TV l'affiche)
     const recit = (Partie.d?.dernier?.segments || []).map(s => s.texte).join("\n").slice(0, 2500);
     const persos = (Partie.d?.fiches || []).map(f => ({ cle: this.cleDe(f.nom), nom: f.nom, classe: `${f.classe || ""}${f.niveau ? ` · niv. ${f.niveau}` : ""}`, couleur: couleurJoueur(f.nom) }));
-    const etat = { phase: p, recit, persos, titre: Partie.d?.titre || "", carte: this.vueCarte(p), sortsJeu: this.nomsSorts() };
+    const etat = { phase: p, recit, persos, titre: Partie.d?.titre || "", carte: this.vueCarte(p), sortsJeu: this.nomsSorts(), demandes: this.demandes() };
     const change = Object.fromEntries(Object.entries(etat).filter(([k, v]) => JSON.stringify(v) !== this.publie["e:" + k]));
     if (!Object.keys(change).length) return;
     // Quelqu'un a bougé ou agi : les cibles possibles des sorts changent aussi
@@ -118,22 +172,38 @@ const Telephones = {
     catch (e) { this.erreur = /fetch|Load failed|Network/i.test(e.message) ? "base injoignable (Internet ?)" : e.message; this.pauseJusqua = Date.now() + 5000; }
     finally { this.enEcriture = false; }
   },
+  // Assistant de niveau et de sorts : un seul envoi à la fois par joueur, toujours avec l'état du moment
+  // (deux envois qui se croisaient laissaient le téléphone sur « Le Maître du Jeu consulte les règles… »)
+  async envoyerAssistant(k, nom) {
+    const E = (this.envoisAssistant ||= {}), cle = `${k}:assist`;
+    if (E[k]) { E[k] = 2; return; }
+    try {
+      do {
+        E[k] = 1;
+        const f = ficheParNom(Partie.d?.fiches || [], nom), x = f ? this.vueAssistant(f) : null, j = JSON.stringify(x ?? null);
+        if (j !== this.publie[cle]) { await this.ecrire(`fiches/${k}/assist`, x ?? null); this.publie[cle] = j; }
+      } while (E[k] === 2);
+    } catch { delete this.publie[cle]; }
+    finally { delete E[k]; }
+  },
   async publierFiches() {
-    if (this.enFiches || Date.now() < (this.pauseJusqua || 0) || !Partie.d) return;
+    if (this.enFiches) { this.fichesEncore = true; return; }
+    if (Date.now() < (this.pauseJusqua || 0) || !Partie.d) return;
     this.enFiches = true;
     try {
       // Autre campagne : on repart de zéro (les fiches de l'ancienne disparaissent des téléphones)
-      if (this.cle !== Partie.id) { await this.ecrire("", { fiches: null, actions: null }, "PATCH"); this.cle = Partie.id; this.publie = {}; this.traites = {}; }
+      if (this.cle !== Partie.id) { await this.ecrire("", { fiches: null, actions: null }, "PATCH"); this.cle = Partie.id; this.publie = {}; this.traites = {}; this.assistants = {}; this.file = []; }
       for (const f of Partie.d.fiches || []) {
         if (!f.nom) continue;
         const k = this.cleDe(f.nom), vue = this.vueFiche(f);
+        delete vue.assist; this.envoyerAssistant(k, f.nom);
         const change = Object.fromEntries(Object.entries(vue).filter(([s, v]) => JSON.stringify(v) !== this.publie[`${k}:${s}`]));
         if (!Object.keys(change).length) continue;
         await this.ecrire(`fiches/${k}`, change, "PATCH");
         Object.entries(change).forEach(([s, v]) => { this.publie[`${k}:${s}`] = JSON.stringify(v); });
       }
     } catch (e) { this.erreur = /fetch|Load failed|Network/i.test(e.message) ? "base injoignable (Internet ?)" : e.message; this.pauseJusqua = Date.now() + 5000; }
-    finally { this.enFiches = false; }
+    finally { this.enFiches = false; if (this.fichesEncore) { this.fichesEncore = false; setTimeout(() => this.publierFiches(), 150); } }
   },
 
   // ---------- Carte de combat : cases où le personnage dont c'est le tour peut aller ----------
@@ -161,15 +231,16 @@ const Telephones = {
   vueCarte(p) {
     const noms = pjNoms(), qui = Partie.d?.tourPJ?.nom || p.tour;
     if (!Combat.vivants().length || !qui || p.mode === "attente" && enPause) return null;
-    const { nom, positions } = Grille.carte(), actif = p.mode === "tour" && p.combat;
+    const { nom, positions } = Grille.carte(), actif = p.mode === "tour" && p.combat, large = actif && this.zoneLarge === this.cleDe(qui);
+    if (!actif || this.zoneLarge !== this.cleDe(qui)) this.zoneLarge = null;
     if (!positions?.length || !Grille.pion(qui, positions)) return null;
     // Calcul refait seulement quand quelque chose a bougé
-    const cle = JSON.stringify([nom, positions.map(x => [x.nom, x.x, x.y]), qui, actif, this.desengage(qui), Grille.resteDeplacement(qui), Combat.vivants().map(e => e.nom), (Partie.d.fiches || []).map(f => f.pv > 0), Grille.aDisposition(nom) ? Grille.terrain(nom).etat.portes : 0]);
+    const cle = JSON.stringify([nom, positions.map(x => [x.nom, x.x, x.y]), qui, actif, large, this.desengage(qui), Grille.resteDeplacement(qui), Combat.vivants().map(e => e.nom), (Partie.d.fiches || []).map(f => f.pv > 0), Grille.aDisposition(nom) ? Grille.terrain(nom).etat.portes : 0]);
     if (cle === this.cleCarte) return this.carteVue;
     this.cleCarte = cle;
     const v = this.casesPossibles(qui);
     if (!v) return (this.carteVue = null);
-    const e = Grille.echelle(nom), R = Math.max(6, Math.min(13, Math.ceil(v.reste / 1.5) + 2)), cols = v.T?.cols || Math.floor(e.W / e.cx) + 2, rows = v.T?.rows || Math.floor(e.H / e.cy) + 2;
+    const e = Grille.echelle(nom), R = large ? 18 : Math.max(6, Math.min(13, Math.ceil(v.reste / 1.5) + 2)), cols = v.T?.cols || Math.floor(e.W / e.cx) + 2, rows = v.T?.rows || Math.floor(e.H / e.cy) + 2;
     const w = { c0: Math.max(1, v.moi.c - R), r0: Math.max(1, v.moi.r - R), c1: Math.min(cols - 1, v.moi.c + R), r1: Math.min(rows - 1, v.moi.r + R) };
     // 0 = jamais vu, 1 = déjà vu, 2 = en vue (le téléphone cache le reste, comme la TV)
     let vue = "";
@@ -219,6 +290,26 @@ const Telephones = {
     for (const [k, a] of Object.entries(this.recues || {})) {
       if (!a || !a.ts || this.traites[k] === a.ts) continue;
       const ph = this.phase();
+      // Dé lancé ou réaction choisie : seulement par le joueur à qui on le demande
+      if (k.startsWith("rep-")) {
+        const q = k.slice(4), d = this.demandes().find(x => x.id === a.phase && x.k === q && x.g !== "res");
+        if (d && d.g !== "de" && occupe) continue;
+        this.traites[k] = a.ts; if (!d) continue;
+        this.vus[q] = Date.now(); this.repondre(d, a); this.publierPhase(); continue;
+      }
+      // Don d'un objet, montée de niveau, sorts préparés : à tout moment, mais pas pendant que le MJ modifie les fiches
+      if (/^(dn|nv)-/.test(k)) {
+        const q = k.slice(3), nom = pjNoms().find(n => this.cleDe(n) === q);
+        if (k[0] === "d" && occupe) continue;
+        this.traites[k] = a.ts; if (!nom) continue;
+        this.vus[q] = Date.now(); if (k[0] === "d") this.donner(nom, a); else this.assister(q, nom, a).catch(e => console.warn("Téléphones :", e)); continue;
+      }
+      // Zone de sort essayée sur la carte : on répond qui serait touché
+      if (k.startsWith("zo-")) {
+        this.traites[k] = a.ts; const q = k.slice(3), nom = pjNoms().find(n => this.cleDe(n) === q);
+        if (nom && ph.mode === "tour" && ph.combat && ph.pour.includes(q)) { this.vus[q] = Date.now(); if (a.fin) { this.zoneLarge = null; this.publierPhase(); } else this.montrerZone(q, nom, a); }
+        continue;
+      }
       // Pion déplacé du doigt : seulement pendant son propre tour de combat
       if (k.startsWith("mv-")) {
         this.traites[k] = a.ts;
@@ -242,10 +333,163 @@ const Telephones = {
         afficherGuide(Partie.d.dernier?.aides);
         continue;
       }
-      this.n++; choisirOrateur(nom);
+      this.n++; choisirOrateur(nom); this.zoneLarge = null; delete Partie.d.zoneTel;
+      if (a.zone && ph.combat) {
+        const z = this.calculerZone(nom, String(a.zone.s || ""), a.zone.c | 0, a.zone.r | 0);
+        if (z && !z.pb) Partie.d.zoneTel = { nom, sort: z.sort, cibles: z.touches, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 };
+      }
       envoyer(a.type === "fin" ? `${nom} finit son tour.` : texte, "suggestion");
       return;
     }
+  },
+
+  // ---------- Messages secrets du MJ : [SECRET] Lila | Tu remarques que… [/SECRET] ----------
+  secret(nom, texte) {
+    const f = ficheParNom(Partie.d.fiches || [], nom); if (!f || !texte) return null;
+    const l = ((Partie.d.secrets ||= {})[f.nom] ||= []); l.push({ id: `${Partie.d.tours || 0}-${l.length}`, x: texte.slice(0, 600) }); if (l.length > 12) l.shift();
+    return this.connecte(f.nom) ? `🤫 ${f.nom} reçoit un message sur son téléphone.` : `🤫 Pour ${f.nom} : ${texte}`;
+  },
+
+  // ---------- Donner un objet ou de l'or ----------
+  async avisDon(k, ok, t) { try { await this.ecrire(`fiches/${k}/avis`, { ts: Date.now(), ok: ok ? 1 : 0, t }); } catch {} },
+  donner(nom, a) {
+    const f = ficheParNom(Partie.d.fiches || [], nom), vers = (Partie.d.fiches || []).find(x => x !== f && this.cleDe(x.nom) === a.a), k = this.cleDe(nom);
+    if (!f || !vers) return;
+    const d = Grille.entre(f.nom, vers.nom), etage = d == null && !!(Grille.carte().positions || []).length && !!Grille.pion(f.nom, Grille.carte().positions) !== !!Grille.pion(vers.nom, Grille.carte().positions);
+    if ((f.pv ?? 1) <= 0) return this.avisDon(k, 0, "Tu es inconscient.");
+    if (etage || d === Infinity) return this.avisDon(k, 0, `${vers.nom} n'est pas au même endroit que toi.`);
+    if (Combat.vivants().length && d != null && d > 1.5) return this.avisDon(k, 0, `En combat, il faut être au contact : ${vers.nom} est à ${metresTexte(d)}.`);
+    let quoi = "";
+    if (a.or) {
+      const n = Math.floor(+a.or); if (!(n > 0) || n > (Number(f.po) || 0)) return this.avisDon(k, 0, `Tu n'as que ${Number(f.po) || 0} pièces d'or.`);
+      f.po = (Number(f.po) || 0) - n; vers.po = (Number(vers.po) || 0) + n; quoi = `${n} pièce${n > 1 ? "s" : ""} d'or`;
+    } else {
+      const inv = f.inventaire || [], i = inv[a.i] === a.o ? a.i : inv.indexOf(a.o); if (i < 0) return this.avisDon(k, 0, "Cet objet n'est plus dans ton sac.");
+      const m = inv[i].match(/^(\d+)\s+(.+)$/), n = m ? Math.max(1, Math.min(+m[1], Math.floor(+a.n) || +m[1])) : 0;
+      if (m && n < +m[1]) { inv[i] = `${+m[1] - n} ${m[2]}`; quoi = `${n} ${m[2]}`; } else quoi = inv.splice(i, 1)[0];
+      // (même objet compté : on additionne)
+      const j = m ? (vers.inventaire ||= []).findIndex(o => sansAccentsMJ(o).replace(/^\d+\s+/, "") === sansAccentsMJ(m[2]) && /^\d/.test(o)) : -1;
+      if (j >= 0) vers.inventaire[j] = `${+vers.inventaire[j].match(/^\d+/)[0] + (n || +m[1])} ${m[2]}`; else (vers.inventaire ||= []).push(quoi);
+      const p = penalitesArmure(f); if (p.armure || p.bouclier || armureNommee(quoi) || /bouclier/i.test(quoi)) verifierFiches([]);
+    }
+    Partie.d.noteMJ = [Partie.d.noteMJ, `${f.nom} a donné ${quoi} à ${vers.nom} (déjà fait sur les fiches : n'écris ni [OBJET] ni [PO] pour cela).`].filter(Boolean).join(" ");
+    Journal.ajouter?.(`🎒 ${f.nom} donne ${quoi} à ${vers.nom}`);
+    Partie.sauver(); afficherGroupe(); this.publierFiches(); statut(`🎒 ${echapper(f.nom)} donne ${echapper(quoi)} à ${echapper(vers.nom)}.`);
+    this.avisDon(k, 1, `Tu as donné ${quoi} à ${vers.nom}.`); this.avisDon(this.cleDe(vers.nom), 1, `${f.nom} te donne ${quoi}.`);
+  },
+
+  // ---------- Montée de niveau et sorts préparés : chacun sur son téléphone, tous en même temps ----------
+  assistants: {}, file: [],
+  attendNiveau(nom) { return (Partie.d?.niveauxEnAttente || []).filter(n => memeNom(n.nom, nom)).sort((a, b) => a.niveau - b.niveau)[0]; },
+  attendSorts(nom) { return (Partie.d?.preparationsEnAttente || []).some(n => memeNom(n, nom)); },
+  vueAssistant(f) {
+    const k = this.cleDe(f.nom), N = this.assistants[k], n = this.attendNiveau(f.nom), occ = this.file.some(x => x.k === k);
+    if (occ) return { e: "file" };
+    if (!N) return n ? { e: "niveau", niveau: n.niveau } : this.attendSorts(f.nom) ? { e: "sorts" } : null;
+    const base = { mode: N.mode, niveau: N.niveau, e: N.etape };
+    if (N.etape === "erreur") return { ...base, t: N.erreur };
+    if (N.etape === "classe") return { ...base, options: N.optionsClasse.map(c => ({ n: c.nom, id: c.id, ...(classesDeFiche(f).some(x => x.id === c.id) ? { c: 1 } : {}) })) };
+    if (N.etape === "gains") return { ...base, gains: N.gains };
+    if (N.etape === "pv") return { ...base, de: N.de, mod: N.modCON, plus: N.bonusPV, moyenne: Math.max(1, N.de / 2 + 1 + N.modCON) + N.bonusPV, gain: N.gainPV || 0 };
+    if (N.etape === "choix" && N.mode === "prep") return { ...base, nombre: N.questions.length, aide: N.questions[0].aide || "", options: N.questions[0].options.map(o => ({ n: o.nom, d: o.desc || "", ...((N.fiche.sortsPrepares || []).includes(o.nom) ? { h: 1 } : {}), ...(o.conseil ? { c: 1 } : {}) })) };
+    if (N.etape === "choix") { const q = N.questions[N.q]; return { ...base, q: N.q, titre: q.titre, aide: q.aide || "", rang: q.rang || 1, total: q.total || 1, options: optionsNiveau(N).map(o => ({ n: o.nom, d: o.desc || "", ...(o.conseil ? { c: 1 } : {}) })) }; }
+    if (N.etape === "recap") return { ...base, gain: N.gainPV, pvMax: (f.pvMax || 0) + N.gainPV, choix: N.reponses.filter(x => !x.ignorer).map(x => `${x.titre} : ${x.valeur}`) };
+    return base;
+  },
+  async assister(k, nom, a) {
+    const f = ficheParNom(Partie.d.fiches || [], nom), c = String(a.c || ""), v = String(a.v ?? ""); let N = this.assistants[k];
+    if (!f) return;
+    // Réponse immédiate, sans attendre la prochaine mise à jour de toutes les fiches
+    const montrer = () => this.envoyerAssistant(k, nom);
+    if (c === "plustard") { delete this.assistants[k]; return montrer(); }
+    if (c === "ouvrir" || c === "reessayer") {
+      const n = this.attendNiveau(nom); N = null;
+      if (n) N = nouveauNiveau(f, n.niveau); else if (this.attendSorts(nom) || a.v === "sorts") N = nouvellePreparation(f);
+      if (!N) return; this.assistants[k] = N; montrer();
+      if (N.etape === "chargement") { await (N.mode === "prep" ? chargerPreparation(N) : chargerNiveau(N)); montrer(); }
+      return;
+    }
+    if (!N) return montrer();
+    if (c === "classe" && N.etape === "classe" && N.optionsClasse.some(x => x.id === v)) { classeDuNiveau(N, v); montrer(); await chargerNiveau(N); }
+    else if (c === "suite" && N.etape === "gains") N.etape = "pv";
+    else if (c === "suite" && N.etape === "pv" && N.gainPV) { N.etape = N.questions.length ? "choix" : "recap"; N.q = 0; }
+    else if (c === "pv" && N.etape === "pv" && !N.gainPV) {
+      const d = v === "moyenne" ? N.de / 2 + 1 : /^\d+$/.test(v) && +v >= 1 && +v <= N.de ? +v : 1 + Math.floor(Math.random() * N.de);
+      N.gainPV = Math.max(1, d + N.modCON) + N.bonusPV;
+    }
+    else if (c === "choix" && N.etape === "choix" && N.mode !== "prep") { const o = optionsNiveau(N).find(x => x.nom === v); if (o) choisirNiveau(N, o); }
+    else if (c === "sorts" && N.mode === "prep" && N.etape === "choix") {
+      let l = []; try { l = JSON.parse(v); } catch {} const permis = new Set(N.questions[0].options.map(o => o.nom)); l = [...new Set(l)].filter(x => permis.has(x)).slice(0, N.questions.length);
+      if (!l.length) return; N.reponses = l.map((x, q) => ({ q, titre: "Sort préparé", valeur: x })); validerPreparation(N); delete this.assistants[k]; afficherGuide(Partie.d.dernier?.aides);
+    }
+    else if (c === "retour") { if (N.etape === "choix") { const q = questionValide(N.q - 1, -1, N); if (q >= 0) { N.q = q; N.reponses = N.reponses.filter(x => x.q < q); } else N.etape = "pv"; } else if (N.etape === "recap") { N.reponses = []; N.q = 0; N.etape = N.questions.length ? "choix" : "pv"; } }
+    // Le MJ met les fiches à jour l'une après l'autre : les autres joueurs continuent leurs choix pendant ce temps
+    else if (c === "valider" && N.etape === "recap" && this.attendNiveau(nom)?.niveau === N.niveau) { this.file.push({ k, N }); delete this.assistants[k]; this.viderFile(); }
+    montrer();
+  },
+  async viderFile() {
+    if (this.enFile) return; this.enFile = true;
+    try {
+      while (this.file.length) {
+        if (occupe || animationDe || ouvert("ecranNiveau")) { await new Promise(r => setTimeout(r, 500)); continue; }
+        const { N } = this.file[0];
+        if (this.attendNiveau(N.nom)?.niveau === N.niveau) await appliquerNiveau(N);
+        this.file.shift(); this.publierFiches();
+      }
+    } finally { this.enFile = false; }
+  },
+
+  // ---------- Zone d'un sort placée du doigt ----------
+  // forme : r (rayon autour d'un point), u (carré), c (cône), l (ligne) ; taille en mètres ; soi : part du lanceur
+  zoneDe(s) {
+    const m = (s?.portee || "").match(/personnelle \((cône|ligne|cube|rayon) de (\d+(?:,\d+)?) m/i);
+    if (m) return { f: { "cône": "c", ligne: "l", cube: "u", rayon: "r" }[m[1].toLowerCase()], t: parseFloat(m[2].replace(",", ".")), soi: 1 };
+    const z = ZONES_SORTS[sansAccentsC(s?.nom || "").replace(/[’']/g, " ")]; return z ? { f: z[0], t: z[1] } : null;
+  },
+  // Cases et créatures touchées quand le joueur vise la case (c, r)
+  calculerZone(nom, sort, c, r) {
+    const s = Combat.sort(sort), z = this.zoneDe(s), { nom: carte, positions } = Grille.carte(), moi = Grille.pion(nom, positions || []);
+    if (!z || !moi || !Grille.tactique(carte)) return null;
+    const T = Grille.aDisposition(carte) ? Grille.terrain(carte) : null, A = Grille.celluleDe(moi, carte), n = z.t / 1.5, cases = [], i = (x, y) => y * T.cols + x;
+    const dx = c - A.c, dy = r - A.r, L = Math.hypot(dx, dy), centre = z.soi ? A : { c, r }, portee = Grille.metresSort(s.portee);
+    let pb = "";
+    if (z.soi && z.f !== "r" && !L) pb = "Touche une case dans la direction que tu vises.";
+    const vueMoi = T && Grille.vues(T, A.c, A.r, Infinity);
+    if (!z.soi) {
+      const d = 1.5 * Math.max(Math.abs(dx), Math.abs(dy));
+      if (portee != null && d > portee) pb = `Ce point est à ${metresTexte(d)} : le sort porte à ${metresTexte(portee)}.`;
+      else if (T && !vueMoi.has(i(c, r)) && L) pb = "Un mur ou un obstacle te cache ce point.";
+    }
+    if (!pb) {
+      const vue = T && (z.soi ? vueMoi : Grille.vues(T, c, r, Infinity)), R = Math.ceil(n) + 1, ux = L ? dx / L : 0, uy = L ? dy / L : 0, k = Math.max(1, Math.round(n)), avant = Math.floor((k - 1) / 2);
+      const horiz = Math.abs(dx) >= Math.abs(dy), sens = horiz ? Math.sign(dx) : Math.sign(dy);
+      for (let y = centre.r - R; y <= centre.r + R; y++) for (let x = centre.c - R; x <= centre.c + R; x++) {
+        if (x < 1 || y < 1 || (T && (x >= T.cols || y >= T.rows))) continue;
+        const a = x - centre.c, b = y - centre.r, d = Math.hypot(a, b); let ok;
+        if (z.f === "r") ok = d <= n + .1 && !(z.soi && !d);
+        else if (z.f === "u" && !z.soi) ok = a >= -avant && a < k - avant && b >= -avant && b < k - avant;
+        else if (z.f === "u") { const long = (horiz ? a : b) * sens, large = horiz ? b : a; ok = long >= 1 && long <= k && large >= -avant && large < k - avant; }
+        else { const long = a * ux + b * uy, large = Math.abs(a * uy - b * ux); ok = d > 0 && long > 0 && d <= n + .1 && large <= (z.f === "c" ? long / 2 + .3 : .55); }
+        if (ok && (!T || vue.has(i(x, y)) || (!z.soi && !d))) cases.push({ c: x, r: y });
+      }
+    }
+    const dans = new Set(cases.map(q => q.c + "," + q.r)), vis = T ? Grille.visibles(carte, positions) : null, touches = [], visibles = [];
+    for (const p of positions) {
+      const q = Grille.celluleDe(p, carte), en = Combat.trouver(p.nom), pj = !en && ficheParNom(Partie.d.fiches || [], p.nom);
+      if (!dans.has(q.c + "," + q.r) || (en && en.pv <= 0)) continue;
+      touches.push(pj ? pj.nom : en ? en.nom : p.nom);
+      if (pj || !vis || Grille.pionVisible(carte, p, vis)) visibles.push({ n: pj ? pj.nom : en ? en.nom : p.nom, ...(en ? { e: 1 } : {}), ...(pj && pj.nom === nom ? { m: 1 } : {}) });
+    }
+    // Évocateur : ses alliés dans la zone sont épargnés
+    const f = ficheParNom(Partie.d.fiches || [], nom); let n2 = f && Combat.faconne(f, s) ? 1 + s.niveau : 0;
+    for (const v of visibles) if (!v.e && !v.m && n2 > 0) { v.p = 1; n2--; }
+    return { sort: s.nom, c, r, pb, cases, touches, visibles };
+  },
+  async montrerZone(k, nom, a) {
+    this.zoneLarge = k; let v = { ts: a.ts };
+    if (Number.isInteger(a.c) && Number.isInteger(a.r)) { const z = this.calculerZone(nom, String(a.sort || ""), a.c, a.r); if (z) v = { ts: a.ts, s: a.sort, c: a.c, r: a.r, pb: z.pb, cases: z.cases.map(q => `${q.c},${q.r}`).join(";"), touches: z.visibles }; }
+    try { await this.ecrire(`fiches/${k}/zone`, v); } catch {}
+    this.publierPhase();
   },
 
   // ---------- Sorts : ce qui empêche de les lancer maintenant (mêmes règles que Combat.lancerSort) ----------
@@ -260,7 +504,7 @@ const Telephones = {
       const tour = /toujours prepare|tour de magie/i.test(sansAccentsC(String(x))), v = s ? s.niveau : /tour de magie/i.test(sansAccentsC(String(x))) ? 0 : 1, tps = sansAccentsC(s?.temps || ""), actif = !!s && (f.etats || []).some(y => sansAccentsC(y) === sansAccentsC(`Concentration : ${s.nom}`));
       const max = s ? Grille.metresSort(s.portee) : null;
       sorts.push({ n: nom, v, t: /reaction/.test(tps) ? "r" : /minute|heure/.test(tps) ? "l" : /bonus/.test(tps) ? "b" : "a", ...(max != null ? { p: max } : {}), ...(s && /personnelle/i.test(s.portee) ? { z: 1 } : {}), ...(s && (s.attaque || s.sauvegarde || s.degats) ? { o: 1 } : {}),
-        ...(v > 0 && prepares && !tour && !prepares.includes(k) ? { np: 1 } : {}), ...(s?.rituel ? { r: 1 } : {}), ...(s?.concentration ? { c: 1 } : {}), ...(s && s.nom !== nom ? { a: s.nom } : {}),
+        ...(v > 0 && prepares && !tour && !prepares.includes(k) ? { np: 1 } : {}), ...(s?.rituel ? { r: 1 } : {}), ...(s?.concentration ? { c: 1 } : {}), ...(s && s.nom !== nom ? { a: s.nom } : {}), ...(s && this.zoneDe(s) ? { zg: this.zoneDe(s) } : {}),
         // Déjà actif : on le réutilise sans emplacement
         ...(actif && /^(marque du chasseur|malefice|appel de la foudre|rayon de lune|trait ensorcele)$/.test(sansAccentsC(s.nom)) ? { sans: 1 } : {}) });
     }
@@ -328,14 +572,14 @@ const Telephones = {
     }).sort((a, b) => a.niveau - b.niveau || a.nom.localeCompare(b.nom, "fr"));
     // Inventaire : armes, armures et boucliers, le reste
     const porte = f.caracs ? penalitesArmure(f) : {}, simple = o => o.replace(/([a-zà-ÿ]{3,})s\b/gi, "$1");
-    const sac = { armes: [], armures: [], objets: [] };
+    const sac = { armes: [], armures: [], objets: [] }, donnable = o => ({ i: inv.indexOf(o), o });
     for (const o of inv) {
       const morceaux = /bouclier/i.test(o) && armeDans(o) ? o.split(/\s+et\s+/) : [o];
       for (const m of morceaux) {
         const arme = armeDans(m) || armeDans(simple(m)), bouclier = /\bbouclier\b/i.test(m), armure = !bouclier && armureNommee(m), nom = m.charAt(0).toUpperCase() + m.slice(1);
-        if (arme) { const a = attaques.find(x => x.nom === arme.nom); sac.armes.push({ nom, info: a ? `${signe(a.attaque)} pour toucher · ${a.degats} ${a.type}${a.deuxMains ? ` (${a.deuxMains} à deux mains)` : ""}` : "", desc: descObjet(m) }); }
-        else if (armure || bouclier) sac.armures.push({ nom, porte: bouclier ? !!porte.bouclier : porte.armure?.objet === o, desc: descObjet(m) });
-        else sac.objets.push({ nom, desc: descObjet(m) });
+        if (arme) { const a = attaques.find(x => x.nom === arme.nom); sac.armes.push({ ...donnable(o), nom, info: a ? `${signe(a.attaque)} pour toucher · ${a.degats} ${a.type}${a.deuxMains ? ` (${a.deuxMains} à deux mains)` : ""}` : "", desc: descObjet(m) }); }
+        else if (armure || bouclier) sac.armures.push({ ...donnable(o), nom, porte: bouclier ? !!porte.bouclier : porte.armure?.objet === o, desc: descObjet(m) });
+        else sac.objets.push({ ...donnable(o), nom, desc: descObjet(m) });
       }
     }
     return {
@@ -353,6 +597,9 @@ const Telephones = {
       talents: { capacites: (f.capacites || []).map(c => { const [n, ...r] = String(c).split(/\s+—\s+|\s*:\s+/); return { nom: n, desc: r.join(" : ") }; }), langues: (f.langues || []).map(String), maitrises: f.caracs && f.classe ? (({ armes, armures }) => ({ armes: armes.join(", "), armures: armures.join(", ") || "aucune" }))(maitrisesFiche(f)) : null,
         sens: f.sens || "", resistances: (f.resistances || []).join(", "), apparence: f.apparence || "", trait: f.trait || "", passe: f.passe || "" },
       ...(f.caracs ? this.vueCombat(f) : { cibles: null, armes: null }),
+      assist: this.vueAssistant(f),
+      secrets: Partie.d.secrets?.[f.nom] || null,
+      prepare: !!(f.caracs && infoPreparation(f)),
       magie: f.caracs ? this.vueMagie(f) : null,
       idees: suggestionsPour(Partie.d.dernier?.aides, f.nom).map(sansEmoji),
     };

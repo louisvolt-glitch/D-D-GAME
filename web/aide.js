@@ -575,6 +575,13 @@ const AIDE = [
       <li><b>En combat</b>, on joue chacun son tour dans l'ordre d'initiative : seul le personnage dont c'est le tour agit, puis le MJ fait jouer les monstres et s'arrête au personnage suivant.</li>
       <li><b>Boutons 🎲 rouges</b> : le MJ attend un jet de dé. Appuie sur OK pour le lancer avec le bon bonus, ou dis « lance le dé ». Quand tous les jets demandés sont faits, les résultats partent tout seuls au MJ. Le bouton <b>❓</b> à côté explique ce type de jet.</li>
       <li><b>Téléphones</b> : Menu, puis « 📱 Connecter les téléphones ». Chacun scanne le code, voit sa fiche et écrit son action en secret ; la TV montre seulement qui est prêt. En combat, à ton tour, touche une case bleue sur la carte du téléphone pour déplacer ton pion toi-même. Quand tu écris un sort ou une attaque, le téléphone te dit si c'est possible : emplacements, portée, murs.</li>
+      <li><b>Dés sur le téléphone</b> : appuie sur « 🎲 Lancer », ou ouvre « J'ai lancé un vrai dé » et touche ton chiffre. Le résultat s'affiche sur la TV. Tu peux couper cette option dans ⚙️ Réglages.</li>
+      <li><b>Réactions</b> : Bouclier, Esquive instinctive ou Protection sont proposées sur le téléphone du personnage concerné.</li>
+      <li><b>Zone d'un sort</b> : écris « Je lance Boule de feu », puis touche « 🎯 Placer la zone sur la carte ». Touche ensuite la case visée : le téléphone montre qui est touché, alliés compris, avant de lancer.</li>
+      <li><b>Messages secrets</b> : le Maître du Jeu peut dire quelque chose à un seul joueur. La TV indique qui a reçu un message, sans le montrer.</li>
+      <li><b>Donner un objet ou de l'or</b> : onglet Inventaire, « Donner ». En combat, il faut être au contact.</li>
+      <li><b>Niveaux et sorts du jour</b> : chacun fait ses choix sur son téléphone, tous en même temps. La TV reste utilisable pour ceux qui n'ont pas de téléphone.</li>
+      <li><b>À toi de jouer</b> : le téléphone sonne et l'écran s'illumine. Il vibre aussi sur Android ; Safari sur iPhone ne le permet pas aux pages web. Bouton 🔔 pour couper.</li>
       <li><b>Suggestions</b> : des idées d'actions pour le personnage qui a la parole ; elles changent avec lui. OK sur l'une, ou dis « suggestion deux ». Tu restes toujours libre de faire autre chose.</li>
       <li><b>🎯 À toi…</b> : le personnage qui doit agir, et l'ordre de jeu pendant un combat.</li>
       <li>« <b>Lance un d20 plus 5</b> » : un jet de dé libre. « <b>Répète</b> » : réécouter la dernière scène. « <b>Aide</b> » : ouvrir cet écran.</li>

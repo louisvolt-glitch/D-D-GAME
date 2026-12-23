@@ -150,12 +150,24 @@ Double-clique sur `tester_combats.bat` (Python doit être installé). Une page s
 - La TV et les téléphones des joueurs s'affichent côte à côte. Sans Firebase, sans Wi-Fi.
 - Le Maître du Jeu simulé répond tout de suite et ne consomme pas Gemini. On peut aussi choisir le vrai MJ.
 - Choix « De vrais cellulaires » : le code QR ouvre la page des téléphones du site, avec ta base Firebase.
+- Réglage des dés : l'application, un bouton sur le téléphone ou de vrais dés.
+- **⭐ Niveau +1**, **😴 Repos** et **🤫 Secret** essaient les montées de niveau, les sorts du jour et les messages secrets.
 - **📋 Copier le rapport** copie l'état du combat et les derniers messages, pour signaler une erreur.
 - Tout reste sur l'ordinateur, à part des vraies campagnes.
 
 ## 📱 Téléphones des joueurs
 
 Chaque joueur voit sa fiche sur son téléphone (attaques et sorts, inventaire, caractéristiques et compétences, talents) et y écrit son action **en secret** : la TV montre seulement qui est prêt. En combat, pendant son tour, il déplace aussi son pion en touchant une case bleue sur la carte du téléphone (vitesse, murs, pièges et attaques d'opportunité sont appliqués). Quand il écrit un sort, le téléphone le reconnaît et dit s'il peut être lancé : emplacements, préparation, portée, murs entre lui et la cible. Même chose pour les armes, avec l'avantage ou le désavantage.
+
+Sur son téléphone, chaque joueur peut aussi :
+
+- **lancer ses dés** (bouton 🎲) ou entrer le chiffre d'un vrai dé ; le résultat s'affiche sur la TV ;
+- **répondre à ses réactions** (Bouclier, Esquive instinctive, Protection) ;
+- **placer la zone d'un sort** du doigt et voir qui est touché, alliés compris, avant de confirmer ;
+- **recevoir un message secret** du Maître du Jeu ;
+- **donner un objet ou de l'or** à un autre joueur ;
+- **monter de niveau et préparer ses sorts**, tous en même temps ;
+- **être averti** que c'est son tour : son et écran lumineux, plus la vibration sur Android (Safari sur iPhone ne la permet pas aux pages web).
 
 1. Dans la [console Firebase](https://console.firebase.google.com/), crée un projet gratuit, puis une **Realtime Database** en mode verrouillé.
 2. Dans l'onglet **Règles**, colle le contenu de `outils/firebase_regles.json`, puis publie.

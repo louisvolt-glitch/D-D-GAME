@@ -56,8 +56,17 @@
   .avis { border-left:4px solid var(--vert); background:#0f0b08; border-radius:0 10px 10px 0; padding:.55rem .8rem; margin-top:.6rem; } .avis b, .avis span { display:block; } .avis span { font-size:.92rem; color:var(--texte); margin-top:.15rem; }
   .avis.non { border-color:var(--rouge); } .avis.non b { color:#ff9c8c; } .avis.attention { border-color:#e0a13a; } .avis.attention b { color:#ffcf7d; } .avis.oui b { color:#9fdc9f; }
   .etiq.non { color:#ff9c8c; border-color:var(--rouge); white-space:normal; }
+  .option { display:block; width:100%; text-align:left; margin-top:.5rem; padding:.7rem .85rem; min-height:52px; border-radius:12px; border:1px solid var(--bord); background:#0f0b08; } .option span { display:block; font-size:.88rem; color:var(--doux); margin-top:.15rem; } .option.conseil { border-color:#7c6430; } .option.pris { border-color:var(--or); background:#33280f; }
+  .niveau ul { margin:.3rem 0; padding-left:1.2rem; } .niveau li { margin:.35rem 0; } .gain { font:700 2.6rem Georgia, serif; color:var(--or); text-align:center; } .colle { position:sticky; bottom:calc(4.6rem + env(safe-area-inset-bottom)); } .niveau summary { padding:.8rem 0; min-height:48px; cursor:pointer; }
+  .btn.petit { width:auto; min-height:44px; padding:.4rem .9rem; font-size:.9rem; font-weight:500; } .don input { font:inherit; color:inherit; width:6rem; min-height:44px; background:#0f0b08; border:1px solid var(--bord); border-radius:8px; padding:.3rem .6rem; } .don p { margin:.6rem 0 .4rem; } .don { margin-top:.6rem; }
+  .secret { border-color:#8d6bc4; margin-bottom:.8rem; } .bloc-avis { margin:0 0 .8rem; } .niveau { margin-bottom:.8rem; }
+  #titreZone { scroll-margin-top:15rem; } .fleches { display:grid; grid-template-columns:repeat(4, 1fr); gap:.5rem; margin-top:.7rem; } .fleches button { min-height:48px; border-radius:10px; border:1px solid var(--bord); background:#0f0b08; font-size:1.2rem; } .plan + .zone { margin-top:.7rem; }
+  .lancer-de { font-size:1.3rem; min-height:72px; } .grille-de { display:grid; grid-template-columns:repeat(5, 1fr); gap:.45rem; } .grille-de button { min-height:50px; border-radius:10px; border:1px solid var(--bord); background:#0f0b08; font-size:1.15rem; font-weight:700; }
+  #totalDe { width:100%; min-height:52px; font:inherit; font-size:1.3rem; color:inherit; background:#0f0b08; border:1px solid var(--bord); border-radius:10px; padding:.5rem .8rem; } .roule { font-size:3rem; text-align:center; } .appel-bloc + .appel-bloc { margin-top:.8rem; }
+  .de-res { text-align:center; } .de-res .total { font:700 3.4rem/1.1 Georgia, serif; color:var(--or); } .de-res.bon h3 { color:#9fdc9f; } .de-res.rate h3 { color:#ff9c8c; }
+  body.eclair::after { content:""; position:fixed; inset:0; z-index:20; pointer-events:none; border:10px solid var(--j); }
   .legende { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin:.5rem 0; font-size:.84rem; color:var(--doux); } .legende i { display:inline-block; width:.8rem; height:.8rem; border-radius:50%; margin-right:.35rem; vertical-align:-.08rem; }
-  @media (prefers-reduced-motion:no-preference) { nav button.appel i { animation:bat 1.2s infinite; } @keyframes bat { 50% { transform:scale(1.25); } } }
+  @media (prefers-reduced-motion:no-preference) { nav button.appel i { animation:bat 1.2s infinite; } body.eclair::after { animation:bat2 .4s 3; } @keyframes bat2 { 50% { opacity:.15; } } .roule { animation:rouler .7s linear infinite; } @keyframes rouler { to { transform:rotate(360deg); } } @keyframes bat { 50% { transform:scale(1.25); } } }
 </style>
 </head>
 <body>
@@ -112,7 +121,7 @@ const ONGLETS = [["action", "✍️", "Action"], ["combat", "⚔️", "Attaques"
 
 function choisir(cle) {
   moi = cle; garder.ecrire("perso:" + code, cle); fiche = {}; envoye = null; stopFiche?.(); stopFiche = null;
-  if (cle) { stopFiche = ecouter("fiches/" + cle, f => { fiche = f; dessiner(); }); signe(); veiller(); onglet = "action"; }
+  if (cle) { stopFiche = ecouter("fiches/" + cle, f => { const as = JSON.stringify(f.assist || 0), change = as !== assistVu; assistVu = as; fiche = f; if (change) { attenteNv = 0; if (!f.assist || f.assist.e !== "choix") choixSorts = null; } dessiner(); }); signe(); veiller(); onglet = "action"; }
   dessiner(true);
 }
 const signe = () => { if (moi && !document.hidden) ecrire("presence/" + moi, { t: { ".sv": "timestamp" } }).catch(() => {}); };
@@ -122,9 +131,9 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && mo
 const demande = () => { const p = etat.phase; return !!(p && moi && (p.pour || []).includes(moi) && ["table", "tour", "libre", "continuer"].includes(p.mode)); };
 const dejaEnvoye = () => { const p = etat.phase; return !!(p && ((p.faits || []).includes(moi) || envoye?.phase === p.id)); };
 
-async function envoyer(type, texte = "") {
+async function envoyer(type, texte = "", plus = {}) {
   const p = etat.phase; if (!p) return;
-  const a = { phase: p.id, type, texte: texte.slice(0, 500), ts: Date.now() };
+  const a = { phase: p.id, type, texte: texte.slice(0, 500), ts: Date.now(), ...plus };
   envoye = { phase: p.id, type, texte: a.texte }; dessiner(true);
   try { await ecrire("actions/" + moi, a); if (type === "action") { brouillon = ""; garder.ecrire("brouillon", null); } }
   catch { envoye = null; if (texte) brouillon = texte; dessiner(true); $("bandeau").textContent = "Envoi impossible : vérifie ta connexion et réessaie."; $("bandeau").hidden = false; }
@@ -279,29 +288,139 @@ function etiqSort(s) { const x = ((fiche.magie || {}).sorts || []).find(y => y.n
 const htmlAvis = () => jugerTexte(brouillon).map(a => `<div class="avis ${a.etat}"><b>${a.etat === "non" ? "✕" : a.etat === "attention" ? "⚠" : "✔"} ${esc(a.nom)}${a.etat === "non" ? " : impossible pour l'instant" : ""}</b>${a.lignes.map(x => `<span>${esc(x)}</span>`).join("")}</div>`).join("");
 const libelleEnvoi = () => !demande() ? "Ce n'est pas encore à toi" : jugerTexte(brouillon).some(a => a.etat === "non") ? "Envoyer quand même" : "Envoyer";
 
+// ---------- Dés et réactions ----------
+let dem = {}, dernierRes = null;
+const mesDemandes = () => (etat.demandes || []).filter(d => d.k === moi);
+const appelle = () => mesDemandes().find(d => d.g !== "res" && !dem[d.id]?.envoye);
+function htmlDemandes() {
+  return mesDemandes().map(d => {
+    const s = dem[d.id] || {};
+    if (d.g === "res") return `<div class="appel-bloc de-res ${d.verdict ? (d.bon ? "bon" : "rate") : ""}"><p>${esc(d.nom)}</p><div class="total">${esc(d.total)}</div>${d.verdict ? `<h3>${esc(d.verdict)}</h3>` : ""}<p class="doux">${esc(d.detail)}</p></div>`;
+    if (d.g === "reac") return `<div class="appel-bloc"><h3>⚡ ${esc(d.t)}</h3><p>${esc(d.x)}</p>${s.envoye ? `<p class="doux">C'est noté. Regarde la TV.</p>` : `<button class="btn p" data-rep="${esc(d.id)}" data-v="oui">${esc(d.oui)}</button><button class="btn" data-rep="${esc(d.id)}" data-v="non">${esc(d.non)}</button>`}</div>`;
+    const mod = d.mod ? ` ${d.mod > 0 ? "+" : "−"} ${Math.abs(d.mod)}` : "", des = d.de === "d20" ? (d.nb > 1 ? "2 d20" : "d20") : d.de;
+    const tete = `<h3>🎲 ${esc(d.nom)}</h3><p>${d.cible ? `Contre ${esc(d.cible)} · ` : ""}<b class="fort">${esc(des)}${esc(mod)}</b>${d.av ? ` · ${d.av > 0 ? "avantage : le plus haut compte" : "désavantage : le plus bas compte"}` : ""}${d.dd ? ` · difficulté ${d.dd}` : ""}</p>`;
+    if (s.envoye) return `<div class="appel-bloc">${tete}<div class="roule" aria-hidden="true">🎲</div><p class="doux" role="status">Le dé roule sur la TV…</p></div>`;
+    const reel = s.reel ?? !!d.reel, lus = s.lus || [];
+    if (!reel) return `<div class="appel-bloc">${tete}<button class="btn p lancer-de" data-rep="${esc(d.id)}" data-v="auto">🎲 Lancer</button><button class="btn" data-reel="${esc(d.id)}">J'ai lancé un vrai dé</button></div>`;
+    const grille = d.max - d.min + 1 <= 40;
+    return `<div class="appel-bloc">${tete}<p>${d.nb > 1 ? (lus.length ? `Premier dé : <b class="fort">${lus[0]}</b>. Touche le chiffre du deuxième dé.` : "Lance deux d20 et touche le chiffre du premier.") : d.de === "d20" ? "Lance ton d20 et touche son chiffre." : `Lance ${esc(d.de)} et ${grille ? "touche" : "écris"} le total des dés.`} ${d.mod ? "Le bonus sera ajouté tout seul." : ""}</p>
+      ${grille ? `<div class="grille-de">${Array.from({ length: d.max - d.min + 1 }, (_, i) => `<button data-val="${esc(d.id)}" data-n="${d.min + i}">${d.min + i}</button>`).join("")}</div>` : `<input id="totalDe" type="number" inputmode="numeric" min="${d.min}" max="${d.max}" aria-label="Total des dés" placeholder="De ${d.min} à ${d.max}"><button class="btn p" data-total="${esc(d.id)}">Valider</button>`}
+      <button class="btn" data-virtuel="${esc(d.id)}">Lancer avec le téléphone</button></div>`;
+  }).join("");
+}
+async function repondre(id, type, texte = "") {
+  if (dem[id]?.envoye) return;
+  dem[id] = { ...(dem[id] || {}), envoye: true }; dessiner(true);
+  try { await ecrire("actions/rep-" + moi, { phase: id, type, texte: String(texte), ts: Date.now() }); }
+  catch { dem[id].envoye = false; dessiner(true); $("bandeau").textContent = "Envoi impossible : vérifie ta connexion et réessaie."; $("bandeau").hidden = false; return; }
+  // Pas de nouvelle de la TV : on peut réessayer
+  setTimeout(() => { const d = mesDemandes().find(x => x.id === id && x.g !== "res"); if (d && dem[id]) { dem[id].envoye = false; dessiner(true); } }, 15000);
+}
+// ---------- « À ton tour » : vibration (Android), son et éclair d'écran (iPhone : Safari ne permet pas la vibration) ----------
+let audio = null, sonActif = garder.lire("son") !== "non";
+document.addEventListener("pointerdown", () => { try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); if (audio.state !== "running") audio.resume(); } catch {} }, true);
+function sonner() {
+  if (!sonActif || !audio || audio.state !== "running") return;
+  [[660, 0], [880, .16]].forEach(([f, t]) => { const o = audio.createOscillator(), g = audio.createGain(), d = audio.currentTime + t; o.frequency.value = f; o.type = "triangle"; g.gain.setValueAtTime(.0001, d); g.gain.exponentialRampToValueAtTime(.3, d + .02); g.gain.exponentialRampToValueAtTime(.0001, d + .3); o.connect(g).connect(audio.destination); o.start(d); o.stop(d + .32); });
+}
+function alerter() {
+  try { navigator.vibrate?.([120, 80, 120]); } catch {}
+  sonner(); document.body.classList.remove("eclair"); void document.body.offsetWidth; document.body.classList.add("eclair"); setTimeout(() => document.body.classList.remove("eclair"), 1300);
+}
+
+// ---------- Zone d'un sort sur la carte ----------
+let zone = null;   // { s, zg, c, r, ts }
+const sortZone = () => { const m = etat.carte; if (!m || m.k !== moi || !demande() || etat.phase.mode !== "tour") return null; return sortsDansTexte(brouillon).trouves.find(s => s.zg && !empecheSort(s, net(brouillon))) || null; };
+const htmlBoutonZone = () => sortZone() && !zone ? `<button class="btn" data-a="zone">🎯 Placer la zone sur la carte</button>` : "";
+const zoneVue = () => { const z = fiche.zone; return zone && z && z.ts === zone.ts && z.c != null ? z : null; };
+async function viser(c, r) {
+  const m = etat.carte; if (!zone || !m) return;
+  zone.ts = Date.now(); if (c != null) { zone.c = Math.max(m.w.c0, Math.min(m.w.c1, c)); zone.r = Math.max(m.w.r0, Math.min(m.w.r1, r)); }
+  dessiner(true); try { await ecrire("actions/zo-" + moi, { sort: zone.s, ...(zone.c != null ? { c: zone.c, r: zone.r } : {}), ts: zone.ts }); } catch { $("bandeau").textContent = "Envoi impossible : vérifie ta connexion."; $("bandeau").hidden = false; }
+}
+function quitterZone() { if (!zone) return; zone = null; ecrire("actions/zo-" + moi, { fin: 1, ts: Date.now() }).catch(() => {}); dessiner(true); }
+function htmlZone() {
+  const v = zoneVue(), t = v?.touches || [], ennemis = t.filter(x => x.e), autres = t.filter(x => !x.e), forme = { r: `cercle de ${dist(zone.zg.t)} de rayon`, u: `carré de ${dist(zone.zg.t)} de côté`, c: `cône de ${dist(zone.zg.t)}`, l: `ligne de ${dist(zone.zg.t)}` }[zone.zg.f];
+  const avis = v ? v.pb ? `<div class="avis non"><b>✕ ${esc(v.pb)}</b></div>` : `<div class="avis ${autres.some(x => !x.p) ? "attention" : ennemis.length ? "oui" : "non"}"><b>${ennemis.length ? `Ennemis touchés : ${esc(ennemis.map(x => x.n).join(", "))}` : "Aucun ennemi visible touché"}</b>${autres.length ? `<span>${autres.some(x => !x.p) ? "⚠ " : ""}Dans la zone aussi : ${esc(autres.map(x => (x.m ? "toi" : x.n) + (x.p ? " (épargné)" : "")).join(", "))}</span>` : ""}</div>` : zone.c != null ? `<p class="doux">Calcul de la zone…</p>` : "";
+  return `<h2 id="titreZone">🎯 ${esc(zone.s)}</h2>${avis || `<p class="doux">${esc(forme[0].toUpperCase() + forme.slice(1))}. ${zone.zg.soi ? zone.zg.f === "r" ? "Il part de toi." : "Touche la carte dans la direction que tu vises." : "Touche la carte pour placer le centre."}</p>`}
+    <div class="plan"><canvas id="plan" role="img" aria-label="Carte du combat"></canvas></div><div class="zone">
+    ${zone.c != null ? `<div class="fleches"><button data-zd="-1,0" aria-label="Vers la gauche">◀</button><button data-zd="0,-1" aria-label="Vers le haut">▲</button><button data-zd="0,1" aria-label="Vers le bas">▼</button><button data-zd="1,0" aria-label="Vers la droite">▶</button></div>` : ""}
+    <button class="btn p" data-a="zoneok" ${v && !v.pb ? "" : "disabled"}>Lancer le sort ici</button><button class="btn" data-a="zonenon">Annuler</button></div>`;
+}
+
+// ---------- Messages secrets, dons ----------
+let don = null, avisVu = +garder.lire("avis") || 0; const lus = () => (garder.lire("secrets:" + code + ":" + moi) || "").split(",");
+function htmlSecret() {
+  const s = (fiche.secrets || []).filter(x => !lus().includes(x.id)).at(-1);
+  return s ? `<div class="appel-bloc secret"><h3>🤫 Toi seul le sais</h3><p class="recit">${esc(s.x)}</p><button class="btn p" data-secret="${esc(s.id)}">J'ai lu</button></div>` : "";
+}
+const secretNeuf = () => (fiche.secrets || []).filter(x => !lus().includes(x.id)).at(-1);
+function htmlAvisDon() { const a = fiche.avis; return a && a.ts > avisVu && Date.now() - a.ts < 600000 ? `<div class="avis ${a.ok ? "oui" : "non"} bloc-avis"><b>${esc(a.t)}</b><button class="btn" data-a="avisvu">OK</button></div>` : ""; }
+function htmlDon(a) {
+  const cle = a.or ? "or" : a.i + ":" + a.o, autres = (etat.persos || []).filter(p => p.cle !== moi); if (!autres.length || a.i < 0) return "";
+  if (don?.cle !== cle) return `<button class="btn petit" data-don="${esc(cle)}">🤝 Donner</button>`;
+  const m = !a.or && String(a.o).match(/^(\d+)\s/), max = a.or ? fiche.sac.po : m ? +m[1] : 0;
+  return `<div class="don">${max ? `<label>Combien ? <input id="nbDon" type="number" inputmode="numeric" min="1" max="${max}" value="${esc(don.n ?? (a.or ? 1 : max))}"></label>` : ""}<p>À qui ?</p><div class="idees">${autres.map(p => `<button data-donner="${esc(p.cle)}">${esc(p.nom)}</button>`).join("")}<button data-a="pasdon">Annuler</button></div></div>`;
+}
+const carteObjet = (n, i, d, e, a) => `<div class="carte"><div class="t"><span>${esc(n)}${e}</span></div>${d ? `<div class="d">${esc(d)}</div>` : ""}${a ? htmlDon(a) : ""}</div>`;
+
+// ---------- Montée de niveau et sorts préparés ----------
+let choixSorts = null, attenteNv = 0, assistVu = "";
+async function nv(c, v = "") {
+  attenteNv = Date.now(); dessiner(true); const ts = attenteNv;
+  try { await ecrire("actions/nv-" + moi, { c, v: String(v), ts }); } catch { $("bandeau").textContent = "Envoi impossible : vérifie ta connexion et réessaie."; $("bandeau").hidden = false; attenteNv = 0; dessiner(true); }
+  setTimeout(() => { if (attenteNv === ts) { attenteNv = 0; dessiner(true); } }, 6000);
+}
+function htmlAssistant() {
+  const a = fiche.assist; if (!a) return "";
+  const off = attenteNv ? "disabled" : "", bloc = x => `<div class="appel-bloc niveau">${x}</div>`, plus = `<button class="btn" data-nv="plustard" ${off}>Plus tard</button>`, titre = a.mode === "prep" ? "📖 Mes sorts du jour" : `⭐ Niveau ${a.niveau}`;
+  if (a.e === "file") return bloc(`<h3>⭐ C'est validé</h3><p>Ta fiche se met à jour dès que le Maître du Jeu est prêt.</p>`);
+  if (a.e === "niveau") return bloc(`<h3>⭐ Tu passes au niveau ${a.niveau} !</h3><p>Fais tes choix ici, pendant que les autres font les leurs.</p><button class="btn p" data-nv="ouvrir" ${off}>Commencer</button>`);
+  if (a.e === "sorts") return bloc(`<h3>📖 Prépare tes sorts</h3><p>Tu viens de te reposer : choisis tes sorts pour la journée.</p><button class="btn p" data-nv="ouvrir" ${off}>Choisir</button>`);
+  if (a.e === "chargement") return bloc(`<h3>${titre}</h3><p>Le Maître du Jeu consulte les règles…</p>`);
+  if (a.e === "erreur") return bloc(`<h3>${titre}</h3><p>⚠️ ${esc(a.t)}</p><button class="btn p" data-nv="reessayer" ${off}>Réessayer</button>${plus}`);
+  const opts = l => l.map(o => `<button class="option ${o.c ? "conseil" : ""}" data-nv="${a.e === "classe" ? "classe" : "choix"}" data-v="${esc(o.id || o.n)}" ${off}><b>${o.c ? "⭐ " : ""}${esc(o.n)}</b>${o.d ? `<span>${esc(o.d)}</span>` : ""}</button>`).join("");
+  if (a.e === "classe") return bloc(`<h3>${titre}</h3><p>Dans quelle classe prends-tu ce niveau ?</p>${opts(a.options || [])}${plus}`);
+  if (a.e === "gains") return bloc(`<h3>${titre}</h3><p>Voici ce que tu gagnes :</p><ul>${(a.gains || []).map(g => `<li>${esc(g)}</li>`).join("") || "<li>De nouveaux points de vie.</li>"}</ul><button class="btn p" data-nv="suite" ${off}>Continuer</button>${plus}`);
+  if (a.e === "pv") return bloc(`<h3>${titre} : points de vie</h3>${a.gain ? `<div class="gain">+${a.gain} PV</div><button class="btn p" data-nv="suite" ${off}>Continuer</button>`
+    : `<p>Lance ton dé de vie (d${a.de}${a.mod ? ` ${a.mod > 0 ? "+" : "−"} ${Math.abs(a.mod)}` : ""}${a.plus ? ` + ${a.plus}` : ""}) ou prends la moyenne.</p><button class="btn p" data-nv="pv" data-v="auto" ${off}>🎲 Lancer le d${a.de}</button><button class="btn" data-nv="pv" data-v="moyenne" ${off}>Prendre la moyenne : +${a.moyenne}</button><details><summary>J'ai lancé un vrai dé</summary><div class="grille-de">${Array.from({ length: a.de }, (_, i) => `<button data-nv="pv" data-v="${i + 1}" ${off}>${i + 1}</button>`).join("")}</div></details>`}`);
+  if (a.e === "choix" && a.mode === "prep") {
+    choixSorts ||= new Set((a.options || []).filter(o => o.h).map(o => o.n).slice(0, a.nombre));
+    const n = choixSorts.size;
+    return bloc(`<h3>${titre}</h3><p>Choisis ${a.nombre} sort${a.nombre > 1 ? "s" : ""}. Tes tours de magie restent toujours disponibles.</p><p class="compte"><b class="fort">${n} / ${a.nombre}</b></p>${(a.options || []).map(o => `<button class="option ${choixSorts.has(o.n) ? "pris" : ""}" data-sort="${esc(o.n)}" aria-pressed="${choixSorts.has(o.n)}"><b>${choixSorts.has(o.n) ? "✔ " : o.c && !o.h ? "⭐ " : ""}${esc(o.n)}</b>${o.d ? `<span>${esc(o.d)}</span>` : ""}</button>`).join("")}<button class="btn p colle" data-a="sortsok" ${n && !attenteNv ? "" : "disabled"}>${n < a.nombre ? `Valider ${n} sur ${a.nombre}` : "Valider mes sorts"}</button>${plus}`);
+  }
+  if (a.e === "choix") return bloc(`<h3>${esc(a.titre)}${a.total > 1 ? ` (${a.rang} sur ${a.total})` : ""}</h3><p>${esc(a.aide)}</p>${opts(a.options || [])}<button class="btn" data-nv="retour" ${off}>Retour</button>${plus}`);
+  if (a.e === "recap") return bloc(`<h3>${titre} : récapitulatif</h3><ul><li>Points de vie : +${a.gain} (maximum ${a.pvMax})</li>${(a.choix || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul><button class="btn p" data-nv="valider" ${off}>Valider</button><button class="btn" data-nv="retour" ${off}>Changer mes choix</button>`);
+  return "";
+}
+
 // ---------- Pages ----------
 const carte = (t, info, d, etiq = "") => `<div class="carte"><div class="t"><span>${esc(t)}${etiq}</span>${info ? `<small class="fort">${esc(info)}</small>` : ""}</div>${d ? `<div class="d">${esc(d)}</div>` : ""}</div>`;
 const vide = t => `<p class="doux">${t}</p>`;
 const pages = {
   action() {
     const p = etat.phase || {}, d = demande(), fait = d && dejaEnvoye() && !envoye?.modifier, combat = p.combat && p.mode === "tour", persos = etat.persos || [];
-    let h = "";
-    if (d && p.mode === "continuer") h += `<div class="appel-bloc"><h3>Regardez la TV</h3><p>${esc(p.msg)}</p><button class="btn p" data-a="continuer" ${envoye?.phase === p.id ? "disabled" : ""}>▶ Continuer</button></div>`;
+    let h = htmlAvisDon() + htmlSecret() + htmlDemandes() + (mesDemandes().some(x => x.g !== "res") || (d && p.combat) ? "" : htmlAssistant());
+    if (mesDemandes().some(x => x.g !== "res")) { /* un dé ou une réaction d'abord */ }
+    else if (zone && d && etat.carte) { /* la carte prend toute la place */ }
+    else if (d && p.mode === "continuer") h += `<div class="appel-bloc"><h3>Regardez la TV</h3><p>${esc(p.msg)}</p><button class="btn p" data-a="continuer" ${envoye?.phase === p.id ? "disabled" : ""}>▶ Continuer</button></div>`;
     else if (fait) h += `<div class="appel-bloc"><h3>✔ C'est envoyé</h3><p>${p.mode === "table" ? "On attend les autres. Personne ne voit ce que tu as écrit." : "Regarde la TV."}</p>${envoye?.texte ? `<div class="carte">${esc(envoye.texte)}</div>` : ""}${p.mode === "table" ? `<button class="btn" data-a="modifier">✏️ Changer mon action</button>` : ""}`
       + `${p.mode === "table" ? `<div class="prets">${(p.pour || []).map(k => { const x = persos.find(y => y.cle === k), ok = (p.faits || []).includes(k) || k === moi; return `<span class="${ok ? "ok" : ""}">${ok ? "✔" : "…"} ${esc(x?.nom || k)}</span>`; }).join("")}</div>` : ""}</div>`;
     else {
       h += `<div class="appel-bloc" style="${d ? "" : "border-color:var(--bord)"}"><h3>${d ? (combat ? "⚔️ À toi !" : "À toi : que fais-tu ?") : "Patiente un peu"}</h3><p>${esc(d ? p.msg : p.msg && p.mode === "attente" ? p.msg : p.tour ? `C'est à ${p.tour}.` : "En attente de la table…")}${d ? "" : " Tu peux préparer ton action."}</p>
         <textarea id="texte" maxlength="500" placeholder="Écris ce que fait ton personnage, ou ce qu'il dit…" aria-label="Mon action" aria-describedby="avisSort">${esc(brouillon)}</textarea>
-        <div id="avisSort" role="status">${htmlAvis()}</div>
+        <div id="avisSort" role="status">${htmlAvis()}</div><div id="boutonZone">${htmlBoutonZone()}</div>
         <button class="btn p" data-a="envoyer" id="btnEnvoyer" ${d && brouillon.trim() ? "" : "disabled"}>${libelleEnvoi()}</button>
         ${d && p.mode === "table" ? `<button class="btn" data-a="passer">Je ne fais rien de particulier</button>` : ""}${d && combat ? `<button class="btn" data-a="fin">⏭️ Finir mon tour</button>` : ""}</div>`;
       if ((fiche.idees || []).length) h += `<h2>Des idées pour toi</h2><div class="idees">${fiche.idees.map(i => `<button data-idee="${esc(i)}">${esc(i)}</button>`).join("")}</div>`;
     }
     if (etat.carte) {
       const m = etat.carte, amoi = d && p.mode === "tour" && m.k === moi && m.cases;
-      h += `<h2>${amoi ? "Me déplacer" : `La carte (tour de ${esc(m.qui)})`}</h2><div class="plan"><canvas id="plan" role="img" aria-label="Carte du combat"></canvas></div>
+      if (zone) h += htmlZone();
+      else h += `<h2>${amoi ? "Me déplacer" : `La carte (tour de ${esc(m.qui)})`}</h2><div class="plan"><canvas id="plan" role="img" aria-label="Carte du combat"></canvas></div>
         ${amoi ? `<div id="choixCase">${htmlCase()}</div>` : d && m.k === moi ? `<p class="doux">${m.reste ? "Aucune case libre à ta portée." : "Tu n'as plus de déplacement ce tour-ci."}</p>` : ""}`;
     }
+    if ((fiche.secrets || []).length) h += `<h2>🤫 Toi seul le sais</h2>${[...fiche.secrets].reverse().map(s => `<div class="carte recit">${esc(s.x)}</div>`).join("")}`;
     if (etat.recit) h += `<h2>Dernier récit</h2><div class="carte recit">${esc(etat.recit)}</div>`;
     return h;
   },
@@ -318,11 +437,11 @@ const pages = {
     return h;
   },
   sac() {
-    const s = fiche.sac || {}, liste = (l, f) => (l || []).map(f).join("");
-    return `<div class="carte"><div class="t"><span>💰 Pièces d'or</span><span class="fort">${s.po ?? 0}</span></div>${s.charge ? `<div class="d">Il peut porter ${s.charge} kg au maximum.</div>` : ""}</div>
-      <h2>Armes</h2>${liste(s.armes, a => carte(a.nom, "", [a.info, a.desc].filter(Boolean).join("\n"))) || vide("Aucune arme.")}
-      <h2>Armures et boucliers</h2>${liste(s.armures, a => carte(a.nom, "", a.desc, `<span class="etiq ${a.porte ? "or" : ""}">${a.porte ? "porté" : "dans le sac"}</span>`)) || vide("Aucune armure.")}
-      <h2>Objets</h2>${liste(s.objets, a => carte(a.nom, "", a.desc)) || vide("Le sac est vide.")}`;
+    const s = fiche.sac || {}, liste = (l, f) => (l || []).map(f).join(""), carte = (n, i, d, e = "", a) => carteObjet(n, i, d, e, a);
+    return htmlAvisDon() + `<div class="carte"><div class="t"><span>💰 Pièces d'or</span><span class="fort">${s.po ?? 0}</span></div>${s.po > 0 ? htmlDon({ or: 1, o: "or" }) : ""}${s.charge ? `<div class="d">Il peut porter ${s.charge} kg au maximum.</div>` : ""}</div>
+      <h2>Armes</h2>${liste(s.armes, a => carte(a.nom, "", [a.info, a.desc].filter(Boolean).join("\n"), "", a)) || vide("Aucune arme.")}
+      <h2>Armures et boucliers</h2>${liste(s.armures, a => carte(a.nom, "", a.desc, `<span class="etiq ${a.porte ? "or" : ""}">${a.porte ? "porté" : "dans le sac"}</span>`, a)) || vide("Aucune armure.")}
+      <h2>Objets</h2>${liste(s.objets, a => carte(a.nom, "", a.desc, "", a)) || vide("Le sac est vide.")}`;
   },
   stats() {
     const s = fiche.stats || {};
@@ -358,7 +477,9 @@ function dessinerPlan() {
   const X = c => (c - w.c0) * pas, Y = r => (r - w.r0) * pas;
   if (image.complete && image.naturalWidth) x.drawImage(image, m.ox + (w.c0 - 1) * m.cx, m.oy + (w.r0 - 1) * m.cy, nc * m.cx, nr * m.cy, 0, 0, cv.width, cv.height);
   if (m.vue) for (let i = 0; i < m.vue.length; i++) if (m.vue[i] !== "2") { x.fillStyle = m.vue[i] === "1" ? "rgba(8,5,3,.5)" : "#0b0806"; x.fillRect(X(w.c0 + i % nc) - .5, Y(w.r0 + (i / nc | 0)) - .5, pas + 1, pas + 1); }
-  const cases = m.k === moi && demande() ? lireCases() : new Map();
+  const cases = m.k === moi && demande() && !zone ? lireCases() : new Map(), zv = zoneVue();
+  if (zv && !zv.pb) for (const t of (zv.cases || "").split(";").filter(Boolean)) { const [c, r] = t.split(",").map(Number); x.fillStyle = "rgba(255,120,30,.42)"; x.fillRect(X(c), Y(r), pas, pas); }
+  if (zone?.c != null) { x.strokeStyle = zv?.pb ? "#ff6a55" : "#fff"; x.lineWidth = Math.max(2, pas / 7); x.strokeRect(X(zone.c), Y(zone.r), pas, pas); }
   for (const q of cases.values()) { x.fillStyle = "rgba(70,160,255,.34)"; x.fillRect(X(q.c), Y(q.r), pas, pas); x.strokeStyle = "rgba(170,215,255,.6)"; x.lineWidth = Math.max(1, pas / 26); x.strokeRect(X(q.c), Y(q.r), pas, pas); }
   if (choix && cases.has(`${choix.c},${choix.r}`)) { x.strokeStyle = "#fff"; x.lineWidth = pas / 8; x.strokeRect(X(choix.c) + pas / 12, Y(choix.r) + pas / 12, pas * 5 / 6, pas * 5 / 6); }
   for (const p of m.pions || []) {
@@ -374,6 +495,7 @@ function dessinerPlan() {
 document.addEventListener("click", ev => {
   if (ev.target.id !== "plan" || mouvement || !demande()) return;
   const m = etat.carte, b = ev.target.getBoundingClientRect(), pas = b.width / (m.w.c1 - m.w.c0 + 1), c = m.w.c0 + (ev.clientX - b.left) / pas - .5, r = m.w.r0 + (ev.clientY - b.top) / pas - .5;
+  if (zone) { viser(Math.round(c), Math.round(r)); return; }
   const q = [...lireCases().values()].map(x => ({ ...x, d: Math.hypot(x.c - c, x.r - r) })).sort((a, z) => a.d - z.d)[0];
   choix = q && q.d < 1.6 ? q : null; if ($("choixCase")) $("choixCase").innerHTML = htmlCase(); dernierHtml = pages.action(); dessinerPlan();
 });
@@ -398,11 +520,11 @@ function dessiner(force = false) {
   const e = fiche.entete || { nom: p?.nom || "…", sous: "", pv: 0, pvMax: 0 }, part = e.pvMax ? Math.max(0, Math.min(1, e.pv / e.pvMax)) : 0;
   if (/^#[0-9a-f]{3,8}$/i.test(e.couleur || "")) document.documentElement.style.setProperty("--j", e.couleur);
   $("tete").hidden = $("nav").hidden = false;
-  $("tete").innerHTML = `<div class="ligne1">${/^[a-z]+$/.test(e.classe || "") ? `<img src="assets/theme/classe_${e.classe}.png" alt="" onerror="this.remove()">` : ""}<div class="noms"><h1>${esc(e.nom)}</h1><div class="sous">${esc(e.sous)}</div></div><button class="changer" data-a="changer">Changer</button></div>
+  $("tete").innerHTML = `<div class="ligne1">${/^[a-z]+$/.test(e.classe || "") ? `<img src="assets/theme/classe_${e.classe}.png" alt="" onerror="this.remove()">` : ""}<div class="noms"><h1>${esc(e.nom)}</h1><div class="sous">${esc(e.sous)}</div></div><button class="changer" data-a="son" aria-pressed="${sonActif}" aria-label="Son quand c'est mon tour">${sonActif ? "🔔" : "🔕"}</button><button class="changer" data-a="changer">Changer</button></div>
     <div class="pv ${part <= 1 / 3 ? "bas" : part <= 2 / 3 ? "moyen" : ""}"><span style="width:${part * 100}%"></span><b>${e.pv} / ${e.pvMax} PV${e.pvTemp ? ` (+${e.pvTemp})` : ""}</b></div>
     <div class="chiffres"><span>CA<b>${esc(e.ca ?? "")}</b></span><span>Initiative<b>${esc(e.initiative ?? "")}</b></span><span>Vitesse<b>${esc(e.vitesse ?? "")}</b></span><span>Maîtrise<b>${esc(e.maitrise ?? "")}</b></span></div>
     ${(e.etats || []).length || e.mort || e.inspiration ? `<div class="etats">${esc([...(e.etats || []), e.mort && `Contre la mort : ${e.mort}`, e.inspiration && "✨ Inspiration"].filter(Boolean).join(" · "))}</div>` : ""}`;
-  const appel = demande() && !dejaEnvoye();
+  const sec = secretNeuf(), urgent = appelle() || (sec && { id: "s" + sec.id }), appel = !!urgent || (demande() && !dejaEnvoye());
   $("nav").innerHTML = ONGLETS.map(([id, i, n]) => `<button data-o="${id}" class="${onglet === id ? "actif" : ""} ${id === "action" && appel && onglet !== "action" ? "appel" : ""}" ${onglet === id ? 'aria-current="page"' : ""}><i>${i}</i>${n}</button>`).join("");
   document.title = appel ? "✍️ À toi !" : `${e.nom} — Table D&D`;
   const h = pages[onglet](), actif = document.activeElement?.id === "texte";
@@ -414,15 +536,37 @@ function dessiner(force = false) {
   }
   if (onglet === "action") dessinerPlan();
   // C'est à moi : vibration et retour sur l'onglet Action (une seule fois par demande)
-  if (appel && etat.phase.mode !== "continuer" && etat.phase.mode !== "libre" && derniereAlerte !== etat.phase.id) {
-    derniereAlerte = etat.phase.id; try { navigator.vibrate?.([120, 80, 120]); } catch {}
+  const signal = urgent ? urgent.id : appel && etat.phase.mode !== "continuer" && etat.phase.mode !== "libre" ? etat.phase.id : "";
+  if (signal && derniereAlerte !== signal) {
+    derniereAlerte = signal; alerter();
     if (onglet !== "action") { onglet = "action"; dessiner(true); scrollTo(0, 0); }
   }
 }
 
 document.addEventListener("click", ev => {
   const b = ev.target.closest("button"); if (!b) return;
-  if (b.dataset.perso) choisir(b.dataset.perso);
+  if (b.dataset.secret) { garder.ecrire("secrets:" + code + ":" + moi, [...lus(), b.dataset.secret].slice(-40).join(",")); dessiner(true); }
+  else if (b.dataset.a === "avisvu") { avisVu = fiche.avis?.ts || 0; garder.ecrire("avis", avisVu); dessiner(true); }
+  else if (b.dataset.don) { don = { cle: b.dataset.don }; dessiner(true); }
+  else if (b.dataset.a === "pasdon") { don = null; dessiner(true); }
+  else if (b.dataset.donner) {
+    const n = Math.floor(+$("nbDon")?.value || 0), i = don.cle.indexOf(":"), v = don.cle === "or" ? { or: n } : { i: +don.cle.slice(0, i), o: don.cle.slice(i + 1), ...(n ? { n } : {}) }; don = null; dessiner(true);
+    ecrire("actions/dn-" + moi, { ...v, a: b.dataset.donner, ts: Date.now() }).catch(() => { $("bandeau").textContent = "Envoi impossible : vérifie ta connexion et réessaie."; $("bandeau").hidden = false; });
+  }
+  else if (b.dataset.sort) { const n = b.dataset.sort; if (choixSorts.has(n)) choixSorts.delete(n); else if (choixSorts.size < fiche.assist.nombre) choixSorts.add(n); dessiner(true); }
+  else if (b.dataset.a === "sortsok") { nv("sorts", JSON.stringify([...choixSorts])); }
+  else if (b.dataset.nv) { if (b.dataset.nv === "ouvrir") choixSorts = null; nv(b.dataset.nv, b.dataset.v || ""); if (b.dataset.nv !== "pv") scrollTo(0, 0); }
+  else if (b.dataset.zd) { const [x, y] = b.dataset.zd.split(",").map(Number); viser(zone.c + x, zone.r + y); }
+  else if (b.dataset.a === "zone") { const s = sortZone(); if (s) { zone = { s: s.n, zg: s.zg }; choix = null; const ici = (etat.carte.pions || []).find(q => q.k === moi); viser(...(s.zg.soi && s.zg.f === "r" && ici ? [ici.c, ici.r] : [])); $("titreZone")?.scrollIntoView(); } }
+  else if (b.dataset.a === "zonenon") quitterZone();
+  else if (b.dataset.a === "zoneok") { const v = zoneVue(), z = zone; if (v && !v.pb && demande()) { zone = null; envoyer("action", `${brouillon.trim().replace(/[.\s]*(cible\s*:)?\s*$/i, "")}. Zone placée sur la carte, touche : ${(v.touches || []).filter(x => !x.p).map(x => x.n).join(", ") || "personne"}.`, { zone: { s: z.s, c: z.c, r: z.r } }); } }
+  else if (b.dataset.rep) repondre(b.dataset.rep, b.dataset.v);
+  else if (b.dataset.reel) { dem[b.dataset.reel] = { reel: true, lus: [] }; dessiner(true); }
+  else if (b.dataset.virtuel) { dem[b.dataset.virtuel] = { reel: false }; dessiner(true); }
+  else if (b.dataset.val) { const d = mesDemandes().find(x => x.id === b.dataset.val), s = dem[b.dataset.val] ||= { reel: true }; if (!d) return; s.lus = [...(s.lus || []), +b.dataset.n]; if (s.lus.length >= d.nb) repondre(d.id, "reel", s.lus.join(",")); else dessiner(true); }
+  else if (b.dataset.total) { const d = mesDemandes().find(x => x.id === b.dataset.total), v = Math.round(+$("totalDe").value); if (d && v >= d.min && v <= d.max) repondre(d.id, "reel", v); else $("totalDe").focus(); }
+  else if (b.dataset.a === "son") { sonActif = !sonActif; garder.ecrire("son", sonActif ? "oui" : "non"); sonner(); dessiner(true); }
+  else if (b.dataset.perso) choisir(b.dataset.perso);
   else if (b.dataset.o) aller(b.dataset.o);
   else if (b.dataset.idee) ajouter(b.dataset.idee);
   else if (b.dataset.ajout) ajouter(b.dataset.ajout);
@@ -433,13 +577,13 @@ document.addEventListener("click", ev => {
   else if (b.dataset.a === "bouger") bouger();
   else if (b.dataset.a === "pasbouger") { choix = null; dessiner(true); }
 });
-document.addEventListener("input", ev => { if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) { b.disabled = !(demande() && brouillon.trim()); b.textContent = libelleEnvoi(); } const av = $("avisSort"), ha = htmlAvis(); if (av && av.innerHTML !== ha) av.innerHTML = ha; if (onglet === "action") dernierHtml = pages.action(); });
+document.addEventListener("input", ev => { if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) { b.disabled = !(demande() && brouillon.trim()); b.textContent = libelleEnvoi(); } const av = $("avisSort"), ha = htmlAvis(); if (av && av.innerHTML !== ha) av.innerHTML = ha; const bz = $("boutonZone"), hz = htmlBoutonZone(); if (bz && !!bz.innerHTML !== !!hz) bz.innerHTML = hz; if (onglet === "action") dernierHtml = pages.action(); });
 document.addEventListener("toggle", ev => { const k = ev.target.dataset?.cle; if (k) ev.target.open ? ouverts.add(k) : ouverts.delete(k); }, true);
 
 if (valide) {
   $("bandeau").hidden = false;
   let carteAvant = "";
-  ecouter("etat", e => { const avant = etat.phase?.id; etat = e; const cc = JSON.stringify(e.carte || 0); if (cc !== carteAvant) { carteAvant = cc; choix = null; mouvement = 0; } if (avant && avant !== e.phase?.id) envoye = null; dessiner(); });
+  ecouter("etat", e => { const avant = etat.phase?.id; etat = e; const cc = JSON.stringify(e.carte || 0); if (cc !== carteAvant) { carteAvant = cc; choix = null; mouvement = 0; } if (avant && avant !== e.phase?.id) { envoye = null; zone = null; } for (const k of Object.keys(dem)) if (!(e.demandes || []).some(d => d.id === k)) delete dem[k]; dessiner(); });
   if (moi) choisir(moi);
   setInterval(signe, 25000);
 }

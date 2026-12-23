@@ -443,7 +443,7 @@
           <button type="button" class="champ" id="optPortees"></button>
           <button type="button" class="champ" id="optJetsAuto"></button>
           <button type="button" class="champ" id="optDes"></button>
-          <button type="button" class="champ" id="optDes3D"></button>
+          <button type="button" class="champ" id="optDesTel"></button><button type="button" class="champ" id="optDes3D"></button>
           <button type="button" class="champ" id="optImagesGemini"></button>
         </section>
         <section class="panneau" id="pRegles">
@@ -534,22 +534,22 @@
 </div>
 
 <script src="web/constantes.js?v=85a732aa"></script>
-<script src="web/monstres.js?v=4fdeb775"></script>
+<script src="web/monstres.js?v=705437c9"></script>
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=16810ad6"></script>
-<script src="web/regles.js?v=2842cac1"></script>
-<script src="web/combat.js?v=c86a19f9"></script>
+<script src="web/moteur.js?v=a6e86cb3"></script>
+<script src="web/regles.js?v=c1c51cd3"></script>
+<script src="web/combat.js?v=040430bd"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=2c3034e5"></script>
+<script src="web/grille.js?v=2733294f"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=bcf3a143"></script>
-<script src="web/aide.js?v=477ced58"></script>
+<script src="web/telephones.js?v=f39eb790"></script>
+<script src="web/aide.js?v=012529ea"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -570,7 +570,7 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
 
   let html = `<h1>Le Maître du Jeu</h1>`;
   // (les consignes destinées au MJ ne s'affichent pas aux joueurs)
-  if (entendu) entendu = String(entendu).replace(/\s*Reprends cet ordre dans \[INITIATIVE\]\./, "");
+  if (entendu) entendu = String(entendu).replace(/^\[RÉSULTATS LANCÉS PAR L'APPLICATION[^\]]*\][\s\S]*?(?=Résultats des jets\s*:|$)/, "").replace(/\s*Reprends cet ordre dans \[INITIATIVE\]\./, "").trim();
   if (entendu) html += `<div class="entendu"><span class="qui-parle" style="--c:${qui ? couleurJoueur(qui) : "var(--doux)"}">${echapper(qui || "Vous")}</span> : « ${echapper(entendu)} »</div>`;
   if (rep.type === "des") {
     html += `<div class="des"><div class="titre">🎲 ${echapper(rep.titre)}</div><div class="total">${rep.total}</div><div class="detail">${echapper(rep.detail)}</div></div>`;
@@ -763,6 +763,7 @@ function afficherReactions() {
   const attente = protectionsEnAttente();
   const offres = typeof Combat.reactionsPossibles === "function" ? Combat.reactionsPossibles() : [];
   if (!offres.length && !attente.length) return;
+  const aTel = [...new Set([...attente.map(c => c.protecteur), ...offres.map(o => o.perso)])].filter(n => Telephones.connecte(n));
   const z = document.createElement("div");
   z.className = "reactions-pj";
   const deNom = n => Combat.deNom ? Combat.deNom(n) : `de ${n}`;
@@ -770,7 +771,8 @@ function afficherReactions() {
       attente.map(c => `<button type="button" data-prot="${c.id}" data-oui="1">🛡️ ${echapper(c.protecteur)} s'interpose : désavantage à l'attaque ${echapper(deNom(c.attaquant))} contre ${echapper(c.cible)}</button>` +
         `<button type="button" data-prot="${c.id}" data-oui="0">➡️ ${echapper(c.protecteur)} laisse passer</button>`).join("") : "") +
     (offres.length ? `<div class="titre-reac">⚡ Réaction possible (une par round)</div>` +
-      offres.map((o, i) => `<button type="button" data-reac="${i}">${echapper(o.libelle)}</button>`).join("") : "");
+      offres.map((o, i) => `<button type="button" data-reac="${i}">${echapper(o.libelle)}</button>`).join("") : "") +
+    (aTel.length ? `<div class="vide">📱 ${echapper(aTel.join(" et "))} ${aTel.length > 1 ? "peuvent" : "peut"} répondre sur ${aTel.length > 1 ? "leur" : "son"} téléphone.</div>` : "");
   panneau.appendChild(z);
   z.querySelectorAll("[data-reac]").forEach(b => b.addEventListener("click", () => utiliserReaction(offres[+b.dataset.reac])));
   z.querySelectorAll("[data-prot]").forEach(b => b.addEventListener("click", () => decider(+b.dataset.prot, b.dataset.oui === "1")));
@@ -1134,10 +1136,10 @@ function afficherGuide(aides, focus = false) {
       <span class="ordre">${tdt.ordre.map(n => n in tdt.actions ? `<span class="fait">✔ ${echapper(n)}</span>` : n === orateur ? `<b>▶ ${echapper(n)}</b>` : echapper(n)).join(" · ")}</span></div>
       <button type="button" id="tdtPasser" title="Ce personnage ne fait rien de particulier">⏭️ Passer</button>
       ${Object.keys(tdt.actions).length ? `<button type="button" id="tdtEnvoyer">📤 Envoyer maintenant</button>` : ""}` : ""}
-    ${niveaux.map((n, i) => `<button type="button" class="niveau" data-niveau="${i}">⭐ ${echapper(n.nom)} : passer au niveau ${n.niveau}</button>`).join("")}
-    ${preparations.map((n, i) => `<button type="button" class="niveau" data-prep="${i}">📖 ${echapper(n)} : sorts préparés</button>`).join("")}
+    ${niveaux.map((n, i) => `<button type="button" class="niveau" data-niveau="${i}">${Telephones.connecte(n.nom) ? "📱" : "⭐"} ${echapper(n.nom)} : passer au niveau ${n.niveau}</button>`).join("")}
+    ${preparations.map((n, i) => `<button type="button" class="niveau" data-prep="${i}">${Telephones.connecte(n) ? "📱" : "📖"} ${echapper(n)} : sorts préparés</button>`).join("")}
     ${guide.jets.map((j, i) => j.resultat ? `<button type="button" class="jet fait" data-jet="${i}">✔ ${echapper(j.perso)} · ${echapper(j.nom)} : ${j.resultat.total}</button>`
-      : `<button type="button" class="jet" data-jet="${i}">🎲 ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})${j.cible ? ` → ${echapper(j.cible)}` : ""}${ddAffiche(j) ? ` · <b>DD ${ddAffiche(j)}</b>` : ""}</button>`).join("")}
+      : `<button type="button" class="jet" data-jet="${i}"${j.enCours && j.telId ? ` title="On attend son téléphone. Appuyer ici : l'application lance à sa place."` : ""}>${j.enCours && j.telId ? "📱" : "🎲"} ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})${j.cible ? ` → ${echapper(j.cible)}` : ""}${ddAffiche(j) ? ` · <b>DD ${ddAffiche(j)}</b>` : ""}</button>`).join("")}
     ${guide.jets.length ? `<button type="button" id="aideJet" title="Expliquer ce jet">❓</button>` : ""}
     ${guide.suggestions.map((t, i) => `<button type="button" class="suggestion" data-sugg="${i}">${echapper(t)}</button>`).join("")}
     ${eco && !guide.jets.some(j => !j.resultat) ? `<button type="button" class="suggestion" id="finTour">⏭️ Finir mon tour</button>` : ""}
@@ -1273,15 +1275,21 @@ let minuterieJets = null, animationDe = false;
 const jetsAuto = () => Reglages.lire().jetsAuto !== false;
 function programmerJets(delai = 400) {
   clearTimeout(minuterieJets); minuterieJets = null;
-  if (!jetsAuto() || !guide.jets.some(j => !j.resultat)) return;
+  // Dés que l'application doit lancer ou demander maintenant : un seul à la fois par personnage (l'attaque avant ses dégâts)
+  const aFaire = () => guide.jets.filter((j, i) => !j.resultat && !j.enCours && (jetsAuto() || Telephones.lance(j.perso)) && !guide.jets.some((x, k) => !x.resultat && memeNom(x.perso, j.perso) && (x.enCours || k < i)));
+  if (!guide.jets.some(j => !j.resultat && !j.enCours)) return;
   const essai = () => {
     minuterieJets = null;
-    const i = guide.jets.findIndex(j => !j.resultat);
-    if (i < 0 || enPause || !jetsAuto() || desEnCours) return;
+    const liste = aFaire();
+    if (!liste.length || enPause || desEnCours) return;
     // Une réaction ou une Protection à décider d'abord (elle change le jet) : la table choisit, puis les dés partent
     if ($("recit").querySelector(".reactions-pj button")) { statut("⚡ Réaction possible : choisissez-la, ou appuyez sur le dé pour continuer sans."); return; }
     if (occupe || animationDe || zoneOuverte() || Son.parleEncore() || document.querySelector(".ecoute")) { minuterieJets = setTimeout(essai, 250); return; }
-    lancerJetGuide(i);
+    // Chacun son téléphone : tous ces dés sont demandés en même temps ; les autres roulent un par un sur la TV
+    const tel = liste.filter(j => Telephones.lance(j.perso)), autre = liste.find(j => !tel.includes(j));
+    tel.forEach(j => lancerJetGuide(guide.jets.indexOf(j)));
+    if (autre) lancerJetGuide(guide.jets.indexOf(autre));
+    if (tel.length) afficherGuide(guide.source);
   };
   minuterieJets = setTimeout(essai, delai);
 }
@@ -1289,7 +1297,9 @@ function programmerJets(delai = 400) {
 const delaiLecture = segments => Son.audio().narration === "aucune" ? Math.min(4500, 1200 + 90 * (segments || []).reduce((n, s) => n + String(s.texte).split(/\s+/).length, 0)) : 500;
 async function lancerJetGuide(i) {
   const j = guide.jets[i];
-  if (!j || j.resultat || occupe || j.enCours) return;
+  // Bouton de la TV pendant qu'on attend le téléphone : l'application lance le dé à sa place
+  if (j?.enCours && !j.resultat) { Telephones.finirDe(j); return; }
+  if (!j || j.resultat || occupe) return;
   Son.contexte();
   // « Trait de feu » contre un ennemi : c'est un jet d'attaque de sort, même sans le mot « attaque »
   let type = typeJet(j.nom);
@@ -1393,7 +1403,18 @@ async function lancerJetGuide(i) {
   // Dés physiques : le joueur lance son vrai dé et donne le chiffre ; l'application ajoute bonus et règles
   const doubler = type === "degats" && !!critiques[cle];
   let imposes = null;
-  if (!echecAuto && desPhysiques()) {
+  // Dégâts ou soins fixes (« 4 ») : aucun dé à lancer
+  const sansDe = /d[eé]g[aâ]ts|soins?\b|gu[eé]ri|regagne/i.test(j.nom || "") && !/d\s*\d/i.test(j.expr);
+  if (!echecAuto && !sansDe && Telephones.lance(j.perso)) {
+    j.enCours = true;
+    // Valeurs de vrais dés, null (l'application lance) ou undefined (téléphone parti : on fait comme sans téléphone)
+    try { imposes = await Telephones.demanderDe(j, infoDes(j, doubler, av)); } finally { delete j.enCours; }
+    // Le dé d'un autre joueur roule encore sur la TV : chacun son tour
+    while (animationDe || occupe) await new Promise(r => setTimeout(r, 120));
+    if (j.resultat || !guide.jets.includes(j)) return;
+  }
+  if (!echecAuto && !sansDe && imposes === undefined) imposes = null;
+  if (!echecAuto && !sansDe && !j.parTel && desPhysiques()) {
     j.enCours = true;
     try { imposes = await demanderDes(j, doubler, av); } finally { delete j.enCours; }
     if (j.resultat) return;
@@ -1549,7 +1570,7 @@ async function lancerJetGuide(i) {
   t.innerHTML = `<div class="qui">🎲 ${echapper(j.perso)} — ${echapper(j.nom)}</div><div class="total">${res.total}</div>
     ${res.verdict?.texte ? `<div class="${res.verdict.bon ? "critique" : "echec"}">${echapper(res.verdict.texte)}</div>` : ""}
     <div class="detail">${echapper(res.detail)}</div>`;
-  t.classList.add("visible");
+  t.classList.add("visible"); j.montre = true;
   clearTimeout(minuterieToast);
   // Nouveaux jets ajoutés (dégâts d'un sort, concentration) : on redessine la bande
   if (guide.jets.length !== nAvant) afficherGuide(guide.source);
@@ -2523,6 +2544,7 @@ const OPTIONS_REGLES = [
   { id: "optDes", cle: "desPhysiques", vrai: true, faux: false, defaut: false, texte: v => `🎲 Dés des joueurs : <b>${v ? "vrais dés de la table" : "lancés par l'application"}</b><span class="vide"> — ${v ? "chacun lance son dé et donne le chiffre (bouton, voix ou clavier)" : "l'application tire les dés au hasard"}</span>` },
   { id: "optImagesGemini", cle: "imagesGemini", vrai: true, faux: false, defaut: false, texte: v => `🎨 Décors des lieux sans carte : <b>${v ? "peints par Gemini (payant)" : "images génériques"}</b><span class="vide"> — ${v ? "environ 3 à 4 ¢ par nouveau lieu, demande une clé Gemini avec facturation ; chaque image est gardée et réutilisée" : "gratuit : une vingtaine de décors préparés à l'avance (dossier assets/decors)"}</span>` },
   { id: "optJetsAuto", cle: "jetsAuto", vrai: true, faux: false, defaut: true, texte: v => `⚡ Jets de dés demandés : <b>${v ? "lancés tout seuls" : "lancés au bouton"}</b><span class="vide"> — ${v ? "le dé roule dès que le MJ a fini de parler (avec de vrais dés, la fenêtre s'ouvre toute seule)" : "on appuie sur le bouton 🎲 pour chaque jet"}</span>` },
+  { id: "optDesTel", cle: "desTelephone", vrai: true, faux: false, defaut: true, texte: v => `📱 Dés sur les téléphones : <b>${v ? "chaque joueur lance les siens" : "non"}</b><span class="vide"> — ${v ? "un bouton « Lancer » apparaît sur le téléphone de chacun ; il peut aussi lancer un vrai dé et entrer son chiffre" : "les dés sont lancés comme si personne n'avait de téléphone"}</span>` },
   { id: "optDes3D", cle: "des3d", vrai: true, faux: false, defaut: true, texte: v => `🎲 Animation des dés en 3D : <b>${v ? "activée" : "désactivée"}</b><span class="vide"> — le dé roule à l'écran avant le résultat (modèle 3D « Dungeons And Dragons Dice Set » de JayDesigns3D, licence CC-BY-4.0)</span>` },
   { id: "optPortees", cle: "portees", vrai: true, faux: false, defaut: true, texte: v => `🎯 Déplacement et portée au tour d'un personnage : <b>${v ? "affichés" : "masqués"}</b><span class="vide"> — cases où il peut aller, portée de tir, ennemis atteignables</span>` },
   { id: "optMoral", cle: "moral", vrai: true, faux: false, defaut: true, texte: v => `🏳️ Moral des monstres : <b>${v ? "utilisé" : "non utilisé"}</b><span class="vide"> — jet de Sagesse pour fuir ou se rendre (Guide du maître)</span>` },
@@ -2951,28 +2973,38 @@ async function ouvrirNiveau(n) {
   if (occupe && !(await attendreMJLibre("la montée de niveau"))) return;
   retourEcran = document.activeElement;
   const f = ficheParNom(Partie.d.fiches, n.nom) || { nom: n.nom, niveau: n.niveau - 1 };
-  const classes = classesDeFiche(f);
+  Object.assign(niv, nouveauNiveau(f, n.niveau));
+  $("ecranNiveau").classList.add("ouvert"); cacherGroupe(); Son.musiqueMenu();
+  if (niv.etape === "classe") { dessinerNiveau(); return; }
+  chargerGainsNiveau();
+}
+// Début d'une montée de niveau (sur la TV ou sur un téléphone)
+function nouveauNiveau(f, niveau) {
+  const n = { nom: f.nom, niveau }, classes = classesDeFiche(f), niv = {};
   Object.assign(niv, { mode: "niveau", etape: "chargement", nom: f.nom || n.nom, niveau: n.niveau, fiche: f, gains: [], questions: [], q: 0, reponses: [], gainPV: 0,
     classeChoisie: classes[0] || null, niveauClasse: classes.length > 1 ? (classes[0]?.niveau || 0) + 1 : n.niveau,
     de: deDeVie(f.classe), modCON: f.caracs?.CON != null ? modificateur(f.caracs.CON) : 0,
     bonusPV: (/nain des collines/.test(sansAccents(f.peuple || "")) ? 1 : 0) + (/draconique/.test(sansAccents(f.sousClasse || "")) ? 1 : 0) });
-  $("ecranNiveau").classList.add("ouvert"); cacherGroupe(); Son.musiqueMenu();
   // Multiclassage : d'abord choisir la classe qui gagne ce niveau
   if (Options.multiclasse() && f.caracs) {
     const nouvelles = REGLES.classes.filter(c => !classes.some(x => x.id === c.id) && remplitPrerequis(c.id, f.caracs) && classes.every(x => remplitPrerequis(x.id, f.caracs)));
-    if (nouvelles.length) { niv.optionsClasse = [...classes.map(c => trouver(REGLES.classes, c.id)).filter(Boolean), ...nouvelles]; niv.etape = "classe"; dessinerNiveau(); return; }
+    if (nouvelles.length) { niv.optionsClasse = [...classes.map(c => trouver(REGLES.classes, c.id)).filter(Boolean), ...nouvelles]; niv.etape = "classe"; }
   }
-  chargerGainsNiveau();
+  return niv;
 }
-function choisirClasseNiveau(id) {
+function choisirClasseNiveau(id) { classeDuNiveau(niv, id); dessinerNiveau(); chargerGainsNiveau(); }
+function classeDuNiveau(niv, id) {
   const k = trouver(REGLES.classes, id), ex = classesDeFiche(niv.fiche).find(c => c.id === id);
   niv.classeChoisie = { id, nom: k.nom, niveau: ex?.niveau || 0 }; niv.niveauClasse = (ex?.niveau || 0) + 1;
-  niv.de = k.de; niv.etape = "chargement"; dessinerNiveau(); chargerGainsNiveau();
+  niv.de = k.de; niv.etape = "chargement";
 }
 async function chargerGainsNiveau() {
+  dessinerNiveau(); const N = { ...niv }; await chargerNiveau(N);
+  if (niv.nom === N.nom && niv.niveau === N.niveau && niv.etape === "chargement") { Object.assign(niv, N); if (ouvert("ecranNiveau")) dessinerNiveau(); }
+}
+async function chargerNiveau(niv) {
   const f = niv.fiche, n = { nom: niv.nom, niveau: niv.niveau };
   const multi = Options.multiclasse() && (classesDeFiche(f).length > 1 || niv.niveauClasse !== n.niveau);
-  dessinerNiveau();
   try {
     const res = await gainsNiveau(f, n.niveau, multi ? niv.classeChoisie?.nom : null, multi ? niv.niveauClasse : null);
     // Capacités exactes du SRD pour ce niveau de classe ; Gemini complète pour les sous-classes hors SRD
@@ -3002,7 +3034,32 @@ async function chargerGainsNiveau() {
     }
     niv.etape = "gains";
   } catch (e) { niv.etape = "erreur"; niv.erreur = e.message; }
-  if (ouvert("ecranNiveau")) dessinerNiveau();
+}
+// Options de la question en cours
+function optionsNiveau(niv) {
+  const q = niv.questions[niv.q], dejaPris = niv.reponses.filter(r => r.titre === q.titre && r.q < niv.q).map(r => r.valeur);
+  let options;
+  if (q.asi) {
+    // Valeur actuelle + point déjà choisi au premier tour ; on ne dépasse jamais 20
+    const caracs = { ...niv.fiche.caracs };
+    niv.reponses.filter(r => r.carac).forEach(r => caracs[r.carac] = (caracs[r.carac] || 10) + 1);
+    const utile = (trouverParNom(REGLES.classes, niv.fiche.classe || "")?.ordre || CARACS).find(x => (caracs[x] ?? 10) < 20);
+    options = CARACS.filter(x => (caracs[x] ?? 10) < 20).map(x => ({ nom: NOMS_CARACS[x], carac: x, conseil: x === utile,
+      desc: `${caracs[x] ?? 10} → ${(caracs[x] ?? 10) + 1}, modificateur ${signe(modificateur((caracs[x] ?? 10) + 1))}` }));
+    if (q.asi === 1 && Options.dons()) options.push({ nom: "🎖️ Un don à la place", ignorer: true, desc: "Pas d'amélioration : il choisit un talent spécial." });
+    return options;
+  }
+  options = q.options.filter(o => !dejaPris.includes(o.nom));
+  if (/expertise/i.test(q.titre)) niv.reponses.filter(r => r.competence && r.q < niv.q && !dejaPris.includes(r.valeur) && !options.some(o => o.nom === r.valeur))
+    .forEach(r => options.push({ nom: r.valeur, desc: "Compétence apprise à l'instant : son bonus de maîtrise serait doublé." }));
+  return options;
+}
+function choisirNiveau(niv, o) {
+  const q = niv.questions[niv.q];
+  niv.reponses = niv.reponses.filter(x => x.q < niv.q);
+  niv.reponses.push({ q: niv.q, titre: q.titre, valeur: o.nom, carac: o.carac, don: o.don, competence: o.competence, ignorer: o.ignorer });
+  niv.q = questionValide(niv.q + 1, 1, niv);
+  if (niv.q >= niv.questions.length) niv.etape = "recap";
 }
 function dessinerNiveau() {
   const e = $("ecranNiveau");
@@ -3056,21 +3113,7 @@ function dessinerNiveau() {
   }
   if (niv.etape === "choix") {
     const q = niv.questions[niv.q];
-    const dejaPris = niv.reponses.filter(r => r.titre === q.titre && r.q < niv.q).map(r => r.valeur);
-    let options;
-    if (q.asi) {
-      // Valeur actuelle + point déjà choisi au premier tour ; on ne dépasse jamais 20
-      const caracs = { ...niv.fiche.caracs };
-      niv.reponses.filter(r => r.carac).forEach(r => caracs[r.carac] = (caracs[r.carac] || 10) + 1);
-      const utile = (trouverParNom(REGLES.classes, niv.fiche.classe || "")?.ordre || CARACS).find(x => (caracs[x] ?? 10) < 20);
-      options = CARACS.filter(x => (caracs[x] ?? 10) < 20).map(x => ({ nom: NOMS_CARACS[x], carac: x, conseil: x === utile,
-        desc: `${caracs[x] ?? 10} → ${(caracs[x] ?? 10) + 1}, modificateur ${signe(modificateur((caracs[x] ?? 10) + 1))}` }));
-      if (q.asi === 1 && Options.dons()) options.push({ nom: "🎖️ Un don à la place", ignorer: true, desc: "Pas d'amélioration : il choisit un talent spécial." });
-    } else {
-      options = q.options.filter(o => !dejaPris.includes(o.nom));
-      if (/expertise/i.test(q.titre)) niv.reponses.filter(r => r.competence && r.q < niv.q && !dejaPris.includes(r.valeur) && !options.some(o => o.nom === r.valeur))
-        .forEach(r => options.push({ nom: r.valeur, desc: "Compétence apprise à l'instant : son bonus de maîtrise serait doublé." }));
-    }
+    const dejaPris = niv.reponses.filter(r => r.titre === q.titre && r.q < niv.q).map(r => r.valeur), options = optionsNiveau(niv);
     const n = options.length, colonnes = n <= 3 ? n : n === 4 ? 2 : n <= 9 ? 3 : 4;
     e.innerHTML = `${titre}<h1 class="question">${echapper(q.titre)}${q.total > 1 ? ` (${q.rang} sur ${q.total})` : ""}</h1>
       <p class="sous-titre">${echapper(q.aide || "")}</p>
@@ -3078,13 +3121,7 @@ function dessinerNiveau() {
         ${options.filter(o => !dejaPris.includes(o.nom)).map(o => `<button type="button" class="carte-choix ${o.conseil ? "recommande" : ""}" data-nom="${echapper(o.nom)}">${o.conseil ? `<span class="conseil">⭐</span>` : ""}<span class="nom">${echapper(o.nom)}</span>${o.desc ? `<span class="desc">${echapper(o.desc)}</span>` : ""}</button>`).join("")}
       </div>
       <div class="ligne">${niv.mode === "prep" && (niv.fiche.sortsPrepares || []).length >= niv.questions.length ? `<button type="button" id="nivGarder">✔ Garder ceux d'hier</button>` : ""}<button type="button" id="nivVoix">🎙️ Répondre à voix haute</button><button type="button" id="nivPrecedent">↩️ Précédent</button></div>${pied}`;
-    const choisir = nom => {
-      const o = options.find(x => x.nom === nom);
-      niv.reponses = niv.reponses.filter(x => x.q < niv.q);
-      niv.reponses.push({ q: niv.q, titre: q.titre, valeur: nom, carac: o?.carac, don: o?.don, competence: o?.competence, ignorer: o?.ignorer });
-      niv.q = questionValide(niv.q + 1, 1);
-      if (niv.q >= niv.questions.length) niv.etape = "recap"; dessinerNiveau();
-    };
+    const choisir = nom => { choisirNiveau(niv, options.find(x => x.nom === nom) || { nom }); dessinerNiveau(); };
     e.querySelectorAll("[data-nom]").forEach(b => b.addEventListener("click", () => choisir(b.dataset.nom)));
     $("nivVoix").addEventListener("click", () => demanderVoix(t => {
       const o = trouverOptionDite(t, options.map(x => ({ id: x.nom, nom: x.nom })));
@@ -3111,10 +3148,7 @@ function dessinerNiveau() {
         return parts.length ? `<p class="recap">Il garde aussi ${echapper(parts.join(" et "))}.</p>` : ""; })()}
       <div class="ligne"><button type="button" id="nivValider" class="principal">✔ Valider</button><button type="button" id="nivRecommencer">🔄 Recommencer</button></div>${pied}`;
     $("nivValider").addEventListener("click", () => {
-      niv.fiche.sortsPrepares = niv.reponses.map(x => x.valeur);
-      Partie.d.preparationsEnAttente = (Partie.d.preparationsEnAttente || []).filter(x => sansAccents(x) !== sansAccents(niv.nom));
-      Partie.sauver(); fermerNiveau(); afficherGuide(Partie.d.dernier?.aides);
-      statut(`📖 ${echapper(niv.nom)} a préparé : ${echapper(niv.fiche.sortsPrepares.join(", "))}.`);
+      validerPreparation(niv); fermerNiveau(); afficherGuide(Partie.d.dernier?.aides);
     });
     $("nivRecommencer").addEventListener("click", () => { niv.reponses = []; niv.q = 0; niv.etape = "choix"; dessinerNiveau(); });
     $("nivValider").focus(); return;
@@ -3127,7 +3161,15 @@ function dessinerNiveau() {
       <p class="recap">Le Maître du Jeu va mettre à jour la fiche avec tous les nouveaux pouvoirs.</p>
       <div class="ligne"><button type="button" id="nivValider" class="principal">✔ Valider</button><button type="button" id="nivRecommencer">🔄 Recommencer</button></div>${pied}`;
     $("nivValider").addEventListener("click", async () => {
-      $("ecranNiveau").classList.remove("ouvert");
+      $("ecranNiveau").classList.remove("ouvert"); await appliquerNiveau({ ...niv });
+    });
+    $("nivRecommencer").addEventListener("click", () => { niv.reponses = []; niv.q = 0; niv.gainPV = 0; niv.etape = "gains"; dessinerNiveau(); });
+    $("nivValider").focus();
+  }
+}
+// Le MJ met la fiche à jour et raconte
+async function appliquerNiveau(niv) {
+      if (!(Partie.d.niveauxEnAttente || []).some(n => memeNom(n.nom, niv.nom) && n.niveau === niv.niveau)) return;   // déjà fait (TV et téléphone en même temps)
       occupe = true; cacherGuide(); statut(attenteHtml("Le Maître du Jeu met à jour la fiche…"));
       enPause = false;
       try {
@@ -3139,13 +3181,15 @@ function dessinerNiveau() {
       catch (err) { statut(""); afficher({ type: "erreur", message: err.message }); afficherGuide(Partie.d.dernier?.aides); }
       // Fiches du groupe (niveau, PV) et bande d'aide (montées de niveau des autres personnages) redessinées
       finally { occupe = false; try { afficherGroupe(); afficherGuide(Partie.d.dernier?.aides); } catch { } if (!zoneOuverte()) (premierJetEnAttente() || $("guide").querySelector(".niveau") || $("parler")).focus(); }
-    });
-    $("nivRecommencer").addEventListener("click", () => { niv.reponses = []; niv.q = 0; niv.gainPV = 0; niv.etape = "gains"; dessinerNiveau(); });
-    $("nivValider").focus();
-  }
+}
+function validerPreparation(niv) {
+  niv.fiche.sortsPrepares = niv.reponses.map(x => x.valeur);
+  Partie.d.preparationsEnAttente = (Partie.d.preparationsEnAttente || []).filter(x => sansAccents(x) !== sansAccents(niv.nom));
+  Partie.sauver(); statut(`📖 ${echapper(niv.nom)} a préparé : ${echapper(niv.fiche.sortsPrepares.join(", "))}.`);
 }
 // Prochaine question à poser (certaines dépendent des réponses : don au lieu du second point…)
-function questionValide(k, sens) {
+function questionValide(k, sens, N = niv) {
+  const niv = N;
   while (k >= 0 && k < niv.questions.length && niv.questions[k].si && !niv.questions[k].si(niv.reponses.filter(x => x.q < k))) k += sens;
   return k;
 }
@@ -3156,9 +3200,13 @@ async function ouvrirPreparation(nom) {
   if (!info) { if (f) statut(`${echapper(f.nom)} ne prépare pas ses sorts.`); return; }
   if (occupe && !(await attendreMJLibre("la préparation des sorts"))) return;
   retourEcran = document.activeElement;
-  Object.assign(niv, { mode: "prep", etape: "chargement", nom: f.nom, niveau: f.niveau, fiche: f, info, gains: [], questions: [], q: 0, reponses: [] });
+  Object.assign(niv, nouvellePreparation(f));
   $("ecranNiveau").classList.add("ouvert"); cacherGroupe(); Son.musiqueMenu();
-  dessinerNiveau();
+  chargerPreparation(niv); dessinerNiveau();
+}
+function nouvellePreparation(f) { const info = infoPreparation(f); return info ? { mode: "prep", etape: "chargement", nom: f.nom, niveau: f.niveau, fiche: f, info, gains: [], questions: [], q: 0, reponses: [] } : null; }
+function chargerPreparation(niv) {
+  const f = niv.fiche, info = niv.info;
   try {
     const toujours = (f.sorts || []).filter(x => /toujours préparé|tour de magie/i.test(x)).map(x => renommerSort(nomSort(x)));
     let liste;
@@ -3179,7 +3227,6 @@ async function ouvrirPreparation(nom) {
       options: liste.map(x => ({ nom: x.nom, conseil: conseille(x), desc: [x.niveau ? `niveau ${x.niveau}` : "", DESC_SORTS[x.nom] || ""].filter(Boolean).join(" — ") })) });
     niv.etape = n ? "choix" : "erreur"; if (!n) niv.erreur = "Aucun sort à préparer.";
   } catch (e) { niv.etape = "erreur"; niv.erreur = e.message; }
-  if (ouvert("ecranNiveau")) dessinerNiveau();
 }
 
 function fermerNiveau() {
@@ -3281,7 +3328,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 15 h 18 #0d71bc37";
+const VERSION_TABLE = "23 décembre 2026 à 18 h 14 #2670b0ae";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

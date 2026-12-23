@@ -31,6 +31,7 @@ const Partie = {
   ecrireIndex(liste) { try { localStorage.setItem("dnd_campagnes", JSON.stringify(liste)); } catch {} },
   lire(id) {
     let d; try { d = Object.assign(this.vide(), JSON.parse(localStorage.getItem("dnd_campagne_" + id) || "null")); } catch { return null; }
+    try { if (typeof completerVoie === "function") (d.fiches || []).forEach(f => completerVoie(f)); } catch (e) { console.warn("Fiches :", e); }
     try { if (typeof Grille !== "undefined" && Grille.migrerCartes) Grille.migrerCartes(d); } catch (e) { console.warn("Cartes :", e); }
     return d;
   },
@@ -1716,16 +1717,46 @@ function decorDevine(texte) {
   for (const [cle, re] of Object.entries(MOTS)) { const n = (t.match(re) || []).length; if (n > max && (MJ.DECORS_GENERIQUES || {})[cle]) { max = n; meilleur = cle; } }
   return meilleur ? { cle: meilleur, description: "" } : null;
 }
+// ---------- Ordre d'initiative : à qui est vraiment le tour ? ----------
+// Le MJ écrit souvent [TOUR] Brokk alors que trois gobelins devaient encore jouer. Le croire sur parole décalait tout :
+// round, fins de tour, et le message suivant annonçait le mauvais personnage. Le tour reste donc au dernier ennemi qui a agi.
+const peutJouer = n => {
+  const horsJeu = t => /inconscient|paralys|etourdi|neutralis|petrifi|endormi|rendu|surpris|stable|mort|prisonnier/i.test(sansAccentsMJ(t));
+  const c = Combat.trouver(n) || ficheParNom(Partie.d.fiches || [], n);
+  return !!c && (c.pv ?? 1) > 0 && !(c.etats || []).some(horsJeu);
+};
+function arbitrerTour(brute, ordre, tourDe) {
+  const ancien = Partie.d.dernier?.aides?.tour || "", net = sansAccentsMJ;
+  if (!ordre || !tourDe || !ancien || net(tourDe) === net(ancien)) return null;
+  const noms = ordre.map(x => x.nom), i = noms.findIndex(n => net(n) === net(ancien)), j = noms.findIndex(n => net(n) === net(tourDe));
+  if (i < 0 || j < 0) return null;
+  const passes = []; for (let k = (i + 1) % noms.length; k !== j; k = (k + 1) % noms.length) passes.push(noms[k]);
+  const ontAgi = new Set([...brute.matchAll(/\[(ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi)].map(m => net(m[2].split("|")[0].trim())));
+  const agi = n => !!Combat.trouver(n) && ontAgi.has(net(n)), sautes = passes.filter(n => !agi(n) && peutJouer(n));
+  if (!sautes.length) return null;
+  // Déjà signalé et le MJ insiste : on le laisse faire plutôt que de tourner en rond
+  const cle = `${Partie.d.round || 0}|${sautes.join(",")}`; if (Partie.d.dernierSaut === cle) return null;
+  const dernier = passes.slice(0, passes.indexOf(sautes[0])).filter(agi).pop();
+  return { sautes, noms, demande: tourDe, cle, tour: dernier || (Combat.trouver(ancien) ? noms[i] : sautes[0]) };
+}
+function consigneSaut(sautes, saut) {
+  const s = sautes.length > 1, p = sautes.findIndex(n => !Combat.trouver(n)), ennemis = p < 0 ? sautes : sautes.slice(0, p), suivant = p < 0 ? saut.demande : sautes[p];
+  return `INITIATIVE : ${sautes.join(", ")} ${s ? "n'ont" : "n'a"} pas encore joué ce round (ordre d'initiative : ${saut.noms.join(", ")}). Fais-${s ? "les" : "le"} jouer maintenant, dans cet ordre : ${
+    ennemis.length ? `dans ta prochaine réponse, ${ennemis.join(", ")} ${ennemis.length > 1 ? "jouent TOUS à la suite (déplacement et [ATTAQUE] pour chacun)" : "joue (déplacement, [ATTAQUE]…)"}, puis écris [TOUR] ${suivant} [/TOUR]` : `donne [TOUR] à ${suivant} et attends son action`}`;
+}
 function analyserReponse(brute) {
   // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
   brute = brute.replace(/\[FIN_COMBAT\](?!\s*\[\/FIN_COMBAT\])/gi, "[FIN_COMBAT] [/FIN_COMBAT]");
   const notifications = [];
+  // [SECRET] Lila | … : seulement sur le téléphone de ce joueur, jamais dans le récit de la TV
+  brute = brute.replace(/\[SECRET\]([\s\S]*?)\[\/SECRET\]/gi, (_, c) => { const [n, ...t] = c.split("|"), x = Telephones.secret(n.trim(), t.join("|").trim()); if (x) notifications.push(x); return ""; }).replace(/\[SECRET\][^\n]*/gi, "");
   rappelButin(brute); rappelConfisques(brute); rappelRepos(brute); rappelCarte(brute);
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
   resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set(); if (typeof Combat.viderCoups === "function") Combat.viderCoups();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
-  const tourDe = (brute.match(/\[TOUR\]([\s\S]*?)\[\/TOUR\]/i) || [])[1]?.trim() || "";
-  const ordre = Combat.ordreInitiative();
+  let tourDe = (brute.match(/\[TOUR\]([\s\S]*?)\[\/TOUR\]/i) || [])[1]?.trim() || "";
+  const ordre = Combat.ordreInitiative(), saut = arbitrerTour(brute, ordre, tourDe);
+  if (saut) { tourDe = saut.tour; brute = brute.replace(/\[TOUR\][\s\S]*?\[\/TOUR\]/i, `[TOUR] ${tourDe} [/TOUR]`); }
   // Premier personnage de l'initiative qui joue vraiment (un personnage mort, stable ou inconscient est sauté par le MJ)
   const horsJeu = f => (f?.etats || []).some(e => /^(mort|stable|inconscient)$/i.test(e));
   const pjsOrdre = (ordre || []).filter(x => ficheParNom(Partie.d.fiches || [], x.nom));
@@ -1870,28 +1901,11 @@ function analyserReponse(brute) {
       Partie.d.noteMJ = [Partie.d.noteMJ, `Ordre d'initiative complet, calculé par l'application : ${ordreFin.map(x => `${x.nom} (${x.init})`).join(", ")}. ${manquants.map(x => x.nom).join(", ")} manquai${manquants.length > 1 ? "ent" : "t"} dans ta liste [INITIATIVE] : reprends cet ordre et fais-${manquants.length > 1 ? "les" : "le"} agir à ${manquants.length > 1 ? "leur" : "son"} tour.`].filter(Boolean).join(" ");
     }
   }
-  // Tours sautés : le MJ passe directement à [TOUR] Borin alors que d'autres (ennemis ou personnages) devaient jouer avant
-  // dans l'ordre d'initiative. Fréquent avec beaucoup d'ennemis : on lui demande de les faire jouer, dans l'ordre.
-  if (ordreFin && tourDe && ancienTour && sansAccentsMJ(tourDe) !== sansAccentsMJ(ancienTour)) {
-    const noms = ordreFin.map(x => x.nom), i = noms.findIndex(n => sansAccentsMJ(n) === sansAccentsMJ(ancienTour)), j = noms.findIndex(n => sansAccentsMJ(n) === sansAccentsMJ(tourDe));
-    if (i >= 0 && j >= 0) {
-      const passes = [];
-      for (let k = (i + 1) % noms.length; k !== j; k = (k + 1) % noms.length) passes.push(noms[k]);
-      const ontAgi = new Set([...brute.matchAll(/\[(ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi)].map(m => sansAccentsMJ(m[2].split("|")[0].trim())));
-      const horsJeu = t => /inconscient|paralys|etourdi|neutralis|petrifi|endormi|rendu|surpris|stable|mort|prisonnier/i.test(sansAccentsMJ(t));
-      const sautes = passes.filter(n => {
-        const e = Combat.trouver(n);
-        if (e) return e.pv > 0 && !ontAgi.has(sansAccentsMJ(n)) && !(e.etats || []).some(horsJeu);
-        const f = ficheParNom(Partie.d.fiches || [], n);
-        return f && (f.pv ?? 1) > 0 && !(f.etats || []).some(horsJeu);
-      });
-      const cle = `${Partie.d.round || 0}|${sautes.join(",")}`;
-      if (sautes.length && Partie.d.dernierSaut !== cle) {
-        Partie.d.dernierSaut = cle;
-        const pjs = sautes.filter(n => ficheParNom(Partie.d.fiches || [], n));
-        resultatsCombat.push(`INITIATIVE : ${sautes.join(", ")} ${sautes.length > 1 ? "n'ont" : "n'a"} pas encore joué ce round (ordre d'initiative : ${noms.join(", ")}). Fais-${sautes.length > 1 ? "les" : "le"} jouer maintenant, dans cet ordre${pjs.length ? ` : pour un personnage, donne-lui [TOUR] et attends son action (le prochain est ${sautes[0]})` : `, puis donne [TOUR] à ${tourDe}`}`);
-      }
-    }
+  // Tours sautés (voir arbitrerTour) : on demande au MJ de les faire jouer, dans l'ordre. Ceux que ce message a mis hors de combat ne comptent plus.
+  if (saut) {
+    const reste = saut.sautes.filter(peutJouer);
+    if (!reste.length) { tourDe = saut.demande; aides.tour = tourDe; }
+    else if (ordreFin) { Partie.d.dernierSaut = saut.cle; resultatsCombat.push(consigneSaut(reste, saut)); }
   }
   // Début du combat : le MJ écrit [TOUR] avant de connaître l'initiative des ennemis (lancée par l'application).
   // Des ennemis plus rapides que le personnage nommé jouent d'abord : on demande au MJ de les faire agir.
@@ -2221,6 +2235,7 @@ function consignesCombatDetail() {
 ${Options.monstresAuto()
     ? `- Tour d'un ennemi : choisis son action d'après son profil (et la tactique d'une créature de ce genre). Pour CHAQUE attaque (Attaques multiples = plusieurs blocs) : [ATTAQUE] Gobelin 1 | Cimeterre | Varga [/ATTAQUE], avec « | avantage » ou « | désavantage » en 4e champ si c'est le cas. Annonce l'action en une phrase SANS son issue (jamais « le touche », « le blesse », « il esquive » : les dés ne sont pas encore lancés), puis ARRÊTE-TOI : l'application lance les dés contre la CA du personnage, applique les dégâts à sa fiche et t'envoie les résultats ; raconte-les ensuite sans les changer et passe au tour suivant. Pour une capacité sans jet d'attaque (souffle, sort à sauvegarde) : demande les sauvegardes aux joueurs avec [JET] et applique les dégâts avec [PV].`
     : `- Tour d'un ennemi : lance toi-même ses dés en suivant EXACTEMENT son profil, et applique les dégâts avec [PV].`}
+- Quand plusieurs ennemis se suivent dans l'ordre d'initiative, fais-les jouer TOUS dans la même réponse (une phrase et ses blocs [ATTAQUE] pour chacun), puis écris [TOUR] avec le personnage suivant. N'écris jamais [TOUR] avec un personnage si des ennemis doivent encore jouer avant lui.
 - Un monstre qui a fait toutes ses attaques ce tour-ci (Attaques multiples) ne peut plus attaquer : l'application refuse les attaques en trop et les capacités non rechargées.
 - MORAL (règle du Guide du maître, appliquée par l'application) : un monstre seul tombé à la moitié de ses PV, ou un groupe qui a perdu la moitié des siens, fait un jet de Sagesse DD 10 ; s'il le rate (état « En fuite (ou se rend) »), il fuit ou se rend selon sa nature. Les morts-vivants et les artificiels ne fuient jamais. Respecte ce résultat.
 - DIFFICULTÉ : l'application calcule la difficulté de la rencontre (barèmes du Guide du maître) ; elle est indiquée dans [ENNEMIS EN JEU]. Évite les rencontres mortelles sans issue possible.
@@ -2389,10 +2404,14 @@ function avecEtat(prompt) {
   const etages = fixes.length ? `\n[DÉPLACEMENTS] ${fixes.join(", ")} ${fixes.length > 1 ? "n'ont" : "n'a"} pas demandé à bouger : si ${(v.noms || []).join(", ") || "un autre"} change d'étage, ${fixes.length > 1 ? "ils restent" : "il reste"} sur place (ne raconte pas qu'${fixes.length > 1 ? "ils suivent" : "il suit"}).` : "";
   const dt = Partie.d.depTel, depTel = vivants.length && dt && dt.round === (Partie.d.round || 0) && dt.combat === (Partie.d.combatNo || 0) && dt.m > 0
     ? `\n[DÉPLACEMENT DÉJÀ FAIT PAR LE JOUEUR] ${dt.nom} s'est déplacé lui-même sur la carte de ${metresTexte(dt.m)} ce tour-ci : sa position ci-dessus est la bonne. Écris « reste » pour ce pion dans [CARTE] ; ne le déplace que si le joueur le demande ensuite avec des mots.` : "";
+  const aTel = typeof Telephones !== "undefined" ? fiches.map(f => f.nom).filter(n => Telephones.connecte(n)) : [];
+  const secretsMJ = aTel.length ? `\n[MESSAGES SECRETS] ${aTel.join(", ")} ${aTel.length > 1 ? "ont chacun leur téléphone" : "a son téléphone"}. Quand UN SEUL personnage remarque, devine, ressent ou apprend quelque chose que les autres ignorent, écris-le ainsi, et ne le mets pas dans le récit : [SECRET] ${aTel[0]} | Toi seul remarques que le marchand cache sa main gauche. [/SECRET]. Deux phrases au plus, à la deuxième personne. N'en abuse pas : seulement quand c'est utile à l'histoire. Ne révèle jamais ensuite un secret aux autres à la place du joueur.` : "";
+  const zt = Partie.d.zoneTel, zoneTel = zt && zt.round === (Partie.d.round || 0) && zt.combat === (Partie.d.combatNo || 0)
+    ? `\n[ZONE PLACÉE PAR LE JOUEUR] ${zt.nom} a placé la zone de ${zt.sort} sur la carte. Elle touche exactement : ${zt.cibles.join(", ") || "personne"}. Écris [SORT] ${zt.nom} | ${zt.sort} | niveau de l'emplacement | ${zt.cibles.join(", ")} [/SORT], alliés compris s'il y en a.` : "";
   const chute = aTerre.length && !groupeATerre ? `\n[À TERRE MAIS VIVANTS] ${aTerre.map(f => `${f.nom} (0 PV, ${(f.etats || []).some(e => /stable/i.test(e)) ? "stable" : `inconscient, ${f.jetsMort?.succes || 0} succès et ${f.jetsMort?.echecs || 0} échecs contre la mort`})`).join(", ")} : pas mort. L'application s'occupe des jets contre la mort.` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
   const milieu = Partie.d.sousLEau ? "\nMILIEU : le groupe est SOUS L'EAU (règles du combat sous-marin appliquées par l'application). Écris [MILIEU] hors de l'eau [/MILIEU] dès qu'il en sort." : "";
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depTel}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depTel}${zoneTel}${secretsMJ}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Relecture : mots anglais glissés dans le récit ----------
@@ -2498,6 +2517,8 @@ function verifierReponseMJ(brute, action) {
   if (!Combat.vivants().length || !action || /^\[|^Résultats des jets/.test(action)) return null;
   const a = acteurDe(action);
   if (!a || (a.f.pv ?? 1) <= 0) return null;
+  // Paralysé, étourdi… : il ne peut pas agir, le MJ a raison de ne pas résoudre son action (on redemandait sa réponse pour rien)
+  if (["paralyse", "etourdi", "inconscient", "petrifie", "neutralise"].some(k => aEtat(a.f.etats, k))) return null;
   const nom = a.f.nom, prenom = sansAccentsMJ(nom).split(" ")[0];
   const blocs = type => [...brute.matchAll(new RegExp(`\\[${type}\\]([\\s\\S]*?)\\[\\/${type}\\]`, "gi"))].map(m => m[1].split("|").map(x => x.trim()));
   const jets = blocs("JET"), sorts = blocs("SORT"), actions = blocs("ACTION"), capas = blocs("CAPACITE");
@@ -2697,7 +2718,7 @@ async function jouerTour(prompt, action) {
 }
 
 // ---------- Mémoire longue : chronique et « Précédemment dans… » ----------
-const BLOCS_TECHNIQUES = /\[(SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
+const BLOCS_TECHNIQUES = /\[(SECRET|SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
 const lignesHistorique = () => Partie.d.historique.split("\n").filter(Boolean);
 const toursNonResumes = () => lignesHistorique().slice(Partie.d.chroniqueLignes || 0).filter(l => l.startsWith("MJ:")).length;
 let chroniqueEnCours = null;
@@ -3012,6 +3033,7 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
       }
     }
   }
+  const dejaVoie = f ? completerVoie(f) : [];
   if (f) { ajouterSortsCercle(f); ajouterSortsToujours(f); }
   // Lanceur qui prépare ses sorts : son nouveau niveau lui permet d'en préparer davantage (ou d'un niveau plus haut) → bouton 📖
   const infoPrep = f && typeof infoPreparation === "function" && infoPreparation(f);
@@ -3022,7 +3044,7 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
   Partie.d.niveauxEnAttente = Partie.d.niveauxEnAttente.filter(x => !(sansAccentsMJ(x.nom) === sansAccentsMJ(nom) && x.niveau === niveau));
   Partie.sauver();
   const choix = [ameliorations && `Amélioration de caractéristiques (déjà appliquée par l'application) : ${ameliorations}`,
-    typeof capacitesGagnees !== "undefined" && capacitesGagnees.length && `Capacités du SRD déjà ajoutées à sa fiche : ${capacitesGagnees.map(c => c.nom).join(", ")}`,
+    (typeof capacitesGagnees !== "undefined" && capacitesGagnees.length || dejaVoie.length) && `Capacités du SRD déjà ajoutées à sa fiche : ${[...(capacitesGagnees || []).map(c => c.nom), ...dejaVoie].join(", ")}`,
     ...choixFaits.filter(c => !c.carac).map(c => `${c.titre} : ${c.valeur}${c.don ? " (applique ses effets, par exemple +1 dans une caractéristique)" : ""}`)].filter(Boolean).join(" ; ") || "aucun choix à faire";
   if (f) normaliserEmplacements(f);
   const attendu = f ? { niveau, pv: f.pv, pvMax: f.pvMax, desVie: f.desVie, classes: f.classes, classe: f.classe,
