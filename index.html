@@ -539,17 +539,17 @@
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
 <script src="web/moteur.js?v=16810ad6"></script>
-<script src="web/regles.js?v=1209a694"></script>
+<script src="web/regles.js?v=2842cac1"></script>
 <script src="web/combat.js?v=c86a19f9"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=88300c07"></script>
+<script src="web/grille.js?v=2c3034e5"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=856b2da1"></script>
-<script src="web/aide.js?v=370f29cd"></script>
+<script src="web/telephones.js?v=bcf3a143"></script>
+<script src="web/aide.js?v=477ced58"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -1325,7 +1325,9 @@ async function lancerJetGuide(i) {
   // États : avantage, désavantage, échec automatique
   let av = 0, echecAuto = false, critAuto = false;
   if (type === "attaque") {
-    const distance = j.distance ?? /\b(arc|arbalete|fronde|flechette|distance|lance|jette|trait|rayon|decharge|projectile)\b/.test(sansAccents(j.nom));
+    let distance = j.distance ?? /\b(arc|arbalete|fronde|flechette|distance|lance|jette|trait|rayon|decharge|projectile)\b/.test(sansAccents(j.nom));
+    // Hachette, dague, lance… contre une cible trop loin pour la toucher : elle est forcément lancée
+    if (!distance && f && ennemi && Grille.doitLancer(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom)) distance = true;
     const m = Combat.modificateursAttaque(f, ennemi, distance, (f && typeof calculerAttaque === "function" && calculerAttaque(f, j.nom)?.arme) || j.nom);
     av = m.av; critAuto = m.critAuto; if (m.raisons.length) notes.push(m.raisons.join(", "));
     if (m.aide && f) Combat.consommerAide(f);   // l'aide d'un allié ne sert qu'une fois
@@ -3279,7 +3281,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 13 h 29 #7574b8be";
+const VERSION_TABLE = "23 décembre 2026 à 15 h 18 #0d71bc37";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

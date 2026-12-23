@@ -53,6 +53,9 @@
   .recit { white-space:pre-line; font-family:Georgia, serif; font-style:italic; }
   .plan { position:relative; } .plan canvas { width:100%; display:block; border-radius:12px; border:1px solid var(--bord); background:#0b0806; touch-action:manipulation; }
   .risque { border-left:3px solid #e0803a; padding:.3rem .7rem; margin:.5rem 0; }
+  .avis { border-left:4px solid var(--vert); background:#0f0b08; border-radius:0 10px 10px 0; padding:.55rem .8rem; margin-top:.6rem; } .avis b, .avis span { display:block; } .avis span { font-size:.92rem; color:var(--texte); margin-top:.15rem; }
+  .avis.non { border-color:var(--rouge); } .avis.non b { color:#ff9c8c; } .avis.attention { border-color:#e0a13a; } .avis.attention b { color:#ffcf7d; } .avis.oui b { color:#9fdc9f; }
+  .etiq.non { color:#ff9c8c; border-color:var(--rouge); white-space:normal; }
   .legende { display:flex; flex-wrap:wrap; gap:.3rem 1rem; margin:.5rem 0; font-size:.84rem; color:var(--doux); } .legende i { display:inline-block; width:.8rem; height:.8rem; border-radius:50%; margin-right:.35rem; vertical-align:-.08rem; }
   @media (prefers-reduced-motion:no-preference) { nav button.appel i { animation:bat 1.2s infinite; } @keyframes bat { 50% { transform:scale(1.25); } } }
 </style>
@@ -129,6 +132,153 @@ async function envoyer(type, texte = "") {
 function ajouter(t) { brouillon = (brouillon ? brouillon.trim() + " " : "") + t; garder.ecrire("brouillon", brouillon); envoye = dejaEnvoye() && etat.phase?.mode === "table" ? { ...envoye, modifier: true } : envoye; aller("action"); const z = $("texte"); if (z) { z.focus(); z.setSelectionRange(z.value.length, z.value.length); } }
 function aller(o) { onglet = o; dessiner(true); scrollTo(0, 0); }
 
+// ---------- Reconnaissance des sorts dans l'action écrite ----------
+const net = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’`´]/g, "'").replace(/œ/g, "oe").replace(/\b(qu|[a-z])'/g, "$1 ").replace(/[^a-z0-9']+/g, " ").trim();   // « l'ogre » → « l ogre »
+const dist = n => String(Math.round(n * 10) / 10).replace(".", ",") + " m";
+const VERBE = /\b(lanc\w*|incant\w*|jett?e\w*|sorts?|utilis\w*|invoqu\w*|canalis\w*)\b/;
+// Une faute de frappe par mot est acceptée (« boule de feux », « projectil magique »)
+function proche(a, b) {
+  if (a === b || (b.length > 2 && (a === b + "s" || a === b + "x"))) return true; if (a.length < 3 || b.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (i < a.length && a[i] === b[i]) i++;
+  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) || (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
+}
+// Place d'un nom dans la phrase : [premier mot, nombre de mots] ou null
+function trouverNom(mots, nom) { const n = net(nom).split(" "); for (let i = 0; i + n.length <= mots.length; i++) if (n.every((m, k) => proche(mots[i + k], m))) return [i, n.length]; return null; }
+function sortsDansTexte(texte) {
+  const m = fiche.magie, mots = net(texte).split(" "), incante = VERBE.test(net(texte)), res = [], libre = mots.slice();
+  for (const s of [...((m && m.sorts) || [])].sort((a, b) => net(b.n).length - net(a.n).length)) {
+    const p = trouverNom(libre, s.n) || (s.a && trouverNom(libre, s.a)); if (!p) continue;
+    // Nom d'un seul mot (Amis, Lumière, Bouclier…) : il faut parler de lancer un sort
+    if (p[1] === 1 && !incante && p[0] !== 0) continue;
+    res.push({ s, i: p[0] }); libre.fill("·", p[0], p[0] + p[1]);
+  }
+  // « je lance Boule de feu » sans avoir ce sort (sauf un parchemin, une baguette…)
+  let inconnu = null;
+  if (fiche.magie && !/\b(parchemin|baguette|potion|baton magique|anneau)\b/.test(net(texte))) for (const nom of (etat.sortsJeu || "").split("|").filter(Boolean).sort((a, b) => b.length - a.length)) {
+    const p = trouverNom(libre, nom); if (!p) continue;
+    const avant = libre.slice(Math.max(0, p[0] - 4), p[0]).join(" ");
+    if (/\b(lance|lancer|lancant|incante|incanter)( (l|le|un|une|mon|ma|mes|des|du))?( sort)?( de| d')?$/.test(avant)) { inconnu = nom; break; }
+  }
+  return { trouves: res.sort((a, b) => a.i - b.i).map(x => x.s), inconnu, reste: libre };
+}
+// Ce qui empêche ce sort, quelle que soit la cible. Rend "" si tout va bien
+function empecheSort(s, t = "") {
+  const m = fiche.magie || {}, rituel = s.r && /\brituel/.test(t), voulu = Math.max(s.v, +((t.match(/\b(?:niveau|niv)\s*(\d)\b/) || [])[1] || 0));
+  if (m.bloc) return m.bloc;
+  if (s.np && !rituel) return "Tu ne l'as pas préparé aujourd'hui.";
+  if (s.v > 0 && !s.sans && !rituel && m.limite) {
+    const pacte = m.pacte && m.pacte[1] > 0 && m.pacte[0] >= s.v, place = (m.emp || []).some(([n, r]) => n >= voulu && r > 0);
+    if (!pacte && !place) return (m.emp || []).some(([n, r]) => n >= s.v && r > 0) ? `Tu n'as plus d'emplacement de niveau ${voulu} ou plus. Tu peux encore le lancer à un niveau plus bas.` : `Tu n'as plus d'emplacement de niveau ${s.v}${s.v < 9 ? " ou plus" : ""}.`;
+  }
+  if (s.t === "r" ? m.noReaction : false) return "Tu as déjà utilisé ta réaction ce round.";
+  if (s.t === "b" && m.noBonus) return "Tu as déjà utilisé ton action bonus ce tour.";
+  if (s.t === "a" && m.noAction) return "Tu as déjà utilisé ton action ce tour.";
+  return "";
+}
+function empecheCible(s, c) {
+  if (c.g) return `${c.n} est à un autre étage.`;
+  if (c.m) return `Un mur, un obstacle ou une porte fermée te cache ${c.n}.`;
+  if (s.p == null || c.d <= s.p) return "";
+  const manque = Math.ceil((c.d - s.p) / 1.5 - .01) * 1.5;
+  return s.p <= 1.5 && !s.z ? `${c.n} est à ${dist(c.d)} : il faut être au contact.` : `${c.n} est à ${dist(c.d)} et ce sort porte à ${dist(s.p)}. Approche-toi de ${dist(manque)}.`;
+}
+// Cibles citées dans la phrase ; « le gobelin » alors qu'il y en a plusieurs : tous ceux de ce nom (groupe)
+function ciblesNommees(mots) {
+  const cibles = fiche.cibles || [], base = c => net(c.n).replace(/ \d+$/, "");
+  const nommees = cibles.filter(c => { const n = net(c.n).split(" "); return /\d$/.test(c.n) ? mots.some((_, i) => n.every((w, k) => k === n.length - 1 ? mots[i + k] === w : mots[i + k] && proche(mots[i + k], w))) : c.e ? trouverNom(mots, c.n) : mots.includes(n[0]); });
+  const vague = nommees.some(c => c.e) ? [] : cibles.filter(c => c.e && (trouverNom(mots, base(c)) || trouverNom(mots, base(c) + "s")));
+  return { nommees: [...nommees, ...vague], groupe: vague.length > 0 };
+}
+// « Je m'approche de l'ogre et… » : trop loin maintenant, mais possible après ce déplacement
+const AVANCE = /\b(approch\w*|avance\w*|rejoin\w*|fonce\w*|charge\w*|cours|courir|rue|bondis\w*|vais (vers|sur|au|a cote|pres))\b/;
+
+// ---------- Reconnaissance des attaques d'arme ----------
+const FRAPPE = /\b(attaqu\w*|frapp\w*|cogn\w*|tir(e|er|es|ez|ons|ant|ai|erai)?|decoch\w*|abat\w*|taillad\w*|transperc\w*|poignard\w*|embroch\w*|assen\w*|fend\w*|cingl\w*|coup de (poing|pied))\b/, BANAL = /^(armes?|de|du|a|deux|mains?|longue?|courte?|legere?|lourde?|guerre|d)$/;
+// Armes citées : celles dont le plus de mots sont dans la phrase. « lance » seul est d'abord le verbe lancer
+function armesCitees(mots) {
+  const t = mots.join(" "), libre = t.replace(/\b(ma|sa|la|une|avec) lance\b/g, "$1 LANCE").replace(/\blance\b/g, "·").toLowerCase().split(" "); let max = 0, res = [];
+  for (const a of fiche.armes?.armes || []) {
+    const tous = net(a.n).split(" "), cles = tous.filter(m => !BANAL.test(m)); if (a.n === "Mains nues" ? !/\b(mains nues|poings?|coup de pied)\b/.test(t) : !cles.length || !cles.every(m => libre.some(x => proche(x, m)))) continue;
+    const n = tous.filter(m => libre.includes(m)).length || 1; if (n > max) { max = n; res = [a]; } else if (n === max) res.push(a);
+  }
+  return res;
+}
+function jugerArme(texte, mots, avecSort) {
+  const A = fiche.armes, t = mots.join(" "); if (!A || !(fiche.cibles || []).some(c => c.e)) return null;
+  const citees = armesCitees(mots), jette = /\b(lance|lancer|jette|jeter)\b/.test(t) && citees.some(a => a.l);
+  if (!FRAPPE.test(t) && !jette) return null;
+  if (avecSort && !citees.length) return null;           // « je tire un trait de feu » : c'est le sort qui attaque
+  if (!citees.length && /\b(bouscul|empoign|agripp)/.test(t)) return null;
+  const armes = citees.length ? citees : A.armes.filter(a => a.n !== "Mains nues" || A.armes.length === 1), une = armes.length === 1;
+  const r = { nom: une ? armes[0].n : "Attaque", etat: "oui", lignes: [] }, pb = A.bloc || (A.fini ? "Tu as déjà utilisé tes attaques ce tour." : "");
+  if (pb) return { ...r, etat: "non", lignes: [pb] };
+  const { nommees, groupe } = ciblesNommees(mots), vises = nommees.filter(c => c.e), liste = vises.length ? vises : fiche.cibles.filter(c => c.e), precis = vises.length && !groupe;
+  // Chaque arme contre chaque cible ; sans arme citée, une seule arme qui convient suffit
+  const essai = (a, c) => {
+    if (c.g || c.m) return { non: empecheCible({}, c) };
+    const v = (a.v || []).find(x => x.i === fiche.cibles.indexOf(c)) || {}; if (v.x == null) return { v };
+    const manque = Math.ceil((c.d - v.x) / 1.5 - .01) * 1.5;
+    return { manque, non: v.l ? `${c.n} est à ${dist(c.d)} : la portée maximale est de ${dist(v.x)}.` : `${c.n} est à ${dist(c.d)} et ${une ? "cette arme" : "tes armes"} touche${une ? "" : "nt"} à ${dist(v.x)}.` };
+  };
+  const juges = liste.map(c => { const l = armes.map(a => ({ a, ...essai(a, c) })), bon = l.filter(x => !x.non); return { c, bon, pire: l.filter(x => x.non).sort((x, y) => (x.manque || 99) - (y.manque || 99))[0] }; });
+  const bons = juges.filter(j => j.bon.length), mauvais = juges.filter(j => !j.bon.length).sort((a, b) => a.c.d - b.c.d);
+  const details = j => { const x = [...j.bon].sort((x, y) => (y.v.a || 0) - (x.v.a || 0))[0], v = x.v, l = []; if (v.a) l.push(`${v.a > 0 ? "avantage" : "désavantage"} (${v.t})`); if (v.b) l.push("à demi à l'abri, +2 à sa CA"); if (v.j) l.push("en lançant l'arme"); return l.length ? ` : ${l.join(", ")}` : ""; };
+  // Aucune cible précise : liste courte, sans le détail des raisons
+  const court = j => { const a = Math.max(...j.bon.map(x => x.v.a || 0)); return `${j.c.n} (${dist(j.c.d)}${a > 0 ? ", avantage" : a < 0 ? ", désavantage" : ""})`; };
+  const montrer = j => !precis ? court(j) : `${j.c.n} (${dist(j.c.d)})${une ? "" : ` avec ${[...j.bon].sort((x, y) => (y.v.a || 0) - (x.v.a || 0)).slice(0, 3).map(x => x.a.n.toLowerCase()).join(" ou ")}`}${details(j)}`;
+  const probleme = j => { const m = j.pire.manque; if (!m) return j.pire.non; return `${j.pire.non} Approche-toi de ${dist(m)}${A.reste >= m ? "" : A.reste ? ` : il ne te reste que ${dist(A.reste)}` : " : tu n'as plus de déplacement"}.`; };
+  if (!bons.length) {
+    const apres = AVANCE.test(t) && mauvais.some(j => j.pire.manque && j.pire.manque <= A.reste);
+    r.etat = apres ? "attention" : "non";
+    if (!precis) r.lignes.push(groupe ? "Aucun n'est atteignable d'où tu es." : "Aucun ennemi n'est atteignable d'où tu es.");
+    mauvais.slice(0, 3).forEach(j => r.lignes.push(probleme(j))); if (apres) r.lignes.push("Possible si tu t'approches d'abord.");
+  } else {
+    if (precis && mauvais.length) { r.etat = "attention"; mauvais.forEach(j => r.lignes.push(probleme(j))); }
+    if (precis && bons.some(j => j.bon.every(x => x.v.a < 0))) r.etat = "attention";
+    r.lignes.push(`${precis ? "Possible sur" : "Cibles possibles :"} ${bons.slice(0, 5).map(montrer).join(precis ? " ; " : ", ")}.`);
+  }
+  return r;
+}
+// Étiquette de l'onglet Attaques
+function etiqArme(nom) {
+  const A = fiche.armes, a = A && (A.armes || []).find(x => x.n === nom); if (!a) return "";
+  const loin = (fiche.cibles || []).every((c, i) => !c.e || c.g || c.m || (a.v || []).some(v => v.i === i && v.x != null)), pb = A.bloc ? "impossible" : A.fini ? "attaques utilisées" : loin ? "aucun ennemi à portée" : "";
+  return pb ? `<span class="etiq non">${pb}</span>` : "";
+}
+// { etat: "non" | "attention" | "oui", nom, lignes }
+function jugerSort(s, texte, reste) {
+  const m = fiche.magie || {}, t = net(texte), pb = empecheSort(s, t), lignes = [], r = { nom: s.n, etat: "oui", lignes };
+  if (pb) { r.etat = "non"; lignes.push(pb); }
+  const mots = reste, cibles = fiche.cibles || [], { nommees, groupe } = ciblesNommees(mots);
+  const ennemis = cibles.filter(c => c.e), liste = nommees.length ? nommees : s.o && ennemis.length ? ennemis : [];
+  const juges = liste.map(c => ({ c, pb: empecheCible(s, c) })), bons = juges.filter(x => !x.pb), mauvais = juges.filter(x => x.pb);
+  const noms = l => l.map(x => `${x.c.n} (${dist(x.c.d)})`).join(", ");
+  const apres = !pb && AVANCE.test(t) && mauvais.some(x => !x.c.g && !x.c.m && s.p != null && x.c.d - s.p <= (fiche.armes?.reste || 0));
+  if (juges.length && !bons.length) { r.etat = apres ? "attention" : "non"; if (nommees.length && !groupe) mauvais.forEach(x => lignes.push(x.pb)); else { lignes.push(groupe ? "Aucun n'est atteignable d'où tu es." : "Aucun ennemi n'est atteignable d'où tu es."); mauvais.sort((a, b) => a.c.d - b.c.d).slice(0, 3).forEach(x => lignes.push(x.pb)); } if (apres) lignes.push("Possible si tu t'approches d'abord."); }
+  else if (nommees.length && !groupe && mauvais.length) { if (r.etat === "oui") r.etat = "attention"; mauvais.forEach(x => lignes.push(x.pb)); lignes.push(`Possible sur ${noms(bons)}.`); }
+  else if (!pb && bons.length) lignes.push(nommees.length && !groupe ? `Possible sur ${noms(bons)}.` : `Cibles possibles : ${noms(bons)}.`);
+  if (r.etat !== "non") {
+    if (s.t === "l" && m.combat) { r.etat = "attention"; lignes.push("Il prend au moins une minute à lancer : trop long en plein combat."); }
+    if (s.c && m.conc && net(m.conc) !== net(s.a || s.n)) { r.etat = "attention"; lignes.push(`Il mettra fin à ta concentration sur ${m.conc}.`); }
+    if (s.v > 0 && !s.sans && !(s.r && /\brituel/.test(t)) && m.limite) lignes.push(`Il te reste ${[...(m.emp || []).filter(([n, x]) => n >= s.v && x > 0).map(([n, x]) => `${x} emplacement${x > 1 ? "s" : ""} de niveau ${n}`), ...(m.pacte && m.pacte[1] > 0 ? [`${m.pacte[1]} emplacement${m.pacte[1] > 1 ? "s" : ""} de pacte`] : [])].join(", ")}.`);
+    const libres = (m.emp || []).filter(([n, x]) => n >= s.v && x > 0).map(([n]) => n), bas = Math.min(...libres);
+    if (s.v > 0 && !s.sans && libres.length && bas > s.v && !(m.pacte && m.pacte[1] > 0)) lignes.push(`Plus d'emplacement de niveau ${s.v} : il utilisera un emplacement de niveau ${bas}.`);
+    if (!lignes.length) lignes.push("Tu peux le lancer.");
+  }
+  return r;
+}
+function jugerTexte(texte) {
+  if (!texte.trim()) return [];
+  const { trouves, inconnu, reste } = sortsDansTexte(texte), l = trouves.slice(0, 3).map(s => jugerSort(s, texte, reste));
+  if (inconnu) l.push({ nom: inconnu, etat: "non", lignes: ["Ce sort n'est pas dans ta liste."] });
+  const arme = jugerArme(texte, reste.filter(x => x !== "·"), l.length > 0); if (arme) l.push(arme);
+  return l;
+}
+// Étiquette rouge dans l'onglet Attaques : plus d'emplacement, pas préparé, action déjà utilisée…
+function etiqSort(s) { const x = ((fiche.magie || {}).sorts || []).find(y => y.n === s.nom), pb = x ? empecheSort(x) : s.prepare ? "" : "Pas préparé"; return pb ? `<span class="etiq non">${esc(/emplacement/.test(pb) ? "plus d'emplacement" : /préparé/.test(pb) ? "pas préparé" : /bonus/.test(pb) ? "action bonus utilisée" : /réaction/.test(pb) ? "réaction utilisée" : /action/.test(pb) ? "action utilisée" : "impossible")}</span>` : ""; }
+const htmlAvis = () => jugerTexte(brouillon).map(a => `<div class="avis ${a.etat}"><b>${a.etat === "non" ? "✕" : a.etat === "attention" ? "⚠" : "✔"} ${esc(a.nom)}${a.etat === "non" ? " : impossible pour l'instant" : ""}</b>${a.lignes.map(x => `<span>${esc(x)}</span>`).join("")}</div>`).join("");
+const libelleEnvoi = () => !demande() ? "Ce n'est pas encore à toi" : jugerTexte(brouillon).some(a => a.etat === "non") ? "Envoyer quand même" : "Envoyer";
+
 // ---------- Pages ----------
 const carte = (t, info, d, etiq = "") => `<div class="carte"><div class="t"><span>${esc(t)}${etiq}</span>${info ? `<small class="fort">${esc(info)}</small>` : ""}</div>${d ? `<div class="d">${esc(d)}</div>` : ""}</div>`;
 const vide = t => `<p class="doux">${t}</p>`;
@@ -141,8 +291,9 @@ const pages = {
       + `${p.mode === "table" ? `<div class="prets">${(p.pour || []).map(k => { const x = persos.find(y => y.cle === k), ok = (p.faits || []).includes(k) || k === moi; return `<span class="${ok ? "ok" : ""}">${ok ? "✔" : "…"} ${esc(x?.nom || k)}</span>`; }).join("")}</div>` : ""}</div>`;
     else {
       h += `<div class="appel-bloc" style="${d ? "" : "border-color:var(--bord)"}"><h3>${d ? (combat ? "⚔️ À toi !" : "À toi : que fais-tu ?") : "Patiente un peu"}</h3><p>${esc(d ? p.msg : p.msg && p.mode === "attente" ? p.msg : p.tour ? `C'est à ${p.tour}.` : "En attente de la table…")}${d ? "" : " Tu peux préparer ton action."}</p>
-        <textarea id="texte" maxlength="500" placeholder="Écris ce que fait ton personnage, ou ce qu'il dit…" aria-label="Mon action">${esc(brouillon)}</textarea>
-        <button class="btn p" data-a="envoyer" id="btnEnvoyer" ${d && brouillon.trim() ? "" : "disabled"}>${d ? "Envoyer" : "Ce n'est pas encore à toi"}</button>
+        <textarea id="texte" maxlength="500" placeholder="Écris ce que fait ton personnage, ou ce qu'il dit…" aria-label="Mon action" aria-describedby="avisSort">${esc(brouillon)}</textarea>
+        <div id="avisSort" role="status">${htmlAvis()}</div>
+        <button class="btn p" data-a="envoyer" id="btnEnvoyer" ${d && brouillon.trim() ? "" : "disabled"}>${libelleEnvoi()}</button>
         ${d && p.mode === "table" ? `<button class="btn" data-a="passer">Je ne fais rien de particulier</button>` : ""}${d && combat ? `<button class="btn" data-a="fin">⏭️ Finir mon tour</button>` : ""}</div>`;
       if ((fiche.idees || []).length) h += `<h2>Des idées pour toi</h2><div class="idees">${fiche.idees.map(i => `<button data-idee="${esc(i)}">${esc(i)}</button>`).join("")}</div>`;
     }
@@ -156,12 +307,12 @@ const pages = {
   },
   combat() {
     const c = fiche.combat || {}, sorts = c.sorts || [], niveaux = [...new Set(sorts.map(s => s.niveau))];
-    let h = `<h2>Attaques</h2>` + ((c.attaques || []).map(a => `<div class="carte"><div class="t"><span>${esc(a.nom)}</span><span class="fort">${esc(a.info)}</span></div><div class="d">${esc(a.degats)}${a.non ? " · arme non maîtrisée" : ""}</div><button class="btn" data-ajout="J'attaque avec : ${esc(a.nom.toLowerCase())}. Cible : ">Utiliser dans mon action</button></div>`).join("") || vide("Aucune attaque."));
+    let h = `<h2>Attaques</h2>` + ((c.attaques || []).map(a => `<div class="carte"><div class="t"><span>${esc(a.nom)}${etiqArme(a.nom)}</span><span class="fort">${esc(a.info)}</span></div><div class="d">${esc(a.degats)}${a.non ? " · arme non maîtrisée" : ""}</div><button class="btn" data-ajout="J'attaque avec : ${esc(a.nom.toLowerCase())}. Cible : ">Utiliser dans mon action</button></div>`).join("") || vide("Aucune attaque."));
     if ((c.ressources || []).length) h += `<h2>Capacités à utiliser</h2><div class="carte">${c.ressources.map(r => `<div class="places"><span>${esc(r.n)}<br><small class="doux">revient après un repos ${esc(r.r)}</small></span><span class="fort">${r.max >= 99 ? "illimité" : `${r.reste} / ${r.max}`}</span></div>`).join("")}</div>`;
     if (sorts.length || (c.emplacements || []).length) {
       h += `<h2>Magie</h2>` + (c.lanceurs || []).map(l => `<div class="carte"><div class="t"><span>${esc(l.classe)}</span><small>${esc(l.carac)}</small></div><div class="d">Difficulté pour résister : <b class="fort">${l.dd}</b> · Pour toucher : <b class="fort">${esc(l.attaque)}</b></div></div>`).join("");
       if ((c.emplacements || []).length) h += `<div class="carte">${c.emplacements.map(e => `<div class="places"><span>${esc(e.n)}</span><span class="ronds" role="img" aria-label="${e.reste} sur ${e.max}">${"●".repeat(e.reste)}${"○".repeat(Math.max(0, e.max - e.reste))}</span></div>`).join("")}<div class="d">Emplacements de sorts qui restent</div></div>`;
-      for (const n of niveaux) h += `<h2>${n === 0 ? "Tours de magie (à volonté)" : `Sorts de niveau ${n}`}</h2>` + sorts.filter(s => s.niveau === n).map(s => `<details class="carte" data-cle="s:${esc(s.nom)}" ${ouverts.has("s:" + s.nom) ? "open" : ""}><summary><div class="t"><span>${esc(s.nom)}${s.conc ? `<span class="etiq">concentration</span>` : ""}${s.rituel ? `<span class="etiq">rituel</span>` : ""}${s.prepare ? "" : `<span class="etiq">pas préparé</span>`}</span></div><div class="d">${esc([s.temps, s.portee, s.degats].filter(Boolean).join(" · ") || "Toucher pour lire")}</div></summary>
+      for (const n of niveaux) h += `<h2>${n === 0 ? "Tours de magie (à volonté)" : `Sorts de niveau ${n}`}</h2>` + sorts.filter(s => s.niveau === n).map(s => `<details class="carte" data-cle="s:${esc(s.nom)}" ${ouverts.has("s:" + s.nom) ? "open" : ""}><summary><div class="t"><span>${esc(s.nom)}${s.conc ? `<span class="etiq">concentration</span>` : ""}${s.rituel ? `<span class="etiq">rituel</span>` : ""}${etiqSort(s)}</span></div><div class="d">${esc([s.temps, s.portee, s.degats].filter(Boolean).join(" · ") || "Toucher pour lire")}</div></summary>
         <div>${s.jet ? `<p class="fort">${esc(s.jet)}</p>` : ""}<p>${esc(s.texte || "Demande au Maître du Jeu ce que fait ce sort.")}</p>${s.duree || s.comp ? `<p class="doux">${esc([s.duree && "Durée : " + s.duree, s.comp && "Composantes : " + s.comp].filter(Boolean).join(" · "))}</p>` : ""}<button class="btn" data-ajout="Je lance ${esc(s.nom)}. Cible : ">Utiliser dans mon action</button></div></details>`).join("");
     }
     return h;
@@ -282,7 +433,7 @@ document.addEventListener("click", ev => {
   else if (b.dataset.a === "bouger") bouger();
   else if (b.dataset.a === "pasbouger") { choix = null; dessiner(true); }
 });
-document.addEventListener("input", ev => { if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) b.disabled = !(demande() && brouillon.trim()); if (onglet === "action") dernierHtml = pages.action(); });
+document.addEventListener("input", ev => { if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) { b.disabled = !(demande() && brouillon.trim()); b.textContent = libelleEnvoi(); } const av = $("avisSort"), ha = htmlAvis(); if (av && av.innerHTML !== ha) av.innerHTML = ha; if (onglet === "action") dernierHtml = pages.action(); });
 document.addEventListener("toggle", ev => { const k = ev.target.dataset?.cle; if (k) ev.target.open ? ouverts.add(k) : ouverts.delete(k); }, true);
 
 if (valide) {

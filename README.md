@@ -155,7 +155,7 @@ Double-clique sur `tester_combats.bat` (Python doit être installé). Une page s
 
 ## 📱 Téléphones des joueurs
 
-Chaque joueur voit sa fiche sur son téléphone (attaques et sorts, inventaire, caractéristiques et compétences, talents) et y écrit son action **en secret** : la TV montre seulement qui est prêt. En combat, pendant son tour, il déplace aussi son pion en touchant une case bleue sur la carte du téléphone (vitesse, murs, pièges et attaques d'opportunité sont appliqués).
+Chaque joueur voit sa fiche sur son téléphone (attaques et sorts, inventaire, caractéristiques et compétences, talents) et y écrit son action **en secret** : la TV montre seulement qui est prêt. En combat, pendant son tour, il déplace aussi son pion en touchant une case bleue sur la carte du téléphone (vitesse, murs, pièges et attaques d'opportunité sont appliqués). Quand il écrit un sort, le téléphone le reconnaît et dit s'il peut être lancé : emplacements, préparation, portée, murs entre lui et la cible. Même chose pour les armes, avec l'avantage ou le désavantage.
 
 1. Dans la [console Firebase](https://console.firebase.google.com/), crée un projet gratuit, puis une **Realtime Database** en mode verrouillé.
 2. Dans l'onglet **Règles**, colle le contenu de `outils/firebase_regles.json`, puis publie.

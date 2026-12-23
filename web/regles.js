@@ -917,7 +917,9 @@ function calculerAttaque(f, nomJet, deuxMains = false) {
   if (arme) {
     const objetArme = objet || (f.inventaire || []).find(o => sansAccentsRegles(o).includes(sansAccentsRegles(arme.nom))) || "";
     const magie = +((sansAccentsRegles(objetArme).match(/\+\s*(\d)/) || [])[1] || 0);
-    const distance = arme.portee === "d" || (/lancer/.test(arme.props) && /lance|jette|distance/.test(t) && !/corps a corps/.test(t));
+    // Le nom de l'arme ne compte pas comme un lancer : « Attaque à la lance » est un coup au corps à corps, « Je lance ma lance » un jet
+    const nomArme = sansAccentsRegles(arme.nom), dernier = [...t.matchAll(new RegExp(`\\b${nomArme}\\b`, "g"))].pop(), geste = dernier ? t.slice(0, dernier.index) + t.slice(dernier.index + nomArme.length) : t;
+    const distance = arme.portee === "d" || (/lancer/.test(arme.props) && /lance|jette|distance/.test(geste) && !/corps a corps/.test(t));
     // Arts martiaux : armes de moine = épée courte et armes courantes de corps à corps sans « lourde » ni « deux mains »
     const moine = classesDeFiche(f).find(c => c.id === "moine");
     const armeDeMoine = moine && (arme.nom === "Épée courte" || (arme.cat === "c" && arme.portee === "m" && !/lourde|deux mains/.test(arme.props)));

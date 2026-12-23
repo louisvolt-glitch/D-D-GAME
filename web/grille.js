@@ -859,6 +859,10 @@ const Grille = {
     if (res && !res.impossible && ldv.abri) { res.abri = 2; res.texte += " ; cible derrière un obstacle : demi-abri (+2 CA)"; }
     return res;
   },
+  doitLancer(attaquant, cible, nomArme) {
+    const arme = ARMES.find(a => sansAccentsG(nomArme || "") === sansAccentsG(a.nom)), d = arme?.props.includes("lancer") ? this.entre(attaquant, cible) : null;
+    return d != null && d > (arme.props.includes("allonge") ? 3 : 1.5);
+  },
   _porteeArme(attaquant, cible, nomArme, distanceArme, d) {
     const arme = ARMES.find(a => sansAccentsG(nomArme || "").includes(sansAccentsG(a.nom)));
     const lancer = arme?.props.includes("lancer");
@@ -875,14 +879,19 @@ const Grille = {
     return { texte: metresTexte(d) };
   },
   // Portée d'un sort (« 36 m », « contact », « personnelle »)
+  // Portée en mètres, ou null quand il n'y a rien à vérifier (« personnelle » seule, illimitée, kilomètres)
+  metresSort(porteeTexte) {
+    const t = sansAccentsG(porteeTexte || "");
+    // « personnelle (cône de 4,50 m) » : la zone part du lanceur
+    const max = /contact/.test(t) ? 1.5 : parseFloat((t.match(/(\d+(?:,\d+)?)\s*m\b/) || [])[1]?.replace(",", ".") || "NaN");
+    return !isFinite(max) || /km|illimit|vue/.test(t) ? null : max;
+  },
   porteeSort(lanceur, cible, porteeTexte) {
     const d = this.entre(lanceur, cible);
     if (d == null || !porteeTexte) return null;
     if (sansAccentsG(lanceur) !== sansAccentsG(cible)) { const l = this.ligneDeVue(lanceur, cible); if (!l.vue) return l.etage ? `${lanceur} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${lanceur} ne voit pas ${cible} (mur ou porte fermée entre eux)${this.enVue(lanceur)}`; }
-    const t = sansAccentsG(porteeTexte);
-    // « personnelle (cône de 4,50 m) » : la zone part du lanceur ; « personnelle » seule : pas de cible à vérifier
-    const max = /contact/.test(t) ? 1.5 : parseFloat((t.match(/(\d+(?:,\d+)?)\s*m\b/) || [])[1]?.replace(",", ".") || "NaN");
-    if (!isFinite(max) || /km|illimit|vue/.test(t)) return null;
+    const max = this.metresSort(porteeTexte);
+    if (max == null) return null;
     return d > max ? `${cible} est à ${metresTexte(d)}, hors de portée (${porteeTexte})` : null;
   },
   // Pour le MJ : distances entre les combattants

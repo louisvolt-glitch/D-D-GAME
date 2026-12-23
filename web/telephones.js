@@ -108,9 +108,11 @@ const Telephones = {
     // Dernier récit du MJ, pour le relire sur le téléphone (jamais avant que la TV l'affiche)
     const recit = (Partie.d?.dernier?.segments || []).map(s => s.texte).join("\n").slice(0, 2500);
     const persos = (Partie.d?.fiches || []).map(f => ({ cle: this.cleDe(f.nom), nom: f.nom, classe: `${f.classe || ""}${f.niveau ? ` · niv. ${f.niveau}` : ""}`, couleur: couleurJoueur(f.nom) }));
-    const etat = { phase: p, recit, persos, titre: Partie.d?.titre || "", carte: this.vueCarte(p) };
+    const etat = { phase: p, recit, persos, titre: Partie.d?.titre || "", carte: this.vueCarte(p), sortsJeu: this.nomsSorts() };
     const change = Object.fromEntries(Object.entries(etat).filter(([k, v]) => JSON.stringify(v) !== this.publie["e:" + k]));
     if (!Object.keys(change).length) return;
+    // Quelqu'un a bougé ou agi : les cibles possibles des sorts changent aussi
+    if (change.carte || change.phase) this.publierFiches();
     this.enEcriture = true;
     try { await this.ecrire("etat", change, "PATCH"); Object.entries(change).forEach(([k, v]) => { this.publie["e:" + k] = JSON.stringify(v); }); }
     catch (e) { this.erreur = /fetch|Load failed|Network/i.test(e.message) ? "base injoignable (Internet ?)" : e.message; this.pauseJusqua = Date.now() + 5000; }
@@ -246,6 +248,71 @@ const Telephones = {
     }
   },
 
+  // ---------- Sorts : ce qui empêche de les lancer maintenant (mêmes règles que Combat.lancerSort) ----------
+  // Le téléphone reconnaît le sort pendant que le joueur écrit et le prévient avant l'envoi
+  vueMagie(f) {
+    if (!(f.sorts || []).length && !(f.sortsPrepares || []).length) return null;
+    const cle = x => sansAccentsC(renommerSort(nomSort(x))).replace(/[’']/g, "'"), t = Combat.tourEnCours(f.nom), e = Combat.lireEmplacements(f), limite = !!Object.keys(e.niveaux).length || !!e.pacte;
+    const neutre = (f.etats || []).find(x => /paralys|etourdi|inconscient|petrifi|neutralis|endormi/i.test(sansAccentsC(x)));
+    const prepares = f.sortsPrepares?.length && infoPreparation(f) ? f.sortsPrepares.map(cle) : null, vus = new Set(), sorts = [];
+    for (const x of [...(f.sorts || []), ...(f.sortsPrepares || [])]) {
+      const nom = nomSort(x), k = cle(x), s = Combat.sort(nom); if (vus.has(k)) continue; vus.add(k);
+      const tour = /toujours prepare|tour de magie/i.test(sansAccentsC(String(x))), v = s ? s.niveau : /tour de magie/i.test(sansAccentsC(String(x))) ? 0 : 1, tps = sansAccentsC(s?.temps || ""), actif = !!s && (f.etats || []).some(y => sansAccentsC(y) === sansAccentsC(`Concentration : ${s.nom}`));
+      const max = s ? Grille.metresSort(s.portee) : null;
+      sorts.push({ n: nom, v, t: /reaction/.test(tps) ? "r" : /minute|heure/.test(tps) ? "l" : /bonus/.test(tps) ? "b" : "a", ...(max != null ? { p: max } : {}), ...(s && /personnelle/i.test(s.portee) ? { z: 1 } : {}), ...(s && (s.attaque || s.sauvegarde || s.degats) ? { o: 1 } : {}),
+        ...(v > 0 && prepares && !tour && !prepares.includes(k) ? { np: 1 } : {}), ...(s?.rituel ? { r: 1 } : {}), ...(s?.concentration ? { c: 1 } : {}), ...(s && s.nom !== nom ? { a: s.nom } : {}),
+        // Déjà actif : on le réutilise sans emplacement
+        ...(actif && /^(marque du chasseur|malefice|appel de la foudre|rayon de lune|trait ensorcele)$/.test(sansAccentsC(s.nom)) ? { sans: 1 } : {}) });
+    }
+    return { sorts, combat: Combat.vivants().length > 0, limite, emp: Object.entries(e.niveaux).map(([n, x]) => [+n, x.reste]), pacte: e.pacte ? [e.pacte.niveau, e.pacte.reste] : null,
+      bloc: penalitesArmure(f).nonMaitrisee ? "Tu portes une armure que tu ne maîtrises pas : aucun sort possible." : neutre ? `Tu es ${neutre.toLowerCase()} : aucun sort possible.` : "",
+      noAction: !!t && Combat.actionsUtilisees(t) >= (t.actionsMax || 1), noBonus: !!t?.bonus, noReaction: Combat.vivants().length > 0 && Combat.reactionUtilisee(f.nom),
+      conc: ((f.etats || []).find(x => /^concentration/i.test(x)) || "").replace(/^concentration\s*:\s*/i, "") };
+  },
+  // ---------- Cibles et armes : ce que le personnage peut atteindre d'où il est (mêmes règles que les jets d'attaque) ----------
+  // Cibles que la TV montre : distance, et si quelque chose les cache à ce personnage
+  vueCibles(f) {
+    const { nom: carte, positions } = Grille.carte(), cibles = [];
+    if (positions?.length && Grille.tactique(carte) && Grille.pion(f.nom, positions)) {
+      const vis = Grille.aDisposition(carte) ? Grille.visibles(carte, positions) : null;
+      for (const p of positions) {
+        const en = Combat.trouver(p.nom), pj = !en && ficheParNom(Partie.d.fiches || [], p.nom);
+        if (memeNom(p.nom, f.nom) || (en && en.pv <= 0) || (!pj && vis && !Grille.pionVisible(carte, p, vis))) continue;
+        const d = Grille.entre(f.nom, p.nom), l = Grille.ligneDeVue(f.nom, p.nom); if (d == null) continue;
+        cibles.push({ n: pj ? pj.nom : en ? en.nom : p.nom, d, ...(en ? { e: 1 } : {}), ...(l.etage ? { g: 1 } : !l.vue ? { m: 1 } : {}) });
+      }
+    }
+    for (const g of Partie.d.fiches || []) if (g !== f && !cibles.some(c => c.n === g.nom) && Grille.carteDe?.(g.nom) && !Grille.pion(g.nom, positions || [])) cibles.push({ n: g.nom, d: 0, g: 1 });
+    return cibles;
+  },
+  vueArmes(f, cibles) {
+    const ennemis = cibles.map((c, i) => ({ c, i })).filter(x => x.c.e); if (!ennemis.length) return null;
+    const t = Combat.tourEnCours(f.nom), neutre = (f.etats || []).find(x => /paralys|etourdi|inconscient|petrifi|neutralis|endormi/i.test(sansAccentsC(x)));
+    const armes = attaquesFiche(f).map(a => {
+      const arme = ARMES.find(x => x.nom === a.nom), lancer = !!arme?.props.includes("lancer"), v = [];
+      for (const { c, i } of ennemis) {
+        if (c.g || c.m) continue;   // autre étage ou mur : déjà dit par la cible
+        const allonge = arme?.props.includes("allonge") ? 3 : 1.5, loin = arme?.portee === "d" || (lancer && c.d > allonge), max = loin ? (PORTEES_ARMES[a.nom] || [24, 96])[1] : allonge;
+        const p = Grille.porteeArme(f.nom, c.n, a.nom, arme?.portee === "d"); if (!p) continue;
+        if (p.impossible) { v.push({ i, x: max, ...(loin ? { l: 1 } : {}) }); continue; }
+        const m = Combat.modificateursAttaque(f, Combat.trouver(c.n), loin, a.nom), moins = p.desavantage ? p.texte : "";
+        const av = moins ? (m.av > 0 ? 0 : -1) : m.av, r = { i, ...(av ? { a: av, t: [...m.raisons, moins].filter(Boolean).join(", ") } : {}), ...(p.abri ? { b: 1 } : {}), ...(loin && lancer ? { j: 1 } : {}) };
+        if (Object.keys(r).length > 1) v.push(r);
+      }
+      return { n: a.nom, v, ...(lancer ? { l: 1 } : {}) };
+    });
+    return { armes, bloc: neutre ? `Tu es ${neutre.toLowerCase()} : tu ne peux pas attaquer.` : "", fini: !!t && (t.attaques || 0) + 1 > Combat.attaquesPermises(f.nom), reste: t ? Grille.resteDeplacement(f.nom) : Grille.vitesse(f.nom) };
+  },
+  // Refait seulement quand un pion, un état ou l'équipement a changé (les lignes de vue sont longues à calculer)
+  vueCombat(f) {
+    const { nom, positions } = Grille.carte(), sig = JSON.stringify([nom, (positions || []).map(p => [p.nom, p.x, p.y]), Partie.d.round, (Partie.d.ennemis || []).map(e => [e.nom, e.pv > 0, e.etats]), (Partie.d.fiches || []).map(g => [g.nom, g.pv > 0, g.etats]), f.inventaire, f.caracs, f.niveau, Combat.tourEnCours(f.nom), Grille.resteDeplacement(f.nom), Grille.aDisposition(nom) ? Grille.terrain(nom).etat.portes : 0]);
+    const c = (this.cacheCombat ||= {})[f.nom]; if (c?.sig === sig) return c.vue;
+    const cibles = this.vueCibles(f), vue = { cibles, armes: this.vueArmes(f, cibles) };
+    this.cacheCombat[f.nom] = { sig, vue }; return vue;
+  },
+  // Tous les noms de sorts du jeu : pour dire « ce sort n'est pas dans ta liste »
+  nomsSorts() { return (this._noms ||= SORTS_SRD.map(s => s.nom).join("|")); },
+
   // ---------- Fiche telle que l'affiche le téléphone (tout est déjà calculé ici) ----------
   vueFiche(f) {
     const mod = c => modificateur(f.caracs?.[c] ?? 10), bm = bonusMaitrise(+f.niveau || 1), inv = (f.inventaire || []).map(String);
@@ -285,6 +352,8 @@ const Telephones = {
       sac: { ...sac, po: +f.po || 0, charge: f.caracs ? capaciteCharge(f) : 0 },
       talents: { capacites: (f.capacites || []).map(c => { const [n, ...r] = String(c).split(/\s+—\s+|\s*:\s+/); return { nom: n, desc: r.join(" : ") }; }), langues: (f.langues || []).map(String), maitrises: f.caracs && f.classe ? (({ armes, armures }) => ({ armes: armes.join(", "), armures: armures.join(", ") || "aucune" }))(maitrisesFiche(f)) : null,
         sens: f.sens || "", resistances: (f.resistances || []).join(", "), apparence: f.apparence || "", trait: f.trait || "", passe: f.passe || "" },
+      ...(f.caracs ? this.vueCombat(f) : { cibles: null, armes: null }),
+      magie: f.caracs ? this.vueMagie(f) : null,
       idees: suggestionsPour(Partie.d.dernier?.aides, f.nom).map(sansEmoji),
     };
   },
