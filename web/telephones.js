@@ -1,0 +1,228 @@
+// Téléphones des joueurs (page compagnon.html), reliés par une base Firebase Realtime Database (REST, sans bibliothèque).
+// La TV publie les fiches et dit qui doit écrire ; chaque téléphone envoie l'action de son personnage.
+// Rien n'est dans GitHub : l'adresse de la base et le code secret de la table restent dans la TV (Réglages) et dans le code QR.
+const Telephones = {
+  n: 0, minuteries: [], sources: [], publie: {}, vus: {}, traites: {}, presences: {}, cle: null, erreur: "", dernierOk: 0,
+
+  // ---------- Adresse et code secret ----------
+  // « table-dnd-1a2b3 », « table-dnd-1a2b3-default-rtdb.firebaseio.com » ou l'adresse complète → https://…  (null si ce n'est pas Firebase)
+  normaliser(v) {
+    let t = String(v || "").trim().replace(/^["']|["']$/g, "").replace(/\s/g, "");
+    if (!t) return null;
+    if (/^http:\/\/localhost:\d+$/.test(t) && location.hostname === "localhost") return t;   // tests sur le PC
+    t = t.replace(/^https?:\/\//i, "").replace(/\/.*$/, "").toLowerCase();
+    if (/^[a-z0-9-]+$/.test(t)) t = `${t}${/-default-rtdb$/.test(t) ? "" : "-default-rtdb"}.firebaseio.com`;
+    return /^[a-z0-9-]+(\.firebaseio\.com|\.[a-z0-9-]+\.firebasedatabase\.app)$/.test(t) ? `https://${t}` : null;
+  },
+  base() { return this.normaliser(Reglages.lire().firebase); },
+  // 26 lettres et chiffres au hasard : impossible à deviner, c'est la clé de la table
+  code(nouveau = false) {
+    const r = Reglages.lire();
+    if (r.codeTable && !nouveau) return r.codeTable;
+    const a = "abcdefghjkmnpqrstuvwxyz23456789";
+    const code = [...crypto.getRandomValues(new Uint8Array(26))].map(x => a[x % a.length]).join("");
+    Reglages.ecrire({ ...Reglages.lire(), codeTable: code });
+    return code;
+  },
+  url(chemin = "") { return `${this.base()}/tables/${this.code()}${chemin ? "/" + chemin : ""}.json`; },
+  lien() {
+    const page = new URL("compagnon.html", location.href.split(/[?#]/)[0]);
+    return `${page.href}#t=${this.code()}&b=${encodeURIComponent(this.base().replace(/^https:\/\//, ""))}`;
+  },
+  async ecrire(chemin, valeur, methode = "PUT") {
+    const r = await fetch(this.url(chemin) + "?print=silent", { method: methode, body: JSON.stringify(valeur ?? null) });
+    if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? "accès refusé : les règles de la base ne sont pas les bonnes" : r.status === 404 ? "base introuvable : vérifie l'adresse" : `erreur ${r.status}`);
+    this.dernierOk = Date.now(); this.erreur = "";
+  },
+  // Suit un endroit de la base en direct ; rappel(donnees) à chaque changement. Se reconnecte tout seul.
+  ecouter(chemin, rappel) {
+    let arbre = null, src = null, vie = 0, arret = false;
+    const poser = (racine, chem, v) => {
+      const p = chem.split("/").filter(Boolean);
+      if (!p.length) return v;
+      const o = racine && typeof racine === "object" ? racine : {};
+      let x = o;
+      p.slice(0, -1).forEach(k => { x = x[k] = x[k] && typeof x[k] === "object" ? x[k] : {}; });
+      if (v === null) delete x[p[p.length - 1]]; else x[p[p.length - 1]] = v;
+      return o;
+    };
+    const ouvrir = () => {
+      if (arret) return;
+      try { src?.close(); } catch {}
+      vie = Date.now(); src = new EventSource(this.url(chemin));
+      const recu = patch => ev => {
+        vie = Date.now(); this.dernierOk = Date.now();
+        let m; try { m = JSON.parse(ev.data); } catch { return; }
+        if (patch) Object.entries(m.data || {}).forEach(([k, v]) => { arbre = poser(arbre, `${m.path}/${k}`, v); });
+        else arbre = poser(arbre, m.path, m.data);
+        try { rappel(arbre || {}); } catch (e) { console.warn("Téléphones :", e); }
+      };
+      src.addEventListener("put", recu(false)); src.addEventListener("patch", recu(true));
+      src.addEventListener("keep-alive", () => { vie = Date.now(); });
+      src.addEventListener("cancel", () => { this.erreur = "accès refusé : les règles de la base ne sont pas les bonnes"; });
+    };
+    ouvrir();
+    const garde = setInterval(() => { if (Date.now() - vie > 70000 || src?.readyState === 2) ouvrir(); }, 5000);
+    this.sources.push({ fermer: () => { arret = true; clearInterval(garde); try { src?.close(); } catch {} } });
+  },
+
+  // ---------- Marche / arrêt ----------
+  actif() { return this.sources.length > 0; },
+  arreter() { this.sources.forEach(s => s.fermer()); this.minuteries.forEach(clearInterval); Object.assign(this, { sources: [], minuteries: [], publie: {}, vus: {}, cle: null }); },
+  demarrer() {
+    this.arreter();
+    if (!this.base()) return;
+    // (la première réponse contient les anciens signes de vie : on les note sans croire que ces téléphones sont là)
+    let premier = true;
+    this.ecouter("presence", p => { for (const [k, v] of Object.entries(p)) if (v && this.presences[k] !== v.t) { this.presences[k] = v.t; if (!premier) this.vus[k] = Date.now(); } premier = false; });
+    this.ecouter("actions", a => { this.recues = a; this.traiter(); });
+    this.minuteries.push(setInterval(() => { this.publierPhase(); this.traiter(); }, 700), setInterval(() => this.publierFiches(), 2500));
+    this.publierFiches();
+  },
+  // Personnage tenu par un téléphone (signe de vie depuis moins de 5 minutes)
+  connecte(nom) { return !!nom && Date.now() - (this.vus[this.cleDe(nom)] || 0) < 300000; },
+  nombre() { return pjNoms().filter(n => this.connecte(n)).length; },
+  cleDe(nom) { return sansAccentsMJ(nom).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "perso"; },
+
+  // ---------- Qui doit écrire ? ----------
+  phase() {
+    const d = Partie.d, noms = pjNoms(), cles = l => l.map(n => this.cleDe(n)), combat = Combat.vivants().length > 0;
+    const dire = (mode, msg, pour = [], x = {}) => ({ id: `${Partie.id || 0}-${d?.tours || 0}-${this.n}-${mode}-${pour.length === 1 ? cles(pour)[0] : ""}`, mode, msg, pour: cles(pour), faits: [], combat, ...x });
+    if (!d || !(d.fiches || []).length) return dire("attente", "La partie n'a pas encore commencé.");
+    if (enPause || ["ecranAccueil", "ecranGroupe", "ecranOptions", "ecranFin", "ecranCampagnes"].some(ouvert)) return dire("attente", "La partie est en pause.");
+    // Tour de table : chacun écrit en secret, tout part ensemble
+    if (tdt.actif) return dire("table", "Que fais-tu ? Tout le monde écrit en même temps, en secret.", tdt.ordre, { faits: cles(tdt.ordre.filter(n => n in tdt.actions)) });
+    if (occupe) return dire("attente", "Le Maître du Jeu raconte…");
+    if (suiteTour) return $("recit").querySelector(".reactions-pj button") ? dire("attente", "Une réaction est possible : choisissez sur la TV.") : dire("continuer", "Regardez les dés sur la TV.", noms);
+    if (guide.jets.some(j => !j.resultat) || animationDe) return dire("attente", "🎲 Les dés roulent sur la TV.");
+    const actifs = pjActifs(), tour = d.dernier?.aides?.tour || "", vise = actifs.find(n => memeNom(n, tour));
+    if (vise) return dire("tour", combat ? "C'est ton tour de combat !" : "Le Maître du Jeu s'adresse à toi.", [vise], { tour: vise });
+    if (combat && tour && !/^(groupe|tous|tout le monde)$/i.test(tour)) return dire("attente", `Tour de ${tour}.`);
+    return dire("libre", "Le premier qui envoie son action la joue.", actifs);
+  },
+  async publierPhase() {
+    if (this.enEcriture || Date.now() < (this.pauseJusqua || 0)) return;
+    const p = this.phase();
+    // Dernier récit du MJ, pour le relire sur le téléphone (jamais avant que la TV l'affiche)
+    const recit = (Partie.d?.dernier?.segments || []).map(s => s.texte).join("\n").slice(0, 2500);
+    const persos = (Partie.d?.fiches || []).map(f => ({ cle: this.cleDe(f.nom), nom: f.nom, classe: `${f.classe || ""}${f.niveau ? ` · niv. ${f.niveau}` : ""}`, couleur: couleurJoueur(f.nom) }));
+    const etat = { phase: p, recit, persos, titre: Partie.d?.titre || "" };
+    const change = Object.fromEntries(Object.entries(etat).filter(([k, v]) => JSON.stringify(v) !== this.publie["e:" + k]));
+    if (!Object.keys(change).length) return;
+    this.enEcriture = true;
+    try { await this.ecrire("etat", change, "PATCH"); Object.entries(change).forEach(([k, v]) => { this.publie["e:" + k] = JSON.stringify(v); }); }
+    catch (e) { this.erreur = /fetch|Load failed|Network/i.test(e.message) ? "base injoignable (Internet ?)" : e.message; this.pauseJusqua = Date.now() + 5000; }
+    finally { this.enEcriture = false; }
+  },
+  async publierFiches() {
+    if (this.enFiches || Date.now() < (this.pauseJusqua || 0) || !Partie.d) return;
+    this.enFiches = true;
+    try {
+      // Autre campagne : on repart de zéro (les fiches de l'ancienne disparaissent des téléphones)
+      if (this.cle !== Partie.id) { await this.ecrire("", { fiches: null, actions: null }, "PATCH"); this.cle = Partie.id; this.publie = {}; this.traites = {}; }
+      for (const f of Partie.d.fiches || []) {
+        if (!f.nom) continue;
+        const k = this.cleDe(f.nom), vue = this.vueFiche(f);
+        const change = Object.fromEntries(Object.entries(vue).filter(([s, v]) => JSON.stringify(v) !== this.publie[`${k}:${s}`]));
+        if (!Object.keys(change).length) continue;
+        await this.ecrire(`fiches/${k}`, change, "PATCH");
+        Object.entries(change).forEach(([s, v]) => { this.publie[`${k}:${s}`] = JSON.stringify(v); });
+      }
+    } catch (e) { this.erreur = /fetch|Load failed|Network/i.test(e.message) ? "base injoignable (Internet ?)" : e.message; this.pauseJusqua = Date.now() + 5000; }
+    finally { this.enFiches = false; }
+  },
+
+  // ---------- Actions reçues ----------
+  // Texte d'un joueur : sans crochets (blocs du MJ) ni « ; Nom : » (tour de table), 500 caractères au plus
+  propre(t) { return String(t || "").replace(/[\[\]{}⟦⟧⟪⟫]/g, "").replace(/;/g, ",").replace(/\s+/g, " ").trim().slice(0, 500); },
+  traiter() {
+    for (const [k, a] of Object.entries(this.recues || {})) {
+      if (!a || !a.ts || this.traites[k] === a.ts) continue;
+      const ph = this.phase();
+      if (a.phase !== ph.id || !ph.pour.includes(k)) { if (a.phase !== ph.id && ph.mode !== "attente") this.traites[k] = a.ts; continue; }
+      const nom = pjNoms().find(n => this.cleDe(n) === k), texte = this.propre(a.texte);
+      if (!nom) continue;
+      this.traites[k] = a.ts; this.vus[k] = Date.now();
+      if (ph.mode === "continuer") { if (a.type === "continuer") { this.n++; continuerTour(); } return; }
+      if (a.type !== "passer" && a.type !== "fin" && !texte) continue;
+      if (ph.mode === "table") {
+        // La TV dit seulement que le joueur est prêt, jamais ce qu'il a écrit
+        tdt.actions[nom] = a.type === "passer" ? null : texte;
+        statut(`📱 ${echapper(nom)} est prêt.`);
+        const reste = tdt.ordre.filter(n => !(n in tdt.actions));
+        if (!reste.length) { this.n++; envoyerTdt(); return; }
+        if (memeNom(orateur || "", nom)) choisirOrateur(reste.find(n => !this.connecte(n)) || reste[0]);
+        afficherGuide(Partie.d.dernier?.aides);
+        continue;
+      }
+      this.n++; choisirOrateur(nom);
+      envoyer(a.type === "fin" ? `${nom} finit son tour.` : texte, "suggestion");
+      return;
+    }
+  },
+
+  // ---------- Fiche telle que l'affiche le téléphone (tout est déjà calculé ici) ----------
+  vueFiche(f) {
+    const mod = c => modificateur(f.caracs?.[c] ?? 10), bm = bonusMaitrise(+f.niveau || 1), inv = (f.inventaire || []).map(String);
+    const sauv = c => { const l = (f.sauvegardes || []).find(x => sansAccentsMJ(x).startsWith(sansAccentsMJ(NOMS_CARACS[c]))); const m = l && String(l).match(/([+\-−])\s*(\d+)/); return { b: m ? (m[1] === "+" ? 1 : -1) * +m[2] : mod(c), m: !!l }; };
+    const attaques = f.caracs ? attaquesFiche(f) : [], lanceurs = f.caracs ? lanceursFiche(f) : [], emp = Combat.lireEmplacements(f);
+    const prepares = (f.sortsPrepares || []).map(x => sansAccentsMJ(nomSort(x))), prepare = f.caracs && infoPreparation(f);
+    const sorts = (f.sorts || []).map(x => {
+      const nom = nomSort(x), s = Combat.sort(nom), l = s ? Combat.lanceur(f, s) : null, tour = /tour de magie|sort mineur/i.test(String(x));
+      const niveau = s ? s.niveau : tour ? 0 : +((String(x).match(/niv(?:eau|\.)?\s*(\d)/i) || [])[1] || 1);
+      return { nom, niveau, texte: s?.texte || DESC_SORTS[nom] || String(x).split(" — ")[1] || "", temps: s?.temps || "", portee: s?.portee || "", duree: s?.duree || "", comp: s?.composantes || "", ecole: s?.ecole || "", rituel: !!s?.rituel, conc: !!s?.concentration,
+        degats: s?.degats ? `${Combat.desDuSort(s, s.niveau, f) || s.degats.des} ${s.degats.type || ""}`.trim() : "", jet: s?.attaque && l ? `${signe(l.attaque)} pour toucher` : s?.sauvegarde && l ? `Sauvegarde de ${s.sauvegarde}, DD ${l.dd}` : "",
+        prepare: !prepare || niveau === 0 || !prepares.length || prepares.includes(sansAccentsMJ(nom)) };
+    }).sort((a, b) => a.niveau - b.niveau || a.nom.localeCompare(b.nom, "fr"));
+    // Inventaire : armes, armures et boucliers, le reste
+    const porte = f.caracs ? penalitesArmure(f) : {}, simple = o => o.replace(/([a-zà-ÿ]{3,})s\b/gi, "$1");
+    const sac = { armes: [], armures: [], objets: [] };
+    for (const o of inv) {
+      const morceaux = /bouclier/i.test(o) && armeDans(o) ? o.split(/\s+et\s+/) : [o];
+      for (const m of morceaux) {
+        const arme = armeDans(m) || armeDans(simple(m)), bouclier = /\bbouclier\b/i.test(m), armure = !bouclier && armureNommee(m), nom = m.charAt(0).toUpperCase() + m.slice(1);
+        if (arme) { const a = attaques.find(x => x.nom === arme.nom); sac.armes.push({ nom, info: a ? `${signe(a.attaque)} pour toucher · ${a.degats} ${a.type}${a.deuxMains ? ` (${a.deuxMains} à deux mains)` : ""}` : "", desc: descObjet(m) }); }
+        else if (armure || bouclier) sac.armures.push({ nom, porte: bouclier ? !!porte.bouclier : porte.armure?.objet === o, desc: descObjet(m) });
+        else sac.objets.push({ nom, desc: descObjet(m) });
+      }
+    }
+    return {
+      entete: { nom: f.nom, sous: [f.peuple, `${f.classe || ""}${f.sousClasse ? ` (${f.sousClasse})` : ""} niveau ${f.niveau || 1}`, f.historique, f.alignement].filter(Boolean).join(" · "), classe: sansAccentsMJ(f.classe || "").split(" ")[0],
+        pv: f.pv ?? 0, pvMax: f.pvMax || 0, pvTemp: f.pvTemp || 0, ca: (f.caracs && caDepuisFiche(f)) || f.ca || 10, initiative: f.caracs ? signe(bonusTestFiche(f, "initiative").bonus) : "", vitesse: metresTexte(Grille.vitesse(f.nom) ?? 9), maitrise: `+${bm}`,
+        etats: (f.etats || []).map(String), mort: f.jetsMort ? `${f.jetsMort.succes} succès, ${f.jetsMort.echecs} échecs` : "", inspiration: !!f.inspiration, couleur: couleurJoueur(f.nom) },
+      stats: { caracs: f.caracs ? CARACS.map(c => ({ n: NOMS_CARACS[c], v: f.caracs[c] ?? 10, m: signe(mod(c)), s: signe(sauv(c).b), sm: sauv(c).m })) : [],
+        competences: f.caracs ? Object.keys(COMP_CARAC).sort((a, b) => a.localeCompare(b, "fr")).map(c => ({ n: c, c: NOMS_CARACS[COMP_CARAC[c]], b: signe(bonusTestFiche(f, c)?.bonus ?? mod(COMP_CARAC[c])), m: (f.competences || []).some(x => sansAccentsMJ(x).startsWith(sansAccentsMJ(c))), e: (f.competences || []).some(x => sansAccentsMJ(x).startsWith(sansAccentsMJ(c)) && /expertise/i.test(x)), d: DESC_COMPETENCES[c] || "" })) : [],
+        passive: f.perceptionPassive || 10 + (bonusTestFiche(f, "Perception")?.bonus ?? mod("SAG")), desVie: f.desVie || "", xp: f.xp ?? "" },
+      combat: { attaques: attaques.map(a => ({ nom: a.nom, info: `${signe(a.attaque)} pour toucher`, degats: `${a.degats} ${a.type}${a.deuxMains ? ` (${a.deuxMains} à deux mains)` : ""}`, non: !a.maitrisee })),
+        lanceurs: lanceurs.map(l => ({ classe: l.classe, carac: NOMS_CARACS[l.carac], dd: l.dd, attaque: signe(l.attaque) })), aPreparer: prepare ? prepare.nombre : 0,
+        emplacements: [...Object.entries(emp.niveaux || {}).map(([n, x]) => ({ n: `Niveau ${n}`, reste: x.reste, max: x.max })), ...(emp.pacte ? [{ n: `Pacte (niveau ${emp.pacte.niveau})`, reste: emp.pacte.reste, max: emp.pacte.max }] : [])],
+        ressources: Object.entries(f.ressources || {}).map(([n, r]) => ({ n, reste: r.reste, max: r.max, r: r.recharge || "" })), sorts },
+      sac: { ...sac, po: +f.po || 0, charge: f.caracs ? capaciteCharge(f) : 0 },
+      talents: { capacites: (f.capacites || []).map(c => { const [n, ...r] = String(c).split(/\s+—\s+|\s*:\s+/); return { nom: n, desc: r.join(" : ") }; }), langues: (f.langues || []).map(String), maitrises: f.caracs && f.classe ? (({ armes, armures }) => ({ armes: armes.join(", "), armures: armures.join(", ") || "aucune" }))(maitrisesFiche(f)) : null,
+        sens: f.sens || "", resistances: (f.resistances || []).join(", "), apparence: f.apparence || "", trait: f.trait || "", passe: f.passe || "" },
+      idees: suggestionsPour(Partie.d.dernier?.aides, f.nom).map(sansEmoji),
+    };
+  },
+
+  // ---------- Test (Réglages) ----------
+  async tester() {
+    if (!this.base()) return { ok: false, texte: "Adresse non reconnue. Exemple : table-dnd-1a2b3-default-rtdb.firebaseio.com" };
+    try {
+      const jeton = String(Date.now());
+      await this.ecrire("test", jeton);
+      const lu = await fetch(this.url("test")).then(r => r.json());
+      if (lu !== jeton) return { ok: false, texte: "La base répond mal : réessaie." };
+      await this.ecrire("test", null);
+      // La liste des tables ne doit pas être lisible : sinon n'importe qui trouverait le code
+      const ouverte = await fetch(`${this.base()}/tables.json?shallow=true`).then(r => r.ok).catch(() => false);
+      return ouverte ? { ok: true, alerte: true, texte: "La connexion marche, mais la base est ouverte à tous : colle les règles de sécurité dans Firebase (onglet Règles)." } : { ok: true, texte: "Connexion et règles de sécurité : tout est bon." };
+    } catch (e) { return { ok: false, texte: /fetch|Load failed|Network/i.test(e.message) ? "Base injoignable : vérifie l'adresse et Internet." : e.message.charAt(0).toUpperCase() + e.message.slice(1) }; }
+  },
+  // Dessin du code QR (fond blanc, noir pur : lisible de loin par un téléphone)
+  dessinerQR(canvas, taille = 640) {
+    const q = qrcode(0, "M"); q.addData(this.lien()); q.make();
+    const n = q.getModuleCount(), m = 4, pas = Math.floor(taille / (n + 2 * m)), t = pas * (n + 2 * m), x = canvas.getContext("2d");
+    canvas.width = canvas.height = t; x.fillStyle = "#fff"; x.fillRect(0, 0, t, t); x.fillStyle = "#000";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) x.fillRect((c + m) * pas, (r + m) * pas, pas, pas);
+  },
+};

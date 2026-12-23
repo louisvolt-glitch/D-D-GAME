@@ -1,0 +1,17 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "tables": {
+      "$code": {
+        ".read": "$code.length >= 20",
+        ".write": "$code.length >= 20",
+        "actions": {
+          "$perso": {
+            "texte": { ".validate": "newData.isString() && newData.val().length <= 600" }
+          }
+        }
+      }
+    }
+  }
+}

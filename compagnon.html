@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#17110c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Table D&amp;D">
+<meta name="robots" content="noindex">
+<title>Table D&amp;D — Ma fiche</title>
+<style>
+  :root { --or:#d8b25a; --fond:#17110c; --panneau:#231b14; --panneau2:#2d231a; --texte:#f1e8d8; --doux:#b3a48d; --bord:#4a3c2b; --rouge:#e0675a; --vert:#6fbf73; --j:#d8b25a; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html, body { margin:0; background:var(--fond); color:var(--texte); font:17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { min-height:100dvh; display:flex; flex-direction:column; }
+  h1, h2, h3 { font-family:Georgia, "Times New Roman", serif; line-height:1.2; margin:0; }
+  h2 { font-size:1.15rem; color:var(--or); margin:1.5rem 0 .6rem; } main > h2:first-child { margin-top:.2rem; }
+  button, textarea { font:inherit; color:inherit; } button { cursor:pointer; }
+  :focus-visible { outline:3px solid var(--or); outline-offset:2px; }
+  header { position:sticky; top:0; z-index:5; background:#1d1610; border-bottom:2px solid var(--j); padding:calc(.6rem + env(safe-area-inset-top)) 1rem .65rem; }
+  .ligne1 { display:flex; align-items:center; gap:.7rem; }
+  .ligne1 img { width:42px; height:42px; object-fit:contain; }
+  .ligne1 .noms { flex:1; min-width:0; } .ligne1 h1 { font-size:1.3rem; color:var(--j); } .ligne1 .sous { font-size:.8rem; color:var(--doux); }
+  .changer { background:none; border:1px solid var(--bord); border-radius:8px; padding:.45rem .7rem; font-size:.85rem; color:var(--doux); min-height:44px; }
+  .pv { position:relative; height:26px; margin:.55rem 0; border-radius:13px; background:#0d0906; overflow:hidden; }
+  .pv span { position:absolute; inset:0 auto 0 0; background:var(--vert); transition:width .4s; } .pv.moyen span { background:#d59b36; } .pv.bas span { background:var(--rouge); }
+  .pv b { position:absolute; inset:0; display:grid; place-items:center; font-size:.85rem; text-shadow:0 1px 3px #000, 0 0 2px #000; }
+  .chiffres { display:flex; justify-content:space-between; gap:.4rem; font-size:.78rem; color:var(--doux); } .chiffres b { color:var(--texte); font-size:1.02rem; margin-left:.2rem; }
+  .etats { margin-top:.4rem; font-size:.82rem; color:#ffcf9b; }
+  main { flex:1; width:100%; max-width:640px; margin:0 auto; padding:1rem 1rem calc(5.8rem + env(safe-area-inset-bottom)); }
+  nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(5, 1fr); background:#1d1610; border-top:1px solid var(--bord); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { background:none; border:0; border-top:3px solid transparent; padding:.5rem 0 .55rem; font-size:.74rem; color:var(--doux); min-height:58px; } nav button i { display:block; font-style:normal; font-size:1.35rem; line-height:1.25; }
+  nav button.actif { color:var(--or); border-top-color:var(--or); } nav button.appel { color:#fff; background:#5a2f1b; }
+  .carte { background:var(--panneau); border:1px solid var(--bord); border-radius:12px; padding:.8rem .95rem; margin-bottom:.6rem; }
+  .carte .t { display:flex; justify-content:space-between; gap:.7rem; align-items:baseline; font-weight:600; } .carte .t small, .doux { color:var(--doux); font-weight:400; font-size:.86rem; }
+  .carte .d { white-space:pre-line; color:var(--doux); font-size:.92rem; margin-top:.25rem; } .fort { color:var(--or); font-weight:600; white-space:nowrap; }
+  details.carte { padding:0; } details.carte > summary { list-style:none; padding:.8rem .95rem; cursor:pointer; min-height:48px; } details.carte > summary::-webkit-details-marker { display:none; }
+  details.carte > div { padding:0 .95rem .9rem; } details.carte p { margin:.5rem 0; }
+  .etiq { display:inline-block; font-size:.74rem; border:1px solid var(--bord); border-radius:6px; padding:.05rem .4rem; color:var(--doux); margin-left:.35rem; font-weight:400; white-space:nowrap; } .etiq.or { color:var(--or); border-color:#7c6430; }
+  .appel-bloc { border:2px solid var(--j); background:var(--panneau2); border-radius:14px; padding:1rem; } .appel-bloc h3 { font-size:1.35rem; } .appel-bloc p { margin:.35rem 0 .8rem; color:var(--doux); }
+  textarea { width:100%; min-height:7.2rem; background:#0f0b08; border:1px solid var(--bord); border-radius:10px; padding:.75rem .8rem; resize:vertical; font-size:1.05rem; }
+  .btn { width:100%; min-height:52px; border-radius:12px; border:1px solid var(--bord); background:var(--panneau2); padding:.7rem 1rem; margin-top:.6rem; font-weight:600; }
+  .btn.p { background:var(--or); color:#1c1409; border-color:var(--or); } .btn:disabled { opacity:.45; }
+  .idees { display:flex; flex-wrap:wrap; gap:.5rem; } .idees button { background:var(--panneau); border:1px solid var(--bord); border-radius:20px; padding:.55rem .9rem; min-height:44px; text-align:left; font-size:.94rem; }
+  .prets { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.8rem; } .prets span { padding:.25rem .65rem; border-radius:14px; background:#0f0b08; font-size:.86rem; color:var(--doux); } .prets .ok { color:var(--vert); }
+  .caracs { display:grid; grid-template-columns:repeat(3, 1fr); gap:.55rem; } .caracs div { background:var(--panneau); border:1px solid var(--bord); border-radius:12px; padding:.55rem .3rem; text-align:center; }
+  .caracs small { display:block; font-size:.76rem; color:var(--doux); } .caracs b { font-size:1.75rem; line-height:1.15; display:block; font-family:Georgia, serif; } .caracs em { font-style:normal; font-size:.76rem; color:var(--doux); } .caracs em.m { color:var(--or); }
+  .comp { display:flex; align-items:center; gap:.7rem; padding:.55rem .2rem; border-bottom:1px solid #33281d; } .comp .pt { width:12px; height:12px; border-radius:50%; border:2px solid var(--doux); flex:none; } .comp.m .pt { background:var(--or); border-color:var(--or); } .comp.e .pt { box-shadow:0 0 0 3px #7c6430; }
+  .comp .nn { flex:1; } .comp .nn small { display:block; color:var(--doux); font-size:.8rem; } .comp b { font-size:1.15rem; }
+  .places { display:flex; justify-content:space-between; align-items:center; padding:.3rem 0; } .ronds { letter-spacing:.2rem; color:var(--or); font-size:1.15rem; }
+  .persos button { width:100%; display:flex; justify-content:space-between; align-items:center; gap:1rem; text-align:left; padding:1rem; margin-bottom:.7rem; min-height:64px; border-radius:14px; border:1px solid var(--bord); border-left:6px solid var(--c); background:var(--panneau); font-size:1.15rem; font-weight:600; } .persos small { font-weight:400; color:var(--doux); font-size:.88rem; }
+  .bandeau { position:sticky; top:0; z-index:9; background:#7a2d22; text-align:center; font-size:.86rem; padding:.4rem; } [hidden] { display:none !important; }
+  .recit { white-space:pre-line; font-family:Georgia, serif; font-style:italic; }
+  @media (prefers-reduced-motion:no-preference) { nav button.appel i { animation:bat 1.2s infinite; } @keyframes bat { 50% { transform:scale(1.25); } } }
+</style>
+</head>
+<body>
+<div class="bandeau" id="bandeau" role="status" hidden>Connexion à la table…</div>
+<header id="tete" hidden></header>
+<main id="page"></main>
+<nav id="nav" hidden></nav>
+<script>
+"use strict";
+const $ = id => document.getElementById(id), esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const garder = { lire: k => { try { return localStorage.getItem("dnd_tel_" + k); } catch { return null; } }, ecrire: (k, v) => { try { v == null ? localStorage.removeItem("dnd_tel_" + k) : localStorage.setItem("dnd_tel_" + k, v); } catch {} } };
+
+// ---------- Lien du code QR : code secret de la table et adresse de la base (Firebase seulement) ----------
+const params = new URLSearchParams(location.hash.slice(1));
+let code = (params.get("t") || garder.lire("code") || "").replace(/[^a-z0-9]/g, ""), hote = params.get("b") || garder.lire("base") || "";
+const LOCAL = location.hostname === "localhost" && /^http:\/\/localhost:\d+$/.test(hote);
+const valide = code.length >= 20 && (LOCAL || /^[a-z0-9-]+(\.firebaseio\.com|\.[a-z0-9-]+\.firebasedatabase\.app)$/.test(hote));
+if (valide) { garder.ecrire("code", code); garder.ecrire("base", hote); }
+const url = c => `${LOCAL ? hote : "https://" + hote}/tables/${code}/${c}.json`;
+const ecrire = async (c, v) => { const r = await fetch(url(c) + "?print=silent", { method: "PUT", body: JSON.stringify(v) }); if (!r.ok) throw new Error(r.status); };
+
+function ecouter(chemin, rappel) {
+  let arbre = null, src, vie = 0, fini = false;
+  const poser = (racine, chem, v) => {
+    const p = chem.split("/").filter(Boolean); if (!p.length) return v;
+    const o = racine && typeof racine === "object" ? racine : {}; let x = o;
+    p.slice(0, -1).forEach(k => { x = x[k] = x[k] && typeof x[k] === "object" ? x[k] : {}; });
+    if (v === null) delete x[p.at(-1)]; else x[p.at(-1)] = v; return o;
+  };
+  const ouvrir = () => {
+    if (fini) return; try { src?.close(); } catch {}
+    vie = Date.now(); src = new EventSource(url(chemin));
+    const recu = patch => ev => { vie = Date.now(); enLigne(true); let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (patch) Object.entries(m.data || {}).forEach(([k, v]) => { arbre = poser(arbre, m.path + "/" + k, v); }); else arbre = poser(arbre, m.path, m.data);
+      rappel(arbre || {}); };
+    src.addEventListener("put", recu(false)); src.addEventListener("patch", recu(true)); src.addEventListener("keep-alive", () => { vie = Date.now(); enLigne(true); });
+    src.onerror = () => enLigne(false);
+  };
+  ouvrir();
+  const garde = setInterval(() => { if (Date.now() - vie > 70000 || src.readyState === 2) ouvrir(); }, 5000);
+  const retour = () => { if (!document.hidden && (src.readyState !== 1 || Date.now() - vie > 40000)) ouvrir(); };
+  document.addEventListener("visibilitychange", retour); addEventListener("online", ouvrir);
+  return () => { fini = true; clearInterval(garde); src.close(); document.removeEventListener("visibilitychange", retour); removeEventListener("online", ouvrir); };
+}
+let minuterieLigne = null;
+function enLigne(oui) { clearTimeout(minuterieLigne); if (oui) $("bandeau").hidden = true; else minuterieLigne = setTimeout(() => { $("bandeau").textContent = "Connexion perdue, on réessaie…"; $("bandeau").hidden = false; }, 4000); }
+
+// ---------- État ----------
+let etat = {}, fiche = {}, moi = garder.lire("perso:" + code), onglet = "action", stopFiche = null, envoye = null, brouillon = garder.lire("brouillon") || "", derniereAlerte = "", ouverts = new Set();
+const moiMeme = () => (etat.persos || []).find(p => p.cle === moi);
+const ONGLETS = [["action", "✍️", "Action"], ["combat", "⚔️", "Attaques"], ["sac", "🎒", "Inventaire"], ["stats", "📊", "Stats"], ["talents", "⭐", "Talents"]];
+
+function choisir(cle) {
+  moi = cle; garder.ecrire("perso:" + code, cle); fiche = {}; envoye = null; stopFiche?.(); stopFiche = null;
+  if (cle) { stopFiche = ecouter("fiches/" + cle, f => { fiche = f; dessiner(); }); signe(); veiller(); onglet = "action"; }
+  dessiner(true);
+}
+const signe = () => { if (moi && !document.hidden) ecrire("presence/" + moi, { t: { ".sv": "timestamp" } }).catch(() => {}); };
+let verrou = null; const veiller = async () => { try { verrou = await navigator.wakeLock?.request("screen"); } catch {} };   // l'écran reste allumé
+document.addEventListener("visibilitychange", () => { if (!document.hidden && moi) { signe(); veiller(); } });
+
+const demande = () => { const p = etat.phase; return !!(p && moi && (p.pour || []).includes(moi) && ["table", "tour", "libre", "continuer"].includes(p.mode)); };
+const dejaEnvoye = () => { const p = etat.phase; return !!(p && ((p.faits || []).includes(moi) || envoye?.phase === p.id)); };
+
+async function envoyer(type, texte = "") {
+  const p = etat.phase; if (!p) return;
+  const a = { phase: p.id, type, texte: texte.slice(0, 500), ts: Date.now() };
+  envoye = { phase: p.id, type, texte: a.texte }; dessiner(true);
+  try { await ecrire("actions/" + moi, a); if (type === "action") { brouillon = ""; garder.ecrire("brouillon", null); } }
+  catch { envoye = null; if (texte) brouillon = texte; dessiner(true); $("bandeau").textContent = "Envoi impossible : vérifie ta connexion et réessaie."; $("bandeau").hidden = false; }
+}
+function ajouter(t) { brouillon = (brouillon ? brouillon.trim() + " " : "") + t; garder.ecrire("brouillon", brouillon); envoye = dejaEnvoye() && etat.phase?.mode === "table" ? { ...envoye, modifier: true } : envoye; aller("action"); const z = $("texte"); if (z) { z.focus(); z.setSelectionRange(z.value.length, z.value.length); } }
+function aller(o) { onglet = o; dessiner(true); scrollTo(0, 0); }
+
+// ---------- Pages ----------
+const carte = (t, info, d, etiq = "") => `<div class="carte"><div class="t"><span>${esc(t)}${etiq}</span>${info ? `<small class="fort">${esc(info)}</small>` : ""}</div>${d ? `<div class="d">${esc(d)}</div>` : ""}</div>`;
+const vide = t => `<p class="doux">${t}</p>`;
+const pages = {
+  action() {
+    const p = etat.phase || {}, d = demande(), fait = d && dejaEnvoye() && !envoye?.modifier, combat = p.combat && p.mode === "tour", persos = etat.persos || [];
+    let h = "";
+    if (d && p.mode === "continuer") h += `<div class="appel-bloc"><h3>Regardez la TV</h3><p>${esc(p.msg)}</p><button class="btn p" data-a="continuer" ${envoye?.phase === p.id ? "disabled" : ""}>▶ Continuer</button></div>`;
+    else if (fait) h += `<div class="appel-bloc"><h3>✔ C'est envoyé</h3><p>${p.mode === "table" ? "On attend les autres. Personne ne voit ce que tu as écrit." : "Regarde la TV."}</p>${envoye?.texte ? `<div class="carte">${esc(envoye.texte)}</div>` : ""}${p.mode === "table" ? `<button class="btn" data-a="modifier">✏️ Changer mon action</button>` : ""}`
+      + `${p.mode === "table" ? `<div class="prets">${(p.pour || []).map(k => { const x = persos.find(y => y.cle === k), ok = (p.faits || []).includes(k) || k === moi; return `<span class="${ok ? "ok" : ""}">${ok ? "✔" : "…"} ${esc(x?.nom || k)}</span>`; }).join("")}</div>` : ""}</div>`;
+    else {
+      h += `<div class="appel-bloc" style="${d ? "" : "border-color:var(--bord)"}"><h3>${d ? (combat ? "⚔️ À toi !" : "À toi : que fais-tu ?") : "Patiente un peu"}</h3><p>${esc(d ? p.msg : p.msg && p.mode === "attente" ? p.msg : p.tour ? `C'est à ${p.tour}.` : "En attente de la table…")}${d ? "" : " Tu peux préparer ton action."}</p>
+        <textarea id="texte" maxlength="500" placeholder="Écris ce que fait ton personnage, ou ce qu'il dit…" aria-label="Mon action">${esc(brouillon)}</textarea>
+        <button class="btn p" data-a="envoyer" id="btnEnvoyer" ${d && brouillon.trim() ? "" : "disabled"}>${d ? "Envoyer" : "Ce n'est pas encore à toi"}</button>
+        ${d && p.mode === "table" ? `<button class="btn" data-a="passer">Je ne fais rien de particulier</button>` : ""}${d && combat ? `<button class="btn" data-a="fin">⏭️ Finir mon tour</button>` : ""}</div>`;
+      if ((fiche.idees || []).length) h += `<h2>Des idées pour toi</h2><div class="idees">${fiche.idees.map(i => `<button data-idee="${esc(i)}">${esc(i)}</button>`).join("")}</div>`;
+    }
+    if (etat.recit) h += `<h2>Dernier récit</h2><div class="carte recit">${esc(etat.recit)}</div>`;
+    return h;
+  },
+  combat() {
+    const c = fiche.combat || {}, sorts = c.sorts || [], niveaux = [...new Set(sorts.map(s => s.niveau))];
+    let h = `<h2>Attaques</h2>` + ((c.attaques || []).map(a => `<div class="carte"><div class="t"><span>${esc(a.nom)}</span><span class="fort">${esc(a.info)}</span></div><div class="d">${esc(a.degats)}${a.non ? " · arme non maîtrisée" : ""}</div><button class="btn" data-ajout="J'attaque avec : ${esc(a.nom.toLowerCase())}. Cible : ">Utiliser dans mon action</button></div>`).join("") || vide("Aucune attaque."));
+    if ((c.ressources || []).length) h += `<h2>Capacités à utiliser</h2><div class="carte">${c.ressources.map(r => `<div class="places"><span>${esc(r.n)}<br><small class="doux">revient après un repos ${esc(r.r)}</small></span><span class="fort">${r.max >= 99 ? "illimité" : `${r.reste} / ${r.max}`}</span></div>`).join("")}</div>`;
+    if (sorts.length || (c.emplacements || []).length) {
+      h += `<h2>Magie</h2>` + (c.lanceurs || []).map(l => `<div class="carte"><div class="t"><span>${esc(l.classe)}</span><small>${esc(l.carac)}</small></div><div class="d">Difficulté pour résister : <b class="fort">${l.dd}</b> · Pour toucher : <b class="fort">${esc(l.attaque)}</b></div></div>`).join("");
+      if ((c.emplacements || []).length) h += `<div class="carte">${c.emplacements.map(e => `<div class="places"><span>${esc(e.n)}</span><span class="ronds" role="img" aria-label="${e.reste} sur ${e.max}">${"●".repeat(e.reste)}${"○".repeat(Math.max(0, e.max - e.reste))}</span></div>`).join("")}<div class="d">Emplacements de sorts qui restent</div></div>`;
+      for (const n of niveaux) h += `<h2>${n === 0 ? "Tours de magie (à volonté)" : `Sorts de niveau ${n}`}</h2>` + sorts.filter(s => s.niveau === n).map(s => `<details class="carte" data-cle="s:${esc(s.nom)}" ${ouverts.has("s:" + s.nom) ? "open" : ""}><summary><div class="t"><span>${esc(s.nom)}${s.conc ? `<span class="etiq">concentration</span>` : ""}${s.rituel ? `<span class="etiq">rituel</span>` : ""}${s.prepare ? "" : `<span class="etiq">pas préparé</span>`}</span></div><div class="d">${esc([s.temps, s.portee, s.degats].filter(Boolean).join(" · ") || "Toucher pour lire")}</div></summary>
+        <div>${s.jet ? `<p class="fort">${esc(s.jet)}</p>` : ""}<p>${esc(s.texte || "Demande au Maître du Jeu ce que fait ce sort.")}</p>${s.duree || s.comp ? `<p class="doux">${esc([s.duree && "Durée : " + s.duree, s.comp && "Composantes : " + s.comp].filter(Boolean).join(" · "))}</p>` : ""}<button class="btn" data-ajout="Je lance ${esc(s.nom)}. Cible : ">Utiliser dans mon action</button></div></details>`).join("");
+    }
+    return h;
+  },
+  sac() {
+    const s = fiche.sac || {}, liste = (l, f) => (l || []).map(f).join("");
+    return `<div class="carte"><div class="t"><span>💰 Pièces d'or</span><span class="fort">${s.po ?? 0}</span></div>${s.charge ? `<div class="d">Il peut porter ${s.charge} kg au maximum.</div>` : ""}</div>
+      <h2>Armes</h2>${liste(s.armes, a => carte(a.nom, "", [a.info, a.desc].filter(Boolean).join("\n"))) || vide("Aucune arme.")}
+      <h2>Armures et boucliers</h2>${liste(s.armures, a => carte(a.nom, "", a.desc, `<span class="etiq ${a.porte ? "or" : ""}">${a.porte ? "porté" : "dans le sac"}</span>`)) || vide("Aucune armure.")}
+      <h2>Objets</h2>${liste(s.objets, a => carte(a.nom, "", a.desc)) || vide("Le sac est vide.")}`;
+  },
+  stats() {
+    const s = fiche.stats || {};
+    return `<h2>Caractéristiques</h2><div class="caracs">${(s.caracs || []).map(c => `<div><small>${esc(c.n)}</small><b>${esc(c.m)}</b><small>${c.v}</small><em class="${c.sm ? "m" : ""}">sauvegarde ${esc(c.s)}</em></div>`).join("")}</div>
+      <p class="doux">En doré : les sauvegardes maîtrisées. Perception passive : <b class="fort">${s.passive ?? "?"}</b>${s.desVie ? ` · Dés de vie : <b class="fort">${esc(s.desVie)}</b>` : ""}</p>
+      <h2>Compétences</h2><div class="carte">${(s.competences || []).map(c => `<div class="comp ${c.m ? "m" : ""} ${c.e ? "e" : ""}"><span class="pt" role="img" aria-label="${c.e ? "expertise" : c.m ? "maîtrisée" : "non maîtrisée"}"></span><span class="nn">${esc(c.n)} <span class="doux">(${esc(c.c)})</span><small>${esc(c.d)}</small></span><b>${esc(c.b)}</b></div>`).join("")}</div><p class="doux">Point doré : compétence maîtrisée. Double cercle : expertise.</p>`;
+  },
+  talents() {
+    const t = fiche.talents || {}, m = t.maitrises;
+    return `<h2>Talents et capacités</h2>${(t.capacites || []).map(c => c.desc ? `<details class="carte" data-cle="c:${esc(c.nom)}" ${ouverts.has("c:" + c.nom) ? "open" : ""}><summary><div class="t"><span>${esc(c.nom)}</span><small>lire</small></div></summary><div><p>${esc(c.desc)}</p></div></details>` : carte(c.nom)).join("") || vide("Aucun talent pour l'instant.")}
+      <h2>Maîtrises et langues</h2>${m ? carte("Armes", "", m.armes || "aucune") + carte("Armures", "", m.armures) : ""}${carte("Langues", "", (t.langues || []).join(", ") || "Commun")}${t.sens ? carte("Sens", "", t.sens) : ""}${t.resistances ? carte("Résistances", "", t.resistances) : ""}
+      ${t.trait || t.passe || t.apparence ? `<h2>Personnalité</h2>${t.apparence ? carte("Apparence", "", t.apparence) : ""}${t.trait ? carte("Trait", "", t.trait) : ""}${t.passe ? carte("Passé", "", t.passe) : ""}` : ""}`;
+  },
+};
+
+let dernierHtml = "";
+function dessiner(force = false) {
+  const page = $("page");
+  if (!valide) { page.innerHTML = `<h1 style="margin-top:2rem">🐉 Table D&amp;D</h1><p>Scanne le code QR affiché sur la TV pour rejoindre ta table.</p><p class="doux">Sur la TV : Menu, puis « Connecter les téléphones ».</p>`; return; }
+  const p = moiMeme();
+  if (!moi || (etat.persos && !p)) {
+    $("tete").hidden = $("nav").hidden = true;
+    const h = `<h1 style="margin:1.5rem 0 .3rem">🐉 Qui es-tu ?</h1><p class="doux">${(etat.persos || []).length ? esc(etat.titre || "Choisis ton personnage.") : "La partie n'a pas encore commencé. Les personnages apparaîtront ici."}</p><div class="persos">${(etat.persos || []).map(x => `<button data-perso="${esc(x.cle)}" style="--c:${/^#[0-9a-f]{3,8}$/i.test(x.couleur) ? x.couleur : "#d8b25a"}"><span>${esc(x.nom)}<br><small>${esc(x.classe)}</small></span><span>›</span></button>`).join("")}</div>`;
+    if (h !== dernierHtml) page.innerHTML = dernierHtml = h; return;
+  }
+  const e = fiche.entete || { nom: p?.nom || "…", sous: "", pv: 0, pvMax: 0 }, part = e.pvMax ? Math.max(0, Math.min(1, e.pv / e.pvMax)) : 0;
+  if (/^#[0-9a-f]{3,8}$/i.test(e.couleur || "")) document.documentElement.style.setProperty("--j", e.couleur);
+  $("tete").hidden = $("nav").hidden = false;
+  $("tete").innerHTML = `<div class="ligne1">${/^[a-z]+$/.test(e.classe || "") ? `<img src="assets/theme/classe_${e.classe}.png" alt="" onerror="this.remove()">` : ""}<div class="noms"><h1>${esc(e.nom)}</h1><div class="sous">${esc(e.sous)}</div></div><button class="changer" data-a="changer">Changer</button></div>
+    <div class="pv ${part <= 1 / 3 ? "bas" : part <= 2 / 3 ? "moyen" : ""}"><span style="width:${part * 100}%"></span><b>${e.pv} / ${e.pvMax} PV${e.pvTemp ? ` (+${e.pvTemp})` : ""}</b></div>
+    <div class="chiffres"><span>CA<b>${esc(e.ca ?? "")}</b></span><span>Initiative<b>${esc(e.initiative ?? "")}</b></span><span>Vitesse<b>${esc(e.vitesse ?? "")}</b></span><span>Maîtrise<b>${esc(e.maitrise ?? "")}</b></span></div>
+    ${(e.etats || []).length || e.mort || e.inspiration ? `<div class="etats">${esc([...(e.etats || []), e.mort && `Contre la mort : ${e.mort}`, e.inspiration && "✨ Inspiration"].filter(Boolean).join(" · "))}</div>` : ""}`;
+  const appel = demande() && !dejaEnvoye();
+  $("nav").innerHTML = ONGLETS.map(([id, i, n]) => `<button data-o="${id}" class="${onglet === id ? "actif" : ""} ${id === "action" && appel && onglet !== "action" ? "appel" : ""}" ${onglet === id ? 'aria-current="page"' : ""}><i>${i}</i>${n}</button>`).join("");
+  document.title = appel ? "✍️ À toi !" : `${e.nom} — Table D&D`;
+  const h = pages[onglet](), actif = document.activeElement?.id === "texte";
+  if (h !== dernierHtml || force) {
+    // On ne perd jamais le texte ni le clavier pendant une mise à jour
+    const z = $("texte"), sel = actif ? [z.selectionStart, z.selectionEnd] : null;
+    page.innerHTML = dernierHtml = h;
+    if (sel && $("texte")) { $("texte").focus(); $("texte").setSelectionRange(...sel); }
+  }
+  // C'est à moi : vibration et retour sur l'onglet Action (une seule fois par demande)
+  if (appel && etat.phase.mode !== "continuer" && etat.phase.mode !== "libre" && derniereAlerte !== etat.phase.id) {
+    derniereAlerte = etat.phase.id; try { navigator.vibrate?.([120, 80, 120]); } catch {}
+    if (onglet !== "action") { onglet = "action"; dessiner(true); scrollTo(0, 0); }
+  }
+}
+
+document.addEventListener("click", ev => {
+  const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.perso) choisir(b.dataset.perso);
+  else if (b.dataset.o) aller(b.dataset.o);
+  else if (b.dataset.idee) ajouter(b.dataset.idee);
+  else if (b.dataset.ajout) ajouter(b.dataset.ajout);
+  else if (b.dataset.a === "envoyer") { const t = $("texte").value.trim(); if (t && demande()) envoyer("action", t); }
+  else if (b.dataset.a === "passer" || b.dataset.a === "fin" || b.dataset.a === "continuer") envoyer(b.dataset.a);
+  else if (b.dataset.a === "modifier") { brouillon = envoye?.texte || brouillon; envoye = { ...(envoye || {}), modifier: true }; dessiner(true); $("texte")?.focus(); }
+  else if (b.dataset.a === "changer") choisir(null);
+});
+document.addEventListener("input", ev => { if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) b.disabled = !(demande() && brouillon.trim()); if (onglet === "action") dernierHtml = pages.action(); });
+document.addEventListener("toggle", ev => { const k = ev.target.dataset?.cle; if (k) ev.target.open ? ouverts.add(k) : ouverts.delete(k); }, true);
+
+if (valide) {
+  $("bandeau").hidden = false;
+  ecouter("etat", e => { const avant = etat.phase?.id; etat = e; if (avant && avant !== e.phase?.id) envoye = null; dessiner(); });
+  if (moi) choisir(moi);
+  setInterval(signe, 25000);
+}
+dessiner();
+</script>
+</body>
+</html>

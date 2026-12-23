@@ -143,6 +143,19 @@ Comme à une vraie table, **le MJ ne fait jamais agir vos personnages à votre p
 
 ---
 
+## 📱 Téléphones des joueurs
+
+Chaque joueur voit sa fiche sur son téléphone (attaques et sorts, inventaire, caractéristiques et compétences, talents) et y écrit son action **en secret** : la TV montre seulement qui est prêt.
+
+1. Dans la [console Firebase](https://console.firebase.google.com/), crée un projet gratuit, puis une **Realtime Database** en mode verrouillé.
+2. Dans l'onglet **Règles**, colle le contenu de `outils/firebase_regles.json`, puis publie.
+3. Sur la TV : ⚙️ Réglages → **📱 Téléphones** → colle l'adresse de la base, puis **Tester la connexion**.
+4. Menu → **📱 Connecter les téléphones** : chacun scanne le code QR et touche son personnage.
+
+Le code QR contient le code secret de la table : ne le publie pas. **🔄 Nouveau code** déconnecte tous les téléphones. L'adresse de la base et le code restent dans la TV, jamais sur GitHub.
+
+---
+
 ## 💾 Sauvegardes
 
 - **Automatique (application)** : tous les 3 tours, et à chaque « Continuer », la campagne est enregistrée dans **Téléchargements/TableDnD**, avec un fichier par campagne.
@@ -284,3 +297,5 @@ Les dés 3D animés (`assets/des/`) viennent du modèle « [Dungeons And Dragons
 ---
 
 Le dépôt est public : le code, les cartes et les sons sont visibles par tous. Les clés ne le sont jamais : elles sont dans `.env` sur le PC, ou dans la TV.
+
+Le code QR est dessiné avec [QR Code Generator for JavaScript](https://github.com/kazuhikoarase/qrcode-generator) (`web/qr.js`), © 2009 Kazuhiko Arase, licence MIT.

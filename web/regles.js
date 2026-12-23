@@ -219,6 +219,44 @@ function classesConseillees(choix) {
 }
 
 // Équipement de départ : choix de classe + équipement fixe de classe + équipement d'historique
+// Ce que contiennent les paquetages et à quoi servent les objets de départ (affiché au moment du choix et sur la fiche)
+const DESC_OBJETS = [
+  [/sac d['’]explorateur/i, "Pour voyager dans la nature", "sac à dos, sac de couchage, gamelle, boîte à amadou, 10 torches, 10 jours de rations, gourde, 15 m de corde"],
+  [/sac d['’]exploration souterraine/i, "Pour les donjons et les grottes", "sac à dos, pied-de-biche, marteau, 10 pitons, 10 torches, boîte à amadou, 10 jours de rations, gourde, 15 m de corde"],
+  [/sac de cambrioleur/i, "Pour entrer sans se faire voir", "sac à dos, 1 000 billes, ficelle, clochette, 5 bougies, pied-de-biche, marteau, 10 pitons, lanterne à capote, huile, 5 jours de rations, amadou, gourde, 15 m de corde"],
+  [/sac de diplomate/i, "Pour négocier avec les gens importants", "coffre, étuis à parchemins, beaux vêtements, encre, plume, papier, lampe, huile, parfum, cire à cacheter, savon"],
+  [/sac d['’]artiste/i, "Pour donner des spectacles", "sac à dos, sac de couchage, 2 costumes, 5 bougies, 5 jours de rations, gourde, kit de déguisement"],
+  [/sac d['’]eccl[ée]siastique/i, "Pour prier et célébrer des rites", "sac à dos, couverture, 10 bougies, amadou, boîte à aumônes, encens, encensoir, habits de cérémonie, 2 jours de rations, gourde"],
+  [/sac d['’][ée]rudit/i, "Pour étudier et prendre des notes", "sac à dos, livre savant, encre, plume, 10 parchemins, petit sac de sable, petit couteau"],
+  [/sacoche à composantes/i, "Pour lancer ses sorts", "petite bourse avec les ingrédients des sorts (plumes, poudres, herbes…) ; remplace ceux qui ne coûtent rien"],
+  [/focaliseur arcanique/i, "Pour lancer ses sorts", "cristal, orbe, baguette ou bâton qui canalise la magie ; remplace la sacoche à composantes, même effet en jeu"],
+  [/focaliseur druidique/i, "Pour lancer ses sorts", "branche de gui, totem ou bâton de bois sacré qui canalise la magie de la nature"],
+  [/symbole sacr[ée]/i, "Pour lancer ses sorts", "emblème de son dieu ; il sert à prier et à canaliser la magie divine"],
+  [/outils de voleur/i, "Pour crocheter", "crochets, lime, petit miroir et pinces : ouvrent les serrures et désamorcent les pièges"],
+  [/grimoire/i, "Le livre du magicien", "il contient tous ses sorts ; il peut en recopier de nouveaux trouvés en chemin"],
+  [/\bluth\b|\bfl[ûu]te\b|instrument de musique/i, "Instrument de musique", "le barde s'en sert aussi pour canaliser ses sorts"],
+];
+const sacDe = t => DESC_OBJETS.find(([re, , contenu]) => re.test(t) && /sac d/i.test(re.source) && contenu) || null;
+// Explication courte d'un choix d'équipement : paquetage, arme (dés et particularités), armure (CA)
+function descObjet(texte) {
+  const morceaux = [], propres = { finesse: "se manie avec la Dextérité ou la Force", lancer: "peut se lancer", legere: "légère (une dans chaque main)", polyvalente: "", lourde: "", allonge: "touche à 3 m", "deux mains": "à deux mains", munitions: "à distance", chargement: "un seul tir par action" };
+  const o = DESC_OBJETS.find(([re]) => re.test(texte));
+  if (o) morceaux.push(`${o[1]} : ${o[2]}.`);
+  else {
+    const t = sansAccentsRegles(texte).replace(/[’']/g, "'"), a = ARMURES.find(x => x.re.test(t));
+    if (a) morceaux.push(`${a.nom} : CA ${a.base}${a.dexMax >= 9 ? " + Dextérité" : a.dexMax > 0 ? ` + Dextérité (${a.dexMax} au maximum)` : ""}, armure ${({ legere: "légère", intermediaire: "intermédiaire", lourde: "lourde" })[a.categorie] || a.categorie}${ARMURES_BRUYANTES.test(sansAccentsRegles(a.nom)) ? ", bruyante (gêne pour se cacher)" : ""}.`);
+    const vues = new Set();
+    for (const p of texte.split(/,|\bet\b|[()]|\bou\b/)) {
+      const nu = p.replace(/([a-zà-ÿ]{3,})s\b/gi, "$1"), ar = armeDans(p) || armeDans(nu);
+      if (!ar || vues.has(ar.nom)) continue;
+      vues.add(ar.nom);
+      const infos = Object.entries(propres).filter(([k, v]) => v && sansAccentsRegles(ar.props).includes(k)).map(x => x[1]);
+      morceaux.push(`${ar.nom} : ${ar.de} dégâts ${ar.type}${ar.polyvalent ? ` (${ar.polyvalent} à deux mains)` : ""}${infos.length ? `, ${[...new Set(infos)].join(", ")}` : ""}.`);
+    }
+    if (/\bbouclier\b/.test(t)) morceaux.push("Bouclier : +2 à la CA, occupe une main.");
+  }
+  return morceaux.join(" ");
+}
 function equipementPersonnage(choix) {
   const classe = trouver(REGLES.classes, choix.classe), hist = trouver(REGLES.historiques, choix.historique);
   const liste = [];

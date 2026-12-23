@@ -186,6 +186,8 @@
   button.confirmer { background:#7a2a1a !important; border-color:#ffb38a !important; }
   .precedent { opacity:.72; }
   .precedent .seg { font-size:.9em; }
+  .tel-corps { flex:1; min-height:0; display:flex; gap:4vw; align-items:flex-start; margin:1vw 0; } .tel-corps canvas { height:min(60vh, 34vw); width:auto; border-radius:1vw; } .tel-corps h2 { font-size:1.6vw; color:var(--or); margin:0 0 .8vw; } #telPersos div { font-size:1.5vw; padding:.45vw 0; } #telPersos .ok { color:#7fd17a; }
+  .avant-des { margin:.8vw 0 .4vw; color:var(--doux); font-size:.85vw; letter-spacing:.06em; }
   .suite-mj { margin:.8vw 0 .6vw; padding-top:.5vw; border-top:1px solid rgba(201,162,39,.45); color:#c9a227; letter-spacing:.08em; font-size:.85vw; text-transform:uppercase; }
   .pv-ligne { display:grid; grid-template-columns:1fr auto; gap:.15vw .6vw; align-items:center; font-size:1.05vw; }
   .pv-ligne .nom { color:#fff3dc; font-weight:bold; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:12vw; }
@@ -382,6 +384,17 @@
   <div class="ligne"><button type="button" id="fermerCampagnes">↩️ Retour</button><span class="statut-ecran"></span></div>
 </div>
 
+<!-- Connexion des téléphones -->
+<div class="ecran" id="ecranTel">
+  <h1>📱 Connecter les téléphones</h1>
+  <p class="sous-titre">Chaque joueur ouvre l'appareil photo de son téléphone, vise ce code, puis touche son personnage.</p>
+  <div class="tel-corps">
+    <canvas id="codeQR" role="img" aria-label="Code QR pour rejoindre la table"></canvas>
+    <div><h2>Personnages</h2><div id="telPersos"></div><p class="vide" id="telEtat"></p></div>
+  </div>
+  <div class="ligne"><button type="button" id="fermerTel">✔ C'est prêt</button><button type="button" id="nouveauCode">🔄 Nouveau code</button><span class="statut-ecran"></span></div>
+</div>
+
 <!-- Préparation du groupe -->
 <div class="ecran" id="ecranGroupe"></div>
 
@@ -407,6 +420,7 @@
         <button type="button" class="onglet" data-panneau="pRegles">📜 Règles optionnelles</button>
         <button type="button" class="onglet" data-panneau="pAide">📖 Règles du jeu</button>
         <button type="button" class="onglet" data-panneau="pAudio">🔊 Audio</button>
+        <button type="button" class="onglet" data-panneau="pTelephones">📱 Téléphones</button>
         <button type="button" class="onglet" data-panneau="pCles">🔑 Clés API</button>
         <button type="button" class="onglet" data-panneau="pSauvegardes">💾 Sauvegardes et livres</button>
         <div class="menu-bas">
@@ -427,6 +441,7 @@
           <button type="button" class="champ" id="optMoral"></button>
           <button type="button" class="champ" id="optBrume"></button>
           <button type="button" class="champ" id="optPortees"></button>
+          <button type="button" class="champ" id="optJetsAuto"></button>
           <button type="button" class="champ" id="optDes"></button>
           <button type="button" class="champ" id="optDes3D"></button>
           <button type="button" class="champ" id="optImagesGemini"></button>
@@ -455,6 +470,14 @@
           <button type="button" class="champ" id="optAttenuer"></button>
           <button type="button" class="champ" id="optMusiqueMenu"></button>
           <div class="ligne"><button type="button" id="testerSon">🔈 Tester la narration et les effets</button></div>
+        </section>
+        <section class="panneau" id="pTelephones">
+          <h2>📱 Téléphones des joueurs</h2>
+          <p>Chaque joueur voit sa fiche sur son téléphone et y écrit son action en secret. Il faut une base Firebase gratuite : colle ici son adresse (ou seulement le nom du projet si la base est aux États-Unis).</p>
+          <label>Adresse de la base Firebase</label>
+          <button type="button" class="champ mono" id="adresseFirebase"></button>
+          <div class="ligne"><button type="button" id="testerFirebase">✅ Tester la connexion</button><button type="button" id="montrerQR">📷 Afficher le code QR</button></div>
+          <p id="etatFirebase" role="status"></p>
         </section>
         <section class="panneau" id="pCles">
           <h2>🔑 Clés API</h2>
@@ -515,16 +538,18 @@
 <script src="web/bestiaire.js?v=1de7024d"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=72bf200f"></script>
-<script src="web/regles.js?v=a70293a6"></script>
-<script src="web/combat.js?v=1eb55f9b"></script>
+<script src="web/moteur.js?v=b02670b1"></script>
+<script src="web/regles.js?v=1209a694"></script>
+<script src="web/combat.js?v=fbd49c6b"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=4689fd50"></script>
+<script src="web/grille.js?v=08c9ad5c"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
-<script src="web/aide.js?v=a2994cbb"></script>
+<script src="web/qr.js?v=79ec86f8"></script>
+<script src="web/telephones.js?v=afd858e1"></script>
+<script src="web/aide.js?v=11accac7"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -554,6 +579,7 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
     if (Partie.stockagePlein && !Partie.stockageSignale) { Partie.stockageSignale = true; html += `<div class="notif">⚠️ La mémoire de l'appareil est pleine : le début de l'historique a été raccourci. Archive les aventures terminées (Réglages › Sauvegardes).</div>`; }
     if (rep.resultatsCombat?.length) html += `<div class="resultats-combat${!rep.attendJets && pauseNecessaire() ? " tour-ennemi" : ""}"><div class="titre">🎲 ${!rep.attendJets && rep.resultatsCombat.some(l => Combat.ennemis().some(e => String(l).startsWith(e.nom + " ")) || /⟦PROTECTION/.test(l)) ? "Tour des ennemis — dés lancés par la table" : "Dés lancés par la table"}</div><div class="lignes-res">${rep.resultatsCombat.map(htmlLigneDe).join("")}</div></div>`;
     if (rep.bilanCombat) html += Journal.htmlBilan(rep.bilanCombat, echapper) + `<div class="notif">📜 Le détail du combat est dans le Carnet (onglet « Combats »).</div>`;
+    if (rep.resultatsCombat?.length && rep.segments?.length) html += `<div class="avant-des">📖 Juste avant ces dés</div>`;
     html += htmlSegments(rep.segments);
   }
   // Suite automatique (le MJ raconte les dés des monstres) : le passage précédent, avec ses dés, reste lisible au-dessus
@@ -580,10 +606,16 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
       Partie.d.resultatsEnAttente = rep.resultatsCombat.join(" ; "); Partie.sauver();
       statut("🎲 Lancez vos jets de sauvegarde.");
     } else if (rep.resultatsCombat?.length) {
-      suiteAuto = `[RÉSULTATS LANCÉS PAR L'APPLICATION — ils sont définitifs] ${rep.resultatsCombat.join(" ; ")} Raconte ces résultats tels quels (sans changer les chiffres ni redemander de jet), puis continue : tour suivant ou jets demandés.`;
+      suiteAuto = `[RÉSULTATS LANCÉS PAR L'APPLICATION — ils sont définitifs] ${rep.resultatsCombat.join(" ; ")} Raconte ces résultats tels quels (sans changer les chiffres ni redemander de jet ; si ton message précédent annonçait une autre issue, elle est annulée et les joueurs ne l'ont pas vue), puis continue : tour suivant ou jets demandés.`;
       statut(`🎲 ${echapper(rep.resultatsCombat[0])}${rep.resultatsCombat.length > 1 ? " …" : ""}`);
     }
-    if (window.masquerTourPJ) cacherGuide(); else afficherGuide(rep.aides, true);
+    // Tour d'un ennemi annoncé sans qu'il agisse (le MJ s'est arrêté trop tôt) : on lui demande de jouer, sans attendre les joueurs
+    if (!rep.resultatsCombat?.length && !rep.aides?.jets?.length && Options.monstresAuto() && rep.aides?.tour && Combat.vivants().length && !pjNoms().some(n => memeNom(n, rep.aides.tour))) {
+      const e = Combat.trouver(rep.aides.tour);
+      if (e && e.pv > 0) suiteAuto = `[SUITE] C'est le tour de ${e.nom} : fais-le agir maintenant (déplacement, puis [ATTAQUE] ou [CAPACITE] selon son profil), sans raconter l'issue, puis continue l'ordre d'initiative.`;
+    }
+    // (les jets du message précédent ne doivent pas rester en attente derrière le tour des ennemis)
+    if (window.masquerTourPJ) { guide.jets = (rep.aides?.jets || []).map(j => ({ ...j })); guide.source = rep.aides; cacherGuide(); } else afficherGuide(rep.aides, true);
     if (enPause) { statut(""); ($("continuer") || document.querySelector(".ouvert button"))?.focus(); return; }
     if (rep.rejouer && Son.derniere) { Son.rejouer(suivreLecture); return; }
     statut(attenteHtml("Le MJ prend la parole…"));
@@ -686,11 +718,12 @@ async function envoyer(texte, mode = "action") {
     occupe = false;
     majAnnuler();
     if (!zoneOuverte()) (premierJetEnAttente() || $("parler")).focus();
+    if (!suiteAuto && !enPause) programmerJets(delaiLecture(Partie.d.dernier?.segments));
     // Suite automatique (résultats des monstres) : au plus 6 d'affilée sans action des joueurs
     if (suiteAuto) {
       const m = suiteAuto; suiteAuto = null;
       if (enPause) { Partie.d.suiteEnAttente = m; Partie.sauver(); }
-      else if (pauseNecessaire()) attendreContinuer(m);
+      else if (pauseNecessaire() && !/^\[SUITE\]/.test(m)) attendreContinuer(m);
       else if ((enchainements = mode === "brut-auto" ? enchainements + 1 : 1) <= 6) minuterieSuite = setTimeout(() => { minuterieSuite = null; envoyer(m, "brut-auto"); }, 400);
     }
   }
@@ -708,6 +741,8 @@ function htmlLigneDe(x) {
   const t = typeof Combat.texteProtections === "function" ? Combat.texteProtections(x, true) : String(x);
   if (cache) return `<div class="ligne-de cache">${echapper(t)} : 🎲 <b>?</b></div>`;
   if (/^INITIATIVE : /.test(t)) return `<div class="ligne-de">⚡ ${echapper(t.replace(/ Fais-[\s\S]*$/, ""))}</div>`;
+  const m = t.match(/^(.*?) a déjà (?:fait \d+ attaques?|utilisé son action) ce tour.*IMPOSSIBLE/);
+  if (m) return `<div class="ligne-de rate">✋ ${echapper(m[1])} a déjà joué ce round : pas d'attaque de plus.</div>`;
   const cls = /COUP CRITIQUE|CRITIQUE AUTOMATIQUE/.test(t) ? "critique" : /→ (1 naturel, )?RATÉ|\bRATÉ\b|réussit|RÉUSSI/.test(t) ? "rate" : /TOUCHÉ|ÉCHEC|échoue/.test(t) ? "touche" : "";
   let h = echapper(t)
     .replace(/(COUP CRITIQUE|TOUCHÉ, CRITIQUE AUTOMATIQUE|1 naturel, RATÉ|TOUCHÉ|RATÉ|RÉUSSI|ÉCHEC)/g, '<span class="issue">$1</span>')
@@ -788,7 +823,7 @@ function integrerJets(res, pourMJ) {
       suiteTour = null; window.masquerTourPJ = false; Partie.d.suiteEnAttente = null;
       $("recit").querySelector(".zone-continuer")?.remove();
       afficherGuide(guide.source, true);
-      statut("🎲 Lancez les jets demandés.");
+      statut("🎲 Lancez les jets demandés."); setTimeout(() => programmerJets(), 0);
     } else {
       if (pourMJ) suiteTour = suiteTour.replace(/ Raconte ces résultats tels quels/, ` ${pourMJ} Raconte ces résultats tels quels`);
       Partie.d.suiteEnAttente = suiteTour;
@@ -797,6 +832,7 @@ function integrerJets(res, pourMJ) {
     if (pourMJ) Partie.d.resultatsEnAttente += " " + pourMJ;
     afficherGuide(guide.source);
     if (!jetsRestants && !protectionsEnAttente().length) envoyerResultatsJets();
+    if (jetsRestants && !protectionsEnAttente().length) setTimeout(() => programmerJets(), 0);
   } else if (pourMJ && !occupe) envoyer(`[RÉACTION D'UN PERSONNAGE — appliquée par l'application, définitive] ${pourMJ}`, "brut");
 }
 function attendreContinuer(m) {
@@ -832,7 +868,7 @@ function continuerTour() {
 // Récit affiché juste avant (sans son titre ni l'avant-dernier passage), pour le garder au-dessus de la suite
 function passagePrecedent() {
   const copie = $("recit").cloneNode(true);
-  copie.querySelectorAll("h1, .precedent, .suite-mj").forEach(e => e.remove());
+  copie.querySelectorAll("h1, .precedent, .suite-mj, .avant-des").forEach(e => e.remove());
   copie.querySelectorAll("[data-seg]").forEach(e => { e.removeAttribute("data-seg"); e.classList.remove("lecture"); });
   return copie.innerHTML.trim();
 }
@@ -868,6 +904,8 @@ function choisirOrateur(nom) {
   const avant = orateur;
   orateur = nom || null;
   majParler();
+  // Le micro passe à un autre : ses idées à lui remplacent celles du précédent
+  if (orateur && avant && !memeNom(orateur, avant) && !$("guide").hidden) setTimeout(() => { if (!$("guide").hidden && !occupe) afficherGuide(guide.source); }, 0);
   // Le micro change de main : l'indicateur clignote pour que tout le monde le voie
   if (orateur && avant && !memeNom(orateur, avant)) { const m = $("micro"); m.classList.remove("change"); void m.offsetWidth; m.classList.add("change"); }
 }
@@ -992,7 +1030,8 @@ function tourDeTableApplicable(aides) {
 function demarrerTdt() {
   const pjs = pjActifs(), k = Math.max(0, pjs.indexOf(orateur));
   Object.assign(tdt, { actif: true, ordre: [...pjs.slice(k), ...pjs.slice(0, k)], actions: {} });
-  choisirOrateur(tdt.ordre[0]);
+  // Ceux qui ont un téléphone écrivent de leur côté : le micro de la TV va au premier qui n'en a pas
+  choisirOrateur(tdt.ordre.find(n => !Telephones.connecte(n)) || tdt.ordre[0]);
 }
 function annulerTdt(redessiner = true) {
   Object.assign(tdt, { actif: false, ordre: [], actions: {} });
@@ -1005,7 +1044,7 @@ function collecterTdt(texte) {
   suivantTdt();
 }
 function suivantTdt() {
-  const prochain = tdt.ordre.find(n => !(n in tdt.actions));
+  const restants = tdt.ordre.filter(n => !(n in tdt.actions)), prochain = restants.find(n => !Telephones.connecte(n)) || restants[0];
   if (!prochain) { envoyerTdt(); return; }
   choisirOrateur(prochain);
   afficherGuide(Partie.d.dernier?.aides);
@@ -1014,7 +1053,10 @@ function suivantTdt() {
 function envoyerTdt() {
   const lignes = tdt.ordre.map(n => `${n} : ${tdt.actions[n] ? tdt.actions[n] : "ne fait rien de particulier"}`);
   Object.assign(tdt, { actif: false, ordre: [], actions: {} });
-  envoyer(`[TOUR DE TABLE] ${lignes.join(" ; ")}`, "brut");
+  // Le MJ prépare encore sa voix : on attend qu'il ait fini (sinon les actions étaient perdues)
+  const texte = `[TOUR DE TABLE] ${lignes.join(" ; ")}`;
+  const quandLibre = (essais = 0) => { if (occupe && essais < 240) setTimeout(() => quandLibre(essais + 1), 500); else envoyer(texte, "brut"); };
+  quandLibre();
 }
 
 // ================= Points de vie (bande sur la carte) =================
@@ -1056,7 +1098,6 @@ function afficherGuide(aides, focus = false) {
   const g = $("guide");
   // On garde les jets déjà lancés si l'on redessine la même bande
   if (aides !== guide.source) { guide.jets = (aides?.jets || []).map(j => ({ ...j })); guide.source = aides; }
-  guide.suggestions = aides?.suggestions || [];
   const tour = aides?.tour || "";
   // Ordre d'initiative : celui du MJ, sinon (s'il l'a oublié) celui calculé par l'application pendant un combat
   const init = aides?.initiative?.length ? aides.initiative : Combat.vivants().length ? (Combat.ordreInitiative() || []).map(x => x.nom) : [];
@@ -1064,12 +1105,17 @@ function afficherGuide(aides, focus = false) {
   // Qui parle : le personnage à qui le MJ s'adresse ; tour de table si le MJ s'adresse à tout le groupe hors combat
   if (focus) {
     const vise = pjNoms().find(n => memeNom(n, tour));
-    if (vise) choisirOrateur(vise);
-    else if (!orateur || !pjNoms().includes(orateur)) choisirOrateur(pjNoms()[0] || null);
+    // (jamais la parole à un personnage mort ou inconscient : elle passe au premier qui peut agir)
+    const actifs = pjActifs();
+    if (vise && (actifs.includes(vise) || !actifs.length)) choisirOrateur(vise);
+    else if (!orateur || !actifs.includes(orateur)) choisirOrateur(actifs[0] || pjNoms()[0] || null);
     if (tourDeTableApplicable(aides)) demarrerTdt();
     else tdt.actif = false;
   }
   majParler();
+  // Seulement les idées du personnage qui a la parole
+  // (avec un téléphone, ses idées sont sur son écran à lui : la TV ne les montre pas aux autres)
+  guide.suggestions = Telephones.connecte(orateur) ? [] : suggestionsPour(aides, orateur);
   if (!tour && !init.length && !guide.jets.length && !guide.suggestions.length && !niveaux.length && !preparations.length && !tdt.actif && !relance) { g.hidden = true; return; }
   const groupe = !tour || /^(groupe|tous|tout le monde)$/i.test(tour);
   const actif = n => sansAccents(n) === sansAccents(tour);
@@ -1081,7 +1127,7 @@ function afficherGuide(aides, focus = false) {
       ${init.length ? `<span class="initiative">⚔️ ${init.map(n => `<span class="${actif(n) ? "actif" : ""}">${echapper(n)}</span>`).join(" › ")}</span>` : ""}
       ${eco ? `<span class="economie">${eco.reste != null ? `🏃 <b>${String(eco.reste).replace(".", ",")} m</b>` : "🏃 déplacement"} · ${eco.action ? "⚔️ <b>action</b>" : eco.attaquesRestantes ? `⚔️ <b>${eco.attaquesRestantes} attaque${eco.attaquesRestantes > 1 ? "s" : ""}</b>` : "<s>⚔️ action</s>"} · ${eco.bonus ? "✨ <b>action bonus</b>" : "<s>✨ action bonus</s>"}</span>` : ""}
     </div>
-    ${tdt.actif ? `<div class="tdt"><span class="titre">🔁 Tour de table : ${echapper(orateur)}, que fais-tu ?</span>
+    ${tdt.actif ? `<div class="tdt"><span class="titre">${Telephones.nombre() ? "📱 Écrivez votre action sur votre téléphone" : `🔁 Tour de table : ${echapper(orateur)}, que fais-tu ?`}</span>
       <span class="ordre">${tdt.ordre.map(n => n in tdt.actions ? `<span class="fait">✔ ${echapper(n)}</span>` : n === orateur ? `<b>▶ ${echapper(n)}</b>` : echapper(n)).join(" · ")}</span></div>
       <button type="button" id="tdtPasser" title="Ce personnage ne fait rien de particulier">⏭️ Passer</button>
       ${Object.keys(tdt.actions).length ? `<button type="button" id="tdtEnvoyer">📤 Envoyer maintenant</button>` : ""}` : ""}
@@ -1219,6 +1265,25 @@ function allieAuContact(f, ennemi) {
   return (Partie.d.fiches || []).some(x => x !== f && (x.pv ?? 0) > 0 && !(x.etats || []).some(e => /inconscient|paralys|etourdi|neutralis|petrifi/.test(sansAccents(e)))
     && (Grille.entre(x.nom, ennemi.nom) ?? 99) <= 1.5);
 }
+// ---------- Dés automatiques : le dé demandé roule tout seul, dès que le MJ a fini sa phrase ----------
+let minuterieJets = null, animationDe = false;
+const jetsAuto = () => Reglages.lire().jetsAuto !== false;
+function programmerJets(delai = 400) {
+  clearTimeout(minuterieJets); minuterieJets = null;
+  if (!jetsAuto() || !guide.jets.some(j => !j.resultat)) return;
+  const essai = () => {
+    minuterieJets = null;
+    const i = guide.jets.findIndex(j => !j.resultat);
+    if (i < 0 || enPause || !jetsAuto() || desEnCours) return;
+    // Une réaction ou une Protection à décider d'abord (elle change le jet) : la table choisit, puis les dés partent
+    if ($("recit").querySelector(".reactions-pj button")) { statut("⚡ Réaction possible : choisissez-la, ou appuyez sur le dé pour continuer sans."); return; }
+    if (occupe || animationDe || zoneOuverte() || Son.parleEncore() || document.querySelector(".ecoute")) { minuterieJets = setTimeout(essai, 250); return; }
+    lancerJetGuide(i);
+  };
+  minuterieJets = setTimeout(essai, delai);
+}
+// Sans voix, on laisse le temps de lire la demande du MJ
+const delaiLecture = segments => Son.audio().narration === "aucune" ? Math.min(4500, 1200 + 90 * (segments || []).reduce((n, s) => n + String(s.texte).split(/\s+/).length, 0)) : 500;
 async function lancerJetGuide(i) {
   const j = guide.jets[i];
   if (!j || j.resultat || occupe || j.enCours) return;
@@ -1446,7 +1511,7 @@ async function lancerJetGuide(i) {
   if (notes.length) res.detail += ` (${notes.join(" ; ")})`;
   if (notes.length && res.verdict) res.verdict.pourMJ = `${res.verdict.pourMJ} ; ${notes.join(" ; ")}`;
   else if (notes.length) res.verdict = { bon: true, texte: "", pourMJ: notes.join(" ; ") };
-  j.resultat = res;
+  j.resultat = res; animationDe = true;
   // Attaque d'arme qui touche : le jet de dégâts est ajouté tout de suite (un aller-retour avec le MJ de moins).
   // Pas pour un paladin (châtiment divin à décider) ni si le MJ a déjà demandé ces dégâts.
   if (type === "attaque" && res.verdict?.bon && f && ennemi && !j.horsPortee && !res.echecAuto) {
@@ -1489,11 +1554,10 @@ async function lancerJetGuide(i) {
   statut(reste ? `Encore ${reste} jet${reste > 1 ? "s" : ""} à lancer.` : "");
   (premierJetEnAttente() || $("parler")).focus();
   minuterieToast = setTimeout(() => {
-    t.classList.remove("visible");
-    if (!reste) {
-      envoyerResultatsJets();
-    }
-  }, 2600);
+    t.classList.remove("visible"); animationDe = false;
+    if (!guide.jets.some(x => !x.resultat)) envoyerResultatsJets();
+    else programmerJets(50);
+  }, jetsAuto() && reste ? 1700 : 2400);
 }
 
 // Tous les jets demandés sont faits : on envoie les résultats au MJ
@@ -1769,12 +1833,12 @@ function questionBrute() {
     const k = +etape.slice(5), lignes = classe.equipement;
     const recu = [classe.equipementFixe, hist?.equipement].filter(Boolean).join(" ; ");
     return { etape, titre: `Équipement de départ (${k + 1} sur ${lignes.length}) : que prend-il ?`,
-      aide: `Choix du Manuel des joueurs pour un ${classe.nom.toLowerCase()}.${k === lignes.length - 1 && recu ? ` Il reçoit aussi : ${recu}.` : ""}`,
+      aide: `Choix du Manuel des joueurs pour un ${classe.nom.toLowerCase()}.${k === lignes.length - 1 && recu ? ` Il reçoit aussi : ${recu}.` : ""}${lignes[k].some(t => /\bsac d/.test(t)) ? " Un « sac » est un paquetage tout prêt : voici ce que chacun contient." : ""}`,
       // Le clerc n'a les armes de guerre et l'armure lourde que si son domaine les donne
       options: lignes[k].map((t, i) => ({ id: String(i), t }))
         .filter(({ t }) => c.classe !== "clerc" || ((!/armes de guerre/.test(t) || ["guerre", "tempete"].includes(c.sousClasse))
           && (!/armures lourdes/.test(t) || ["vie", "guerre", "tempete", "nature"].includes(c.sousClasse))))
-        .map(({ id, t }) => { const n = t.replace(/\s*\(si ton domaine[^)]*\)/, ""); return { id, nom: n.charAt(0).toUpperCase() + n.slice(1), desc: "" }; }) };
+        .map(({ id, t }) => { const n = t.replace(/\s*\(si ton domaine[^)]*\)/, ""); return { id, nom: n.charAt(0).toUpperCase() + n.slice(1), desc: descObjet(n) }; }) };
   }
   const serieQ = etape.match(SERIES);
   if (serieQ) return questionSerie(c, etape, serieQ[1], +serieQ[2]);
@@ -2389,6 +2453,49 @@ function definirChamp(id, valeur) {
   },
 })));
 
+// ---------- Téléphones des joueurs ----------
+function majTelReglages() {
+  const v = Reglages.lire().firebase;
+  $("adresseFirebase").innerHTML = v ? echapper(v) : `<span class="vide">Appuie sur OK pour entrer l'adresse</span>`;
+}
+$("adresseFirebase").addEventListener("click", () => ouvrirEditeur({ titre: "Adresse de la base Firebase", valeur: Reglages.lire().firebase || "", mono: true, aide: "Exemple : table-dnd-1a2b3-default-rtdb.firebaseio.com",
+  surValider: v => {
+    const t = v.trim(), ok = Telephones.normaliser(t);
+    Reglages.ecrire({ ...Reglages.lire(), firebase: ok ? ok.replace(/^https:\/\//, "") : t }); majTelReglages(); Telephones.demarrer(); $("testerFirebase").focus();
+    $("etatFirebase").innerHTML = t && !ok ? `<span class="ko">Adresse non reconnue.</span>` : "";
+  } }));
+$("testerFirebase").addEventListener("click", async () => {
+  $("etatFirebase").innerHTML = attenteHtml("Test en cours…");
+  const r = await Telephones.tester();
+  $("etatFirebase").innerHTML = `<span class="${r.ok && !r.alerte ? "ok" : "ko"}">${r.ok ? r.alerte ? "⚠️" : "✔" : "✘"} ${echapper(r.texte)}</span>`;
+  if (r.ok) { Telephones.demarrer(); $("montrerQR").focus(); }
+});
+$("montrerQR").addEventListener("click", () => ouvrirTel());
+let minuterieTel = null, telDepuis = null;
+function ouvrirTel() {
+  if (!Telephones.base()) { ouvrirReglages(); afficherPanneau("pTelephones"); $("etatFirebase").innerHTML = `<span class="ko">Entre d'abord l'adresse de ta base Firebase.</span>`; $("adresseFirebase").focus(); return; }
+  telDepuis = ouvert("ecranAccueil") ? "accueil" : "jeu";
+  $("reglages").classList.remove("ouvert");
+  if (!Telephones.actif()) Telephones.demarrer();
+  Telephones.dessinerQR($("codeQR"));
+  const maj = () => {
+    const noms = pjNoms();
+    $("telPersos").innerHTML = noms.length ? noms.map(n => `<div class="${Telephones.connecte(n) ? "ok" : ""}">${Telephones.connecte(n) ? "📱" : "…"} ${echapper(n)}</div>`).join("") : `<p class="vide">Créez d'abord vos personnages : ils apparaîtront sur les téléphones.</p>`;
+    $("telEtat").textContent = Telephones.erreur ? `⚠️ ${Telephones.erreur}` : "";
+  };
+  maj(); clearInterval(minuterieTel); minuterieTel = setInterval(maj, 1000);
+  $("ecranTel").classList.add("ouvert"); $("fermerTel").focus();
+}
+function fermerTel() { clearInterval(minuterieTel); $("ecranTel").classList.remove("ouvert"); (telDepuis === "accueil" ? $("menuTel") : $("parler"))?.focus(); }
+$("fermerTel").addEventListener("click", fermerTel);
+// Nouveau code : les anciens téléphones sont déconnectés (il faut scanner de nouveau)
+$("nouveauCode").addEventListener("click", async () => {
+  const b = $("nouveauCode");
+  if (!b.dataset.sur) { b.dataset.sur = "1"; b.textContent = "⚠️ Appuie encore : tous devront rescanner"; setTimeout(() => { delete b.dataset.sur; b.textContent = "🔄 Nouveau code"; }, 4000); return; }
+  Telephones.arreter(); try { await Telephones.ecrire("", null); } catch {}
+  Telephones.code(true); Telephones.demarrer(); Telephones.dessinerQR($("codeQR"));
+});
+
 function majOptionTdt() {
   $("optTourDeTable").innerHTML = `🔁 Tour de table hors combat : <b>${tourDeTableActive() ? "activé" : "désactivé"}</b>
     <span class="vide"> — chaque personnage annonce son action, puis tout part ensemble au MJ</span>`;
@@ -2410,6 +2517,7 @@ const OPTIONS_REGLES = [
   { id: "optBrume", cle: "brume", vrai: true, faux: false, defaut: true, texte: v => `🌫️ Brouillard sur les cartes : <b>${v ? "oui" : "non"}</b><span class="vide"> — ${v ? "seul ce que les personnages ont vu est dévoilé" : "toute la carte est visible"}</span>` },
   { id: "optDes", cle: "desPhysiques", vrai: true, faux: false, defaut: false, texte: v => `🎲 Dés des joueurs : <b>${v ? "vrais dés de la table" : "lancés par l'application"}</b><span class="vide"> — ${v ? "chacun lance son dé et donne le chiffre (bouton, voix ou clavier)" : "l'application tire les dés au hasard"}</span>` },
   { id: "optImagesGemini", cle: "imagesGemini", vrai: true, faux: false, defaut: false, texte: v => `🎨 Décors des lieux sans carte : <b>${v ? "peints par Gemini (payant)" : "images génériques"}</b><span class="vide"> — ${v ? "environ 3 à 4 ¢ par nouveau lieu, demande une clé Gemini avec facturation ; chaque image est gardée et réutilisée" : "gratuit : une vingtaine de décors préparés à l'avance (dossier assets/decors)"}</span>` },
+  { id: "optJetsAuto", cle: "jetsAuto", vrai: true, faux: false, defaut: true, texte: v => `⚡ Jets de dés demandés : <b>${v ? "lancés tout seuls" : "lancés au bouton"}</b><span class="vide"> — ${v ? "le dé roule dès que le MJ a fini de parler (avec de vrais dés, la fenêtre s'ouvre toute seule)" : "on appuie sur le bouton 🎲 pour chaque jet"}</span>` },
   { id: "optDes3D", cle: "des3d", vrai: true, faux: false, defaut: true, texte: v => `🎲 Animation des dés en 3D : <b>${v ? "activée" : "désactivée"}</b><span class="vide"> — le dé roule à l'écran avant le résultat (modèle 3D « Dungeons And Dragons Dice Set » de JayDesigns3D, licence CC-BY-4.0)</span>` },
   { id: "optPortees", cle: "portees", vrai: true, faux: false, defaut: true, texte: v => `🎯 Déplacement et portée au tour d'un personnage : <b>${v ? "affichés" : "masqués"}</b><span class="vide"> — cases où il peut aller, portée de tir, ennemis atteignables</span>` },
   { id: "optMoral", cle: "moral", vrai: true, faux: false, defaut: true, texte: v => `🏳️ Moral des monstres : <b>${v ? "utilisé" : "non utilisé"}</b><span class="vide"> — jet de Sagesse pour fuir ou se rendre (Guide du maître)</span>` },
@@ -2477,7 +2585,7 @@ document.querySelectorAll("#reglages .onglet").forEach(b => {
   b.addEventListener("click", () => { afficherPanneau(b.dataset.panneau); document.querySelector(`#${b.dataset.panneau} button`)?.focus(); });
 });
 function ouvrirReglages(message) {
-  majOptionTdt(); majOptionCritiques(); majOptionsRegles(); majOptionsAudio(); majEtatLivres(); majEtatStockage();
+  majTelReglages(); majOptionTdt(); majOptionCritiques(); majOptionsRegles(); majOptionsAudio(); majEtatLivres(); majEtatStockage();
   const r = Reglages.lire();
   definirChamp("cleGemini", r.gemini); definirChamp("cleEleven", r.eleven); definirChamp("modele", r.modele || MJ.GEMINI_MODEL_DEFAUT); definirChamp("modeleImage", r.modeleImage || MJ.GEMINI_IMAGE_DEFAUT);
   $("resultatTest").innerHTML = message ? `<span class="ko">${echapper(message)}</span>` : "";
@@ -2561,7 +2669,7 @@ $("ouvrirReglages").addEventListener("click", () => ouvrirReglages());
 
 // ================= Navigation à la manette =================
 const ouvert = id => $(id).classList.contains("ouvert");
-const zoneOuverte = () => ["desPhysiques", "editeur", "reglages", "ecranAide", "ecranFiches", "ecranCarnet", "ecranNiveau", "ecranOptions", "ecranGroupe", "ecranCampagnes", "ecranFin", "ecranAccueil"].find(ouvert) || null;
+const zoneOuverte = () => ["desPhysiques", "editeur", "reglages", "ecranAide", "ecranFiches", "ecranCarnet", "ecranNiveau", "ecranOptions", "ecranGroupe", "ecranCampagnes", "ecranFin", "ecranTel", "ecranAccueil"].find(ouvert) || null;
 function elementsNavigables() {
   const z = zoneOuverte();
   const zones = z ? [$(z)] : [$("guide"), document.querySelector(".barre")];
@@ -2634,6 +2742,7 @@ window.toucheRetour = () => {
     else { fermerPreparation(); ouvrirAccueil(); }
     return true;
   }
+  if (ouvert("ecranTel")) { fermerTel(); return true; }
   if (ouvert("ecranAccueil")) return false;            // depuis l'accueil, Retour quitte l'application
   ouvrirAccueil(); return true;                         // depuis le jeu, Retour met en pause et ouvre l'accueil
 };
@@ -2766,7 +2875,7 @@ function htmlFiche(f) {
     ${f.langues?.length ? `<h3>Langues</h3><p>${f.langues.map(echapper).join(", ")}</p>` : ""}
     ${listeFiche("Capacités", f.capacites)}
     ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${lanceursFiche(f).map(l => `<p><b>${echapper(l.classe)}</b> (${NOMS_CARACS[l.carac]}) · <b>DD de sauvegarde :</b> ${l.dd} · <b>Attaque avec un sort :</b> ${signe(l.attaque)}</p>`).join("")}${infoPreparation(f) ? `<p>Sorts à préparer chaque jour : ${infoPreparation(f).nombre}</p>` : ""}${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li${sortConnuSRD(x) ? ` tabindex="0" data-sort="${echapper(nomSort(x))}"` : ""}>${formater(x)}</li>`).join("")}</ul>` : ""}
-    ${listeFiche("Inventaire", f.inventaire)}
+    ${listeFiche("Inventaire", (f.inventaire || []).map(o => { const s = sacDe(String(o)); return s ? `${o} (${s[2]})` : o; }))}
     ${f.trait || f.passe || f.apparence ? `<h3>Personnalité</h3>${f.apparence ? `<p><b>Apparence :</b> ${echapper(f.apparence)}</p>` : ""}${f.trait ? `<p><b>Trait :</b> ${echapper(f.trait)}</p>` : ""}${f.passe ? `<p><b>Passé :</b> ${echapper(f.passe)}</p>` : ""}` : ""}
     ${!f.ca && !f.competences?.length ? `<p class="recap">Le Maître du Jeu complétera cette fiche (classe d'armure, compétences, sorts…) au fil de la partie.</p>` : ""}`;
 }
@@ -3096,7 +3205,7 @@ $("fermerAide").addEventListener("click", fermerAide);
 $("ouvrirAide").addEventListener("click", () => ouvrirAide());
 
 // ================= Accueil et campagnes =================
-function fermerEcrans() { ["ecranAccueil", "ecranCampagnes", "ecranGroupe", "ecranOptions", "ecranFiches", "ecranCarnet", "ecranNiveau", "ecranFin"].forEach(id => $(id).classList.remove("ouvert")); cacherGroupe(); }
+function fermerEcrans() { ["ecranAccueil", "ecranCampagnes", "ecranGroupe", "ecranOptions", "ecranFiches", "ecranCarnet", "ecranNiveau", "ecranFin", "ecranTel"].forEach(id => $(id).classList.remove("ouvert")); cacherGroupe(); }
 const dateLisible = iso => { try { return new Date(iso).toLocaleDateString("fr-CA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); } catch { return ""; } };
 
 // « étape 2 sur 5 · » ou « 🏁 aventure terminée · » pour le menu
@@ -3167,7 +3276,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "22 décembre 2026 à 17 h 46 #f300e86c";
+const VERSION_TABLE = "23 décembre 2026 à 4 h 34 #2e423085";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
@@ -3206,6 +3315,7 @@ function ouvrirAccueil() {
     ${groupeExistant() ? `<button type="button" id="menuAventure">🗺️ Nouvelle aventure<small>Les mêmes personnages${groupe ? " (" + echapper(groupe) + ")" : ""}, avec leurs fiches, dans une nouvelle histoire</small></button>` : ""}
     <button type="button" id="menuNouvelle">🛡️ Nouvelle campagne<small>Créer un nouveau groupe de personnages et choisir une aventure</small></button>
     ${autres || (enCours && Partie.index().length > 1) ? `<button type="button" id="menuCharger">📚 Charger une autre campagne<small>${autres} campagne${autres > 1 ? "s" : ""} sauvegardée${autres > 1 ? "s" : ""}</small></button>` : ""}
+    <button type="button" id="menuTel">📱 Connecter les téléphones<small>Chaque joueur voit sa fiche et écrit son action en secret</small></button>
     <button type="button" id="menuAide">📖 Aide et règles<small>Les dés, les caractéristiques, le combat…</small></button>
     <button type="button" id="menuReglages">⚙️ Réglages<small>Options de jeu, audio, clés et sauvegardes</small></button>`;
   $("continuer")?.addEventListener("click", reprendrePartie);
@@ -3221,6 +3331,7 @@ function ouvrirAccueil() {
   });
   $("menuCharger")?.addEventListener("click", ouvrirCampagnes);
   $("menuReglages").addEventListener("click", () => ouvrirReglages());
+  $("menuTel").addEventListener("click", ouvrirTel);
   $("menuAide").addEventListener("click", () => ouvrirAide());
   $("ecranAccueil").classList.add("ouvert");
   verifierVersion();
@@ -3322,6 +3433,7 @@ async function reprendrePartie() {
     else statut("🔊 Répéter pour réécouter la dernière scène.");
   } catch (e) { statut("Reprise de la partie. 🔊 Répéter pour réécouter la dernière scène."); }
   reprendreSuite();
+  programmerJets(800);
 }
 // Des résultats de monstres n'avaient pas encore été racontés au moment de la pause
 function reprendreSuite() {
@@ -3385,6 +3497,7 @@ document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended")
   Livre.charger().then(() => Livre.chargerIntegres()).then(() => { if (typeof majEtatLivres === "function") majEtatLivres(); });
   effacerCarte("🗺️");
   ouvrirAccueil();
+  Telephones.demarrer();
   if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");
 })();
 </script>
