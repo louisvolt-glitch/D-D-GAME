@@ -143,6 +143,16 @@ Comme à une vraie table, **le MJ ne fait jamais agir vos personnages à votre p
 
 ---
 
+## ⚔️ Tester les combats sur l'ordinateur
+
+Double-clique sur `tester_combats.bat` (Python doit être installé). Une page s'ouvre dans le navigateur : choisis les personnages, le niveau, les monstres et la carte, puis **Lancer le combat**.
+
+- La TV et les téléphones des joueurs s'affichent côte à côte. Sans Firebase, sans Wi-Fi.
+- Le Maître du Jeu simulé répond tout de suite et ne consomme pas Gemini. On peut aussi choisir le vrai MJ.
+- Choix « De vrais cellulaires » : le code QR ouvre la page des téléphones du site, avec ta base Firebase.
+- **📋 Copier le rapport** copie l'état du combat et les derniers messages, pour signaler une erreur.
+- Tout reste sur l'ordinateur, à part des vraies campagnes.
+
 ## 📱 Téléphones des joueurs
 
 Chaque joueur voit sa fiche sur son téléphone (attaques et sorts, inventaire, caractéristiques et compétences, talents) et y écrit son action **en secret** : la TV montre seulement qui est prêt. En combat, pendant son tour, il déplace aussi son pion en touchant une case bleue sur la carte du téléphone (vitesse, murs, pièges et attaques d'opportunité sont appliqués).

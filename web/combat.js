@@ -12,7 +12,7 @@ const NOMS_CARAC_LONGS = { force: "FOR", dexterite: "DEX", constitution: "CON", 
 const Combat = {
   // Monstre du SRD à partir d'un nom (« gobelins », « Gobelin 2 », « dragon rouge adulte »…)
   modele(nom) {
-    let n = sansAccentsC(nom).replace(/\s*(#?\d+|[ivx]+)$/, "").trim();
+    let n = sansAccentsC(nom).replace(/(?:\s*#?\d+|\s+[ivx]+)$/, "").trim();
     if (INDEX_MONSTRES.has(n)) return INDEX_MONSTRES.get(n);
     const singulier = n.split(" ").map(m => m.length > 3 ? m.replace(/(s|x)$/, "") : m).join(" ");
     if (INDEX_MONSTRES.has(singulier)) return INDEX_MONSTRES.get(singulier);
@@ -23,7 +23,7 @@ const Combat = {
     const b = Bestiaire.trouver(nom), livre = sansAccentsC(Partie.d?.trame?.livre || "");
     // Nom anglais d'un monstre du SRD (le MJ lit le livre en anglais) : le profil SRD 2014, sauf si le livre joué a sa propre fiche
     // (évite p. ex. le mille-pattes de « Heroes of the Borderlands », règles 2024, dans Ghosts of Saltmarsh)
-    const fr = Bestiaire.nomFrancais?.(nom.replace(/\s*(#?\d+|[ivx]+)$/i, "").trim());
+    const fr = Bestiaire.nomFrancais?.(nom.replace(/(?:\s*#?\d+|\s+[ivx]+)$/i, "").trim());
     const srd = fr && INDEX_MONSTRES.get(sansAccentsC(fr));
     if (srd && !(b && livre && memeSource(b.source, livre))) return srd;
     return b;

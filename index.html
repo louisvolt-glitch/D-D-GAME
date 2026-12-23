@@ -535,12 +535,12 @@
 
 <script src="web/constantes.js?v=85a732aa"></script>
 <script src="web/monstres.js?v=4fdeb775"></script>
-<script src="web/bestiaire.js?v=1de7024d"></script>
+<script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=f542fece"></script>
+<script src="web/moteur.js?v=16810ad6"></script>
 <script src="web/regles.js?v=1209a694"></script>
-<script src="web/combat.js?v=fbd49c6b"></script>
+<script src="web/combat.js?v=c86a19f9"></script>
 <script src="web/journal.js?v=191d9398"></script>
 <script src="web/grille.js?v=88300c07"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
@@ -548,7 +548,7 @@
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=8c48539d"></script>
+<script src="web/telephones.js?v=856b2da1"></script>
 <script src="web/aide.js?v=370f29cd"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -569,6 +569,8 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
   if (rep.type === "choix") { ouvrirOptions(rep.options); return; }
 
   let html = `<h1>Le Maître du Jeu</h1>`;
+  // (les consignes destinées au MJ ne s'affichent pas aux joueurs)
+  if (entendu) entendu = String(entendu).replace(/\s*Reprends cet ordre dans \[INITIATIVE\]\./, "");
   if (entendu) html += `<div class="entendu"><span class="qui-parle" style="--c:${qui ? couleurJoueur(qui) : "var(--doux)"}">${echapper(qui || "Vous")}</span> : « ${echapper(entendu)} »</div>`;
   if (rep.type === "des") {
     html += `<div class="des"><div class="titre">🎲 ${echapper(rep.titre)}</div><div class="total">${rep.total}</div><div class="detail">${echapper(rep.detail)}</div></div>`;
@@ -719,12 +721,13 @@ async function envoyer(texte, mode = "action") {
     majAnnuler();
     if (!zoneOuverte()) (premierJetEnAttente() || $("parler")).focus();
     if (!suiteAuto && !enPause) programmerJets(delaiLecture(Partie.d.dernier?.segments));
-    // Suite automatique (résultats des monstres) : au plus 6 d'affilée sans action des joueurs
+    // Suite automatique (résultats des monstres) : au plus 6 d'affilée (plus une par ennemi) sans action des joueurs, puis « Continuer »
     if (suiteAuto) {
       const m = suiteAuto; suiteAuto = null;
       if (enPause) { Partie.d.suiteEnAttente = m; Partie.sauver(); }
       else if (pauseNecessaire() && !/^\[SUITE\]/.test(m)) attendreContinuer(m);
-      else if ((enchainements = mode === "brut-auto" ? enchainements + 1 : 1) <= 6) minuterieSuite = setTimeout(() => { minuterieSuite = null; envoyer(m, "brut-auto"); }, 400);
+      else if ((enchainements = mode === "brut-auto" ? enchainements + 1 : 1) <= 6 + Combat.vivants().length) minuterieSuite = setTimeout(() => { minuterieSuite = null; envoyer(m, "brut-auto"); }, 400);
+      else attendreContinuer(m);   // (avant : la suite était perdue et le combat se figeait après le 6e ennemi)
     }
   }
 }
@@ -3276,7 +3279,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 4 h 58 #c2b23f04";
+const VERSION_TABLE = "23 décembre 2026 à 13 h 29 #7574b8be";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
@@ -3501,6 +3504,6 @@ document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended")
   if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");
 })();
 </script>
-<script src="web/habillage.js?v=0bee1d81"></script>
+<script src="web/habillage.js?v=f062f505"></script>
 </body>
 </html>

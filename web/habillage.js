@@ -317,14 +317,14 @@
     const R = "assets/portraits/", c = [], vus = new Set();
     const ajoute = x => { if (x && !vus.has(x)) { vus.add(x); c.push(R + "monstres/" + x); } };
     // Le nom exact donné par le MJ d'abord (« Chef de guerre orc », profil Orc → son propre portrait s'il existe)
-    const exact = slug(String(nom || "").replace(/\s*(#?\d+|[ivx]+)$/i, "").replace(/\s*\(.*\)/, ""));
+    const exact = slug(String(nom || "").replace(/(?:\s*#?\d+|\s+[ivx]+)$/i, "").replace(/\s*\(.*\)/, ""));
     if (exact) { ajoute(ALIAS_PORTRAITS[exact]); ajoute(exact); }
-    for (const n of [m?.nom, String(nom || "").replace(/\s*(#?\d+|[ivx]+)$/i, "")]) {
+    for (const n of [m?.nom, String(nom || "").replace(/(?:\s*#?\d+|\s+[ivx]+)$/i, "")]) {
       if (!n) continue;
       ajoute(slug(n)); ajoute(slug(n.replace(/\(.*\)/, "")));
       const p = n.match(/\(([^)]+)\)/); if (p) ajoute(slug(p[1]));
     }
-    const sansNumero = String(nom || "").replace(/\s*(#?\d+|[ivx]+)$/i, "");
+    const sansNumero = String(nom || "").replace(/(?:\s*#?\d+|\s+[ivx]+)$/i, "");
     for (const n of [m?.nom, sansNumero, sansNumero.replace(/\s*\(.*\)/, "")]) if (n) { const sl = slug(n), p1 = sl.split("-")[0]; ajoute(ALIAS_PORTRAITS[sl]); ajoute(p1); ajoute(ALIAS_PORTRAITS[p1]); }
     // Noms à la française (« Prêtresse sahuagin ») : on essaie aussi chaque mot du nom
     for (const n of [m?.nom, nom]) if (n) for (const w of slug(n).split("-")) if (w.length > 3 && !/^(geant|geante|jeune|adulte|grand|grande|petit|petite|chef|des|dans)$/.test(w)) ajoute(ALIAS_PORTRAITS[w] || w);
@@ -452,10 +452,12 @@
     const el = $h("hInit");
     if (!combat || !H.init.length) { el.hidden = true; return; }
     const tous = [...(Partie.d.fiches || []), ...(Partie.d.ennemis || [])];
+    // Beaucoup de combattants : jetons plus petits, pour que les derniers ne soient plus coupés au bord
+    const k = Math.max(.5, Math.min(1, 7.5 / H.init.length)); el.style.gap = `${(.7 * k).toFixed(2)}vw`;
     el.innerHTML = `<span class="titre">INITIATIVE</span>` + H.init.map(n => {
       const f = ficheParNom(tous, n), pj = !!ficheParNom(Partie.d.fiches || [], n), actif = memeNom(n, H.tour);
       const r = f && f.pvMax > 0 ? Math.max(0, Math.min(1, f.pv / f.pvMax)) : 1;
-      return `<div class="jeton ${pj ? "pj" : "ennemi"} ${actif ? "actif" : ""} ${f && f.pv <= 0 ? "ko" : ""}" title="${esc(n)}">
+      return `<div class="jeton ${pj ? "pj" : "ennemi"} ${actif ? "actif" : ""} ${f && f.pv <= 0 ? "ko" : ""}" style="zoom:${k.toFixed(2)}" title="${esc(n)}">
         <div class="rond">${(v => v ? `<img src="${v}" alt="">` : esc(n.trim()[0] || "?"))(H.visage(n))}</div><div class="mini"><span style="width:${r * 100}%;background:${pj ? couleurPV(r) : "#e0573c"}"></span></div><div class="n">${esc(n.split(" ")[0] + ((n.match(/\s(\d+)$/) || [])[1] ? " " + n.match(/\s(\d+)$/)[1] : ""))}</div></div>`;
     }).join("");
     el.hidden = false;

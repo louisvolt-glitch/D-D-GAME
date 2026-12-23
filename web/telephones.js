@@ -26,7 +26,9 @@ const Telephones = {
   },
   url(chemin = "") { return `${this.base()}/tables/${this.code()}${chemin ? "/" + chemin : ""}.json`; },
   lien() {
-    const page = new URL("compagnon.html", location.href.split(/[?#]/)[0]);
+    // Application ouverte sur le PC (« localhost ») : un vrai téléphone ne peut pas y entrer, il ouvre la page du site
+    const surPC = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && /^https:/.test(this.base() || "");
+    const page = new URL("compagnon.html", surPC ? "https://louisvolt-glitch.github.io/D-D-GAME/" : location.href.split(/[?#]/)[0]);
     return `${page.href}#t=${this.code()}&b=${encodeURIComponent(this.base().replace(/^https:\/\//, ""))}`;
   },
   async ecrire(chemin, valeur, methode = "PUT") {

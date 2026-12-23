@@ -40,7 +40,7 @@ const Bestiaire = {
   },
   cle(nom) { return (nom || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[’']/g, "'").replace(/\s+/g, " ").trim(); },
   trouver(nom) {
-    let n = this.cle(nom).replace(/\s*(#?\d+|[ivx]+)$/, "").trim();
+    let n = this.cle(nom).replace(/(?:\s*#?\d+|\s+[ivx]+)$/, "").trim();
     if (!n) return null;
     // Noms d'anciennes éditions → nom du profil actuel
     n = { "lizard queen": "lizardfolk sovereign", "lizard king": "lizardfolk sovereign", "reine lezard": "lizardfolk sovereign", "roi lezard": "lizardfolk sovereign", "lizardfolk shaman": "lizardfolk geomancer", "chaman saurial": "lizardfolk geomancer", "bullywug": "bullywug warrior", "jade statue": "vampiric jade statue", "statue de jade": "vampiric jade statue", "iron cobra": "clockwork iron cobra", "crystal minotaur": "minotaur living crystal statue", "living crystal statue": "minotaur living crystal statue", "chef de guerre orc": "orc war chief", "chef de guerre orque": "orc war chief", "sahuagin priestess": "sahuagin priest", "sahuagin warrior": this.index.has("sahuagin warrior") ? "sahuagin warrior" : "sahuagin" }[n] || n;

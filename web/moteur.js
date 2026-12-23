@@ -2469,8 +2469,11 @@ function acteurDe(action) {
 function sortAnnonce(f, texte) {
   const t = sansAccentsMJ(texte);
   if (/\b(s.il|si (elle|il)|sinon)\b/.test(t) && !/\blance\b/.test(t.split(/\bs.il|\bsi /)[0])) return null;
-  const noms = [...(f.sorts || []), ...(f.sortsPrepares || [])].map(x => String(x).replace(/\s*\(.*\)\s*$/, "").trim()).filter(Boolean);
-  return noms.sort((a, b) => b.length - a.length).find(n => t.includes(sansAccentsMJ(n))) || null;
+  // (« Flamme sacrée (tour de magie) — flamme divine… » : seul le nom compte, sinon les tours de magie n'étaient jamais reconnus)
+  const noms = [...(f.sorts || []), ...(f.sortsPrepares || [])].map(nomSort).filter(Boolean), droit = x => sansAccentsMJ(x).replace(/’/g, "'"), td = droit(t);
+  // Nom d'un seul mot (Amis, Lumière, Bouclier, Soins…) : il faut aussi que le joueur parle de lancer un sort
+  const incante = /\b(lanc\w*|incant\w*|jett?e\w*|sorts?|utilis\w*|invoqu\w*|canalis\w*)\b/.test(td);
+  return noms.sort((a, b) => b.length - a.length).find(n => { const d = droit(n); return td.includes(d) && (/[ ']/.test(d) || incante || td.startsWith(d)); }) || null;
 }
 // Un personnage joueur attaque ou lance un sort alors que son joueur ne l'a pas demandé (« Rosie observe » → le MJ la fait tirer)
 function actionImposee(brute, action) {
@@ -2537,8 +2540,10 @@ function jetAjoute(controle) {
   const armes = (f.inventaire || []).flatMap(x => String(x).replace(/\s*\(.*?\)/g, "").split(/\s*(?:,|\bet\b|\bou\b)\s*/))
     .map(x => x.replace(/^(une?|des|la|le|les|l'|deux|\d+)\s*/i, "").trim()).filter(x => x && !/carreaux|fleches|bouclier|munitions/i.test(x)).filter(x => MOTS_ARME.test(sansAccentsMJ(x)) || /hache|epee|marteau|arc\b|arbalete|dague|lance|baton|masse/.test(sansAccentsMJ(x)));
   const mots = x => sansAccentsMJ(x).split(/[^a-z]+/).filter(m => m.length >= 4 && !/^(armes?|longue|courte|legere|lourde|deux|mains)$/.test(m));
-  const arme = armes.find(x => mots(x).some(m => t.includes(m))) || ((t.match(/\b(mains nues|poings?)\b/) || [])[0] ? "mains nues" : armes[0]) || "mains nues";
-  const article = /^mains/.test(arme) ? "à " : /^[aeiouyhéèêâ]/i.test(arme) ? "à l'" : /^(epee|dague|lance|masse|hache|arbalete|fronde|hallebarde|rapiere|pique|serpe)/.test(sansAccentsMJ(arme)) ? "à la " : "au ";
+  let arme = armes.find(x => mots(x).some(m => t.includes(m))) || ((t.match(/\b(mains nues|poings?)\b/) || [])[0] ? "mains nues" : armes[0]) || "mains nues";
+  // « deux épées courtes » → « Attaque à l'épée courte »
+  if (!/^mains/.test(arme)) arme = arme.split(" ").map((m, i, l) => (i === 0 || (i === 1 && /s$/.test(l[0]))) && m.length > 4 ? m.replace(/s$/, "") : m).join(" ");
+  const article = /^mains/.test(arme) ? "à " : /^h/i.test(arme) ? "à la " : /^[aeiouyéèêâ]/i.test(arme) ? "à l'" : /^(epee|dague|lance|masse|hache|arbalete|fronde|hallebarde|rapiere|pique|serpe)/.test(sansAccentsMJ(arme)) ? "à la " : "au ";
   const nomJet = `Attaque ${article}${arme.charAt(0).toLowerCase() + arme.slice(1)}`;
   let bonus = "+0";
   try { const c = typeof calculerAttaque === "function" && calculerAttaque(f, nomJet); if (c && c.attaque != null) bonus = (c.attaque >= 0 ? "+" : "") + c.attaque; } catch { /* recalculé au lancer */ }
@@ -2963,6 +2968,13 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
     const deja = (f.capacites || []).map(x => sansAccentsMJ(x.split(" — ")[0]));
     capacitesGagnees = capacitesGagnees.filter(c => !deja.includes(sansAccentsMJ(c.nom)) && !/^(amelioration de caracteristique|sorts)$/.test(sansAccentsMJ(c.nom)));
     f.capacites = [...(f.capacites || []), ...capacitesGagnees.map(resumeCapacite)];
+    // Champion primitif (barbare 20) : Force et Constitution +4, 24 au maximum ; la Constitution augmente aussi les PV de tous les niveaux
+    if (f.caracs && capacitesGagnees.some(c => /^champion primitif/i.test(c.nom))) {
+      const con = modificateur(f.caracs.CON ?? 10);
+      for (const c of ["FOR", "CON"]) f.caracs[c] = Math.min(24, (f.caracs[c] || 10) + 4);
+      const plus = (modificateur(f.caracs.CON) - con) * niveau; f.pvMax += plus; f.pv += plus;
+      ameliorations = [ameliorations, `Champion primitif : Force ${f.caracs.FOR}, Constitution ${f.caracs.CON} (+${plus} PV maximum)`].filter(Boolean).join(", ");
+    }
     // Un don choisi à la place de l'amélioration de caractéristiques
     const don = choixFaits.find(c => c.don);
     if (don) { const x = DONS.find(d => d.nom === don.valeur); f.capacites = [...(f.capacites || []), `Don — ${don.valeur}${x ? ` : ${x.desc}` : ""}`]; }
@@ -3014,7 +3026,7 @@ async function validerNiveau(nom, niveau, gainPV, choixFaits, classeNiveau = nul
     ...choixFaits.filter(c => !c.carac).map(c => `${c.titre} : ${c.valeur}${c.don ? " (applique ses effets, par exemple +1 dans une caractéristique)" : ""}`)].filter(Boolean).join(" ; ") || "aucun choix à faire";
   if (f) normaliserEmplacements(f);
   const attendu = f ? { niveau, pv: f.pv, pvMax: f.pvMax, desVie: f.desVie, classes: f.classes, classe: f.classe,
-    ...(f.caracs && choixFaits.some(c => c.carac) ? { caracs: { ...f.caracs } } : {}) } : null;
+    ...(f.caracs && (choixFaits.some(c => c.carac) || ameliorations) ? { caracs: { ...f.caracs } } : {}) } : null;
   // D'autres montées de niveau attendent ce personnage (remplaçant qui monte au niveau du groupe…) :
   // fiche mise à jour en silence, sans récit, pour que l'histoire n'avance pas à chaque niveau
   const encore = Partie.d.niveauxEnAttente.some(x => sansAccentsMJ(x.nom) === sansAccentsMJ(nom));
