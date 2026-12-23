@@ -538,7 +538,7 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=a6e86cb3"></script>
+<script src="web/moteur.js?v=52ee0254"></script>
 <script src="web/regles.js?v=c1c51cd3"></script>
 <script src="web/combat.js?v=040430bd"></script>
 <script src="web/journal.js?v=191d9398"></script>
@@ -570,7 +570,7 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
 
   let html = `<h1>Le Maître du Jeu</h1>`;
   // (les consignes destinées au MJ ne s'affichent pas aux joueurs)
-  if (entendu) entendu = String(entendu).replace(/^\[RÉSULTATS LANCÉS PAR L'APPLICATION[^\]]*\][\s\S]*?(?=Résultats des jets\s*:|$)/, "").replace(/\s*Reprends cet ordre dans \[INITIATIVE\]\./, "").trim();
+  if (entendu) entendu = String(entendu).replace(/^\[RÉSULTATS LANCÉS PAR L'APPLICATION[^\]]*\][\s\S]*?(?=Résultats des jets\s*:|$)/, "").replace(/\s*Reprends cet ordre dans \[INITIATIVE\]\./, "").replace(/^\[TOUR DE TABLE\]\s*/, "").trim();
   if (entendu) html += `<div class="entendu"><span class="qui-parle" style="--c:${qui ? couleurJoueur(qui) : "var(--doux)"}">${echapper(qui || "Vous")}</span> : « ${echapper(entendu)} »</div>`;
   if (rep.type === "des") {
     html += `<div class="des"><div class="titre">🎲 ${echapper(rep.titre)}</div><div class="total">${rep.total}</div><div class="detail">${echapper(rep.detail)}</div></div>`;
@@ -1408,9 +1408,12 @@ async function lancerJetGuide(i) {
   if (!echecAuto && !sansDe && Telephones.lance(j.perso)) {
     j.enCours = true;
     // Valeurs de vrais dés, null (l'application lance) ou undefined (téléphone parti : on fait comme sans téléphone)
-    try { imposes = await Telephones.demanderDe(j, infoDes(j, doubler, av)); } finally { delete j.enCours; }
-    // Le dé d'un autre joueur roule encore sur la TV : chacun son tour
-    while (animationDe || occupe) await new Promise(r => setTimeout(r, 120));
+    try {
+      imposes = await Telephones.demanderDe(j, infoDes(j, doubler, av));
+      // Le dé d'un autre joueur roule encore sur la TV : chacun son tour
+      // (ce jet reste « en cours » pendant l'attente, sinon son dé était redemandé sur le téléphone)
+      while (animationDe || occupe) await new Promise(r => setTimeout(r, 120));
+    } finally { delete j.enCours; }
     if (j.resultat || !guide.jets.includes(j)) return;
   }
   if (!echecAuto && !sansDe && imposes === undefined) imposes = null;
@@ -3328,7 +3331,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 18 h 14 #2670b0ae";
+const VERSION_TABLE = "23 décembre 2026 à 18 h 47 #facc51fc";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
