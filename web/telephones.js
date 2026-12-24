@@ -95,6 +95,25 @@ const Telephones = {
   attentes: [], numero: 0,
   // Ce personnage lance ses dés sur son téléphone
   lance(nom) { return this.actif() && Reglages.lire().desTelephone !== false && this.connecte(nom); },
+  // Ce qui vient d'arriver à un personnage et mérite une explication sur son téléphone (refus, sort annulé, attaque d'opportunité…)
+  evenement(nom, k, txt) {
+    const d = Partie.d; if (!d || !nom || !this.actif()) return;
+    const l = (d.aideTel ||= {})[nom] ||= []; if (l.some(x => x.t === txt && (d.tours || 0) - x.n < 2)) return;
+    l.push({ id: `${d.tours || 0}-${(d.aideNo = (d.aideNo || 0) + 1)}`, k, t: txt, n: d.tours || 0 }); if (l.length > 3) l.shift();
+  },
+  noter(ligne) {
+    const t = String(ligne || "").replace(/^\S+\s/, ""), d = Partie.d; if (!d || !this.actif()) return;
+    const propre = x => x.replace(/ (Raconte-le|Son tour est fini|Fais-)[\s\S]*$/, "").replace(/\s*\([^()]*\[[A-Z_]{2,}\][^()]*\)/g, "").replace(/\[[^\]]*\]/g, "").trim().slice(0, 260);
+    const ajoute = (nom, k, txt) => this.evenement(nom, k, txt);
+    for (const f of d.fiches || []) {
+      if (!t.includes(f.nom)) continue;
+      const nom = f.nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), sort = t.match(new RegExp(`^${nom} (?:dépense|lance)[\\s\\S]*RÉACTION d[^:]*: Contresort[^→]*→ (.+?) est ANNULÉ`));
+      const refus = t.match(new RegExp(`(?:^|; )(${nom} (?:a déjà|n'a plus|n'a pas|ne connaît|ne peut|est en forme|est (?:paralys|étourdi|inconscient)|porte une armure)[^;]*)`));
+      if (sort) ajoute(f.nom, "contre", `${sort[1]} n'a eu aucun effet.`);
+      else if (refus && /IMPOSSIBLE|ne peut pas/.test(refus[1])) ajoute(f.nom, "refus", propre(refus[1]));
+      else if (new RegExp(`ATTAQUE D'OPPORTUNITÉ — .* attaque ${nom} `).test(t)) ajoute(f.nom, "oppo", propre(t.replace(/^.*?— /, "").replace(/ \([^)]*\) : .*?→/, " :")));
+    }
+  },
   demanderDe(j, info) {
     j.telId = `${Date.now().toString(36)}${++this.numero}`; delete j.parTel;
     return new Promise(resolve => {
@@ -107,7 +126,7 @@ const Telephones = {
   surveillerDes() { for (const x of [...this.attentes]) if (!guide.jets.includes(x.j) || !this.lance(x.j.perso)) x.finir(undefined); },
   demandes() {
     const l = [], tours = Partie.d?.tours || 0;
-    for (const { j, info } of this.attentes) if (guide.jets.includes(j)) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "de", nom: j.nomDemande || j.nom, ...(j.cible ? { cible: j.cible } : {}), de: info.d20 ? "d20" : info.texte, mod: info.mod || 0, nb: info.nb || 1, av: info.avantage || 0, min: info.min, max: info.max, ...(desPhysiques() ? { reel: 1 } : {}), ...(ddAffiche(j) ? { dd: ddAffiche(j) } : {}) });
+    for (const { j, info } of this.attentes) if (guide.jets.includes(j)) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "de", nom: j.nomDemande || j.nom, ...(j.cible ? { cible: j.cible } : {}), de: info.d20 ? "d20" : info.texte, mod: info.mod || 0, nb: info.nb || 1, av: info.avantage || 0, min: info.min, max: info.max, ...(desPhysiques() ? { reel: 1 } : {}), ...(ddAffiche(j) ? { dd: ddAffiche(j) } : {}), ...(j.pourquoi ? { pq: j.pourquoi } : {}) });
     for (const j of guide.jets) if (j.resultat && j.telId && j.montre) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "res", nom: j.nom, ...(j.dit ? { dit: j.dit } : {}), total: j.resultat.echecAuto ? "—" : j.resultat.total, detail: j.resultat.detail || "", ...(j.resultat.verdict?.texte ? { verdict: j.resultat.verdict.texte, bon: j.resultat.verdict.bon ? 1 : 0 } : {}) });
     // Réactions encore affichées sur la TV
     if ($("recit").querySelector(".reactions-pj button")) {
@@ -607,6 +626,7 @@ const Telephones = {
       ...(f.caracs ? this.vueCombat(f) : { cibles: null, armes: null }),
       assist: this.vueAssistant(f),
       secrets: Partie.d.secrets?.[f.nom] || null,
+      aide: (Partie.d.aideTel?.[f.nom] || []).filter(x => (Partie.d.tours || 0) - x.n < 8).map(({ id, k, t }) => ({ id, k, t })),
       eco: f.caracs ? Combat.economie(f) : null, annule: annulablePar(f.nom),
       prepare: !!(f.caracs && infoPreparation(f)),
       magie: f.caracs ? this.vueMagie(f) : null,

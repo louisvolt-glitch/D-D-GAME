@@ -28,8 +28,8 @@
   .chiffres { display:flex; justify-content:space-between; gap:.4rem; font-size:.78rem; color:var(--doux); } .chiffres b { color:var(--texte); font-size:1.02rem; margin-left:.2rem; }
   .etats { margin-top:.4rem; font-size:.82rem; color:#ffcf9b; }
   main { flex:1; width:100%; max-width:640px; margin:0 auto; padding:1rem 1rem calc(5.8rem + env(safe-area-inset-bottom)); }
-  nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(5, 1fr); background:#1d1610; border-top:1px solid var(--bord); padding-bottom:env(safe-area-inset-bottom); }
-  nav button { background:none; border:0; border-top:3px solid transparent; padding:.5rem 0 .55rem; font-size:.74rem; color:var(--doux); min-height:58px; } nav button i { display:block; font-style:normal; font-size:1.35rem; line-height:1.25; }
+  nav { position:fixed; bottom:0; left:0; right:0; z-index:6; display:grid; grid-template-columns:repeat(6, 1fr); background:#1d1610; border-top:1px solid var(--bord); padding-bottom:env(safe-area-inset-bottom); }
+  nav button { background:none; border:0; border-top:3px solid transparent; padding:.5rem 0 .55rem; font-size:min(.74rem, 3vw); color:var(--doux); min-height:58px; position:relative; } nav .neuf::after { content:""; position:absolute; top:.35rem; left:calc(50% + .6rem); width:.7rem; height:.7rem; border-radius:50%; background:var(--rouge); border:2px solid #1d1610; } nav button i { display:block; font-style:normal; font-size:1.35rem; line-height:1.25; }
   nav button.actif { color:var(--or); border-top-color:var(--or); } nav button.appel { color:#fff; background:#5a2f1b; }
   .carte { background:var(--panneau); border:1px solid var(--bord); border-radius:12px; padding:.8rem .95rem; margin-bottom:.6rem; }
   .carte .t { display:flex; justify-content:space-between; gap:.7rem; align-items:baseline; font-weight:600; } .carte .t small, .doux { color:var(--doux); font-weight:400; font-size:.86rem; }
@@ -56,6 +56,8 @@
   .avis { border-left:4px solid var(--vert); background:#0f0b08; border-radius:0 10px 10px 0; padding:.55rem .8rem; margin-top:.6rem; } .avis b, .avis span { display:block; } .avis span { font-size:.92rem; color:var(--texte); margin-top:.15rem; }
   .avis.non { border-color:var(--rouge); } .avis.non b { color:#ff9c8c; } .avis.attention { border-color:#e0a13a; } .avis.attention b { color:#ffcf7d; } .avis.oui b { color:#9fdc9f; }
   .ecobar { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.45rem; font-size:.82rem; } .ecobar span { border:1px solid var(--bord); border-radius:8px; padding:.12rem .5rem; } .ecobar .ok { color:var(--j,#e8c77a); border-color:currentColor; } .ecobar .fini { color:var(--doux); text-decoration:line-through; opacity:.55; }
+  .pq { color:var(--texte) !important; font-size:.95rem; } .lien-aide { background:none; border:0; padding:.6rem 0; min-height:44px; color:var(--or); text-decoration:underline; text-underline-offset:3px; font-size:.94rem; } button.etats { display:block; width:100%; background:none; border:0; padding:.35rem 0; text-align:left; text-decoration:underline dotted; text-underline-offset:4px; }
+  .regle > summary { display:flex; justify-content:space-between; gap:1rem; } .regle > summary::after { content:"▾"; color:var(--or); } .regle[open] > summary::after { content:"▴"; }
   .carte.impossible { opacity:.55; }
   .etiq.non { color:#ff9c8c; border-color:var(--rouge); white-space:normal; }
   .option { display:block; width:100%; text-align:left; margin-top:.5rem; padding:.7rem .85rem; min-height:52px; border-radius:12px; border:1px solid var(--bord); background:#0f0b08; } .option span { display:block; font-size:.88rem; color:var(--doux); margin-top:.15rem; } .option.conseil { border-color:#7c6430; } .option.pris { border-color:var(--or); background:#33280f; }
@@ -119,7 +121,7 @@ function enLigne(oui) { clearTimeout(minuterieLigne); if (oui) $("bandeau").hidd
 // ---------- État ----------
 let etat = {}, fiche = {}, moi = garder.lire("perso:" + code), onglet = "action", stopFiche = null, envoye = null, brouillon = garder.lire("brouillon") || "", derniereAlerte = "", ouverts = new Set();
 const moiMeme = () => (etat.persos || []).find(p => p.cle === moi);
-const ONGLETS = [["action", "✍️", "Action"], ["combat", "⚔️", "Attaques"], ["sac", "🎒", "Inventaire"], ["stats", "📊", "Stats"], ["talents", "⭐", "Talents"]];
+const ONGLETS = [["action", "✍️", "Action"], ["combat", "⚔️", "Attaques"], ["sac", "🎒", "Inventaire"], ["stats", "📊", "Stats"], ["talents", "⭐", "Talents"], ["aide", "❓", "Aide"]];
 
 function choisir(cle) {
   moi = cle; garder.ecrire("perso:" + code, cle); fiche = {}; envoye = null; stopFiche?.(); stopFiche = null;
@@ -303,7 +305,7 @@ function htmlDemandes() {
     if (d.g === "res") return `<div class="appel-bloc de-res ${d.verdict ? (d.bon ? "bon" : "rate") : ""}"><p>${esc(d.nom)}</p>${d.dit ? `<p>Ton dé : <b class="fort">${esc(d.dit)}</b> · total :</p>` : ""}<div class="total">${esc(d.total)}</div>${d.verdict ? `<h3>${esc(d.verdict)}</h3>` : ""}<p class="doux">${esc(d.detail)}</p></div>`;
     if (d.g === "reac") return `<div class="appel-bloc"><h3>⚡ ${esc(d.t)}</h3><p>${esc(d.x)}</p>${s.envoye ? `<p class="doux">C'est noté. Regarde la TV.</p>` : `<button class="btn p" data-rep="${esc(d.id)}" data-v="oui">${esc(d.oui)}</button><button class="btn" data-rep="${esc(d.id)}" data-v="non">${esc(d.non)}</button>`}</div>`;
     const mod = d.mod ? ` ${d.mod > 0 ? "+" : "−"} ${Math.abs(d.mod)}` : "", des = d.de === "d20" ? (d.nb > 1 ? "2 d20" : "d20") : d.de;
-    const tete = `<h3>🎲 ${esc(d.nom)}</h3><p>${d.cible ? `Contre ${esc(d.cible)} · ` : ""}<b class="fort">${esc(des)}${esc(mod)}</b>${d.av ? ` · ${d.av > 0 ? "avantage : le plus haut compte" : "désavantage : le plus bas compte"}` : ""}${d.dd ? ` · difficulté ${d.dd}` : ""}</p>`;
+    const tete = `<h3>🎲 ${esc(d.nom)}</h3><p>${d.cible ? `Contre ${esc(d.cible)} · ` : ""}<b class="fort">${esc(des)}${esc(mod)}</b>${d.av ? ` · ${d.av > 0 ? "avantage : le plus haut compte" : "désavantage : le plus bas compte"}` : ""}${d.dd ? ` · difficulté ${d.dd}` : ""}</p>${d.pq ? `<p class="pq">${d.av ? (d.av > 0 ? "Avantage" : "Désavantage") + ", parce que : " : "À savoir : "}${esc(d.pq.replace(/attaquant (?=aveugl|empoisonn|à terre|entrav|effray|invisible|caché)/g, "tu es "))}.</p><button class="lien-aide" data-a="aide">❓ Qu'est-ce que ça veut dire ?</button>` : ""}`;
     if (s.envoye) return `<div class="appel-bloc">${tete}<div class="roule" aria-hidden="true">🎲</div><p class="doux" role="status">Le dé roule sur la TV…</p></div>`;
     const reel = s.reel ?? !!d.reel, lus = s.lus || [];
     if (!reel) return `<div class="appel-bloc">${tete}<button class="btn p lancer-de" data-rep="${esc(d.id)}" data-v="auto">🎲 Lancer</button><button class="btn" data-reel="${esc(d.id)}">J'ai lancé un vrai dé</button></div>`;
@@ -410,13 +412,122 @@ function htmlAnnuler() {
   const a = fiche.annule; if (!a) return "";
   return annuleVu ? `<div class="appel-bloc"><h3>↩️ ${a.de ? "Refaire ce dé ?" : "Annuler ta dernière action ?"}</h3><p>${esc(a.de || a.t)}</p><p class="doux">${a.de ? "Le dé te sera redemandé." : "La réponse du Maître du Jeu est effacée pour toute la table."}</p><button class="btn p" data-a="annuleroui">Oui, annuler</button><button class="btn" data-a="annulernon">Non</button></div>` : `<button class="btn" data-a="annuler">↩️ ${a.de ? "Mauvais chiffre ? Refaire mon dé" : "Annuler ma dernière action"}</button>`;
 }
+// ---------- Aide : ce qui se passe en ce moment, expliqué simplement ----------
+// Raison donnée par la TV (« cible à terre », « tir avec un ennemi au contact »…) → phrase claire
+const RAISONS = [
+  [/ennemi au contact/, "Tu tires avec un ennemi collé à toi : il te gêne. Éloigne-toi d'abord (sans attaque d'opportunité si tu te désengages), ou prends une arme de corps à corps."],
+  [/portee (normale|longue)|longue portee|au-dela|loin/, "La cible est loin : entre la portée normale et la portée maximale de l'arme, le tir est moins précis. Rapproche-toi pour l'éviter."],
+  [/cible a terre, a distance/, "La cible est couchée : de loin, elle est plus difficile à toucher. Au contact, ce serait l'inverse : tu aurais l'avantage."],
+  [/cible a terre$|cible a terre[^,]|cible a terre,(?! a distance)/, "La cible est couchée et tu es tout près : elle se défend mal."],
+  [/attaquant a terre/, "Tu es à terre : tu attaques mal dans cette position. Relève-toi d'abord (cela coûte la moitié de ton déplacement)."],
+  [/attaquant aveugle/, "Tu ne vois rien : tu frappes au hasard."], [/cible aveuglee/, "La cible ne voit rien : elle ne peut pas parer tes coups."],
+  [/attaquant empoisonne|^empoisonne|, empoisonne/, "Tu es empoisonné : tes attaques et tes tests sont moins bons tant que le poison dure."],
+  [/attaquant entrave|^entrave|, entrave/, "Tu es entravé : tes mouvements sont bloqués. Dis « je me dégage » pour essayer de te libérer (cela prend ton action)."],
+  [/cible entravee/, "La cible est prise (filet, toile, racines…) : elle ne peut pas esquiver."],
+  [/effraye/, "Tu as peur : tant que tu vois ce qui t'effraie, tes attaques et tes tests sont moins bons."],
+  [/epuisement/, "Tu es épuisé. Un repos long enlève un niveau d'épuisement."],
+  [/armure non maitrisee/, "Tu portes une armure que ton personnage ne sait pas utiliser. Elle te gêne et t'empêche de lancer des sorts."],
+  [/bruyante/, "Ton armure fait du bruit : elle te gêne pour être discret."],
+  [/attaquant invisible/, "On ne te voit pas : ta cible ne peut pas se défendre correctement."], [/cible invisible/, "Tu ne vois pas ta cible : tu dois deviner où elle est."],
+  [/cible dans le noir/, "Ta cible est dans le noir et tu ne la vois pas. Une lumière, ou la vision dans le noir, règle le problème."],
+  [/cache dans le noir|attaquant cache/, "Ta cible ne sait pas où tu es : elle ne s'attend pas à ton attaque."], [/cible cachee/, "Ta cible est cachée : tu dois deviner où elle est."],
+  [/cible neutralisee/, "La cible ne peut pas se défendre (endormie, paralysée, étourdie…). Si elle est endormie ou paralysée, un coup au contact est un coup critique."],
+  [/cible qui esquive/, "La cible passe son tour à esquiver. Cela dure jusqu'à son prochain tour."], [/floue/, "Un sort rend ta cible floue : difficile de viser juste."],
+  [/aide par un allie/, "Un allié t'a aidé : cela vaut pour ce jet seulement."], [/rayon tracant/, "Un allié a illuminé la cible : la prochaine attaque contre elle est plus facile, une seule fois."],
+  [/tactique de meute/, "Un allié est au contact de la cible : vous attaquez ensemble."], [/moquerie/, "Une moquerie magique te déconcentre pour cette attaque, une seule fois."],
+  [/soleil/, "Le soleil te gêne."], [/sous l.eau|nage/, "Sous l'eau, la plupart des armes sont ralenties. La dague, l'épée courte, la javeline, la lance et le trident restent efficaces."],
+  [/sens du danger/, "Tu sens venir le danger et tu réagis plus vite."], [/temeraire/, "Tu attaques sans te protéger : tu touches mieux, mais les ennemis aussi jusqu'à ton prochain tour."],
+  [/rage/, "Ta rage te rend plus fort : avantage aux tests et sauvegardes de Force."], [/demi-abri|abri/, "Un obstacle protège en partie la cible : sa défense augmente de 2. Change de place pour mieux la voir."],
+  [/sournoise/, "Attaque sournoise : une fois par tour, tu fais plus de dégâts si tu as l'avantage ou si un allié est au contact de la cible."],
+  [/approche de/, "Tu étais un peu trop loin : ton personnage s'est avancé tout seul. Cela a utilisé une partie de ton déplacement."],
+  [/chatiment/, "Châtiment divin : tu dépenses un emplacement de sort pour ajouter des dégâts."] ];
+const raisons = t => { const n = " " + sansAcc(t); return RAISONS.filter(([r]) => r.test(n) || r.test(n.trim())).map(x => x[1]); };
+const sansAcc = t => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[’`´]/g, "'").replace(/œ/g, "oe");
+// États du personnage : [début du nom, explication]
+const ETATS_AIDE = [
+  [/^a terre/, "Tu es couché. Tes attaques ont un désavantage. Un ennemi au contact te touche plus facilement, mais un tireur te vise moins bien. Te relever coûte la moitié de ton déplacement."],
+  [/^agripp/, "On te tient : tu ne peux plus te déplacer, mais tu peux attaquer. Dis « je me libère » pour essayer de t'échapper (cela prend ton action)."],
+  [/^assourdi/, "Tu n'entends rien. Les tests qui demandent d'écouter échouent."], [/^aveugl/, "Tu ne vois rien. Tes attaques ont un désavantage, et on te touche plus facilement."],
+  [/^charm/, "Tu ne peux pas attaquer celui qui t'a charmé."], [/^effray/, "Tes attaques et tes tests ont un désavantage tant que tu vois ce qui te fait peur. Tu ne peux pas t'en approcher."],
+  [/^empoisonn/, "Tes attaques et tes tests ont un désavantage. Le sort Restauration partielle ou un antidote peut aider."],
+  [/^entrav/, "Tu ne peux plus te déplacer. Tes attaques ont un désavantage, et on te touche plus facilement. Dis « je me dégage » (cela prend ton action)."],
+  [/^etourdi/, "Tu ne peux ni agir ni bouger. On te touche plus facilement. Souvent, un jet à la fin de ton tour permet de s'en sortir."], [/^paralys/, "Tu ne peux ni agir ni bouger. Un coup au contact est un coup critique. Un jet à la fin de ton tour permet souvent de s'en sortir."],
+  [/^petrifi/, "Tu es changé en pierre : tu ne peux plus rien faire sans aide magique."], [/^neutralis/, "Tu ne peux faire ni action ni réaction."],
+  [/^inconscient/, "Tu ne peux rien faire. À 0 PV, tu lances un dé « contre la mort » à chaque tour : 3 réussites et tu es stable, 3 échecs et tu meurs. Le moindre soin te relève. Si c'est un sommeil magique, un allié peut te secouer."],
+  [/^stable/, "Tu es à 0 PV mais tu ne risques plus de mourir. Un soin te réveille."], [/^mort$/, "Ton personnage est mort. Seule une magie puissante peut le ramener."],
+  [/^invisible/, "On ne te voit pas : tes attaques ont l'avantage et celles contre toi ont un désavantage. Souvent, attaquer ou lancer un sort y met fin."], [/^cache/, "Les ennemis ne savent pas où tu es : ta prochaine attaque a l'avantage. Attaquer te révèle."],
+  [/^concentration/, "Tu maintiens un sort par la pensée. Un seul à la fois : en lancer un autre du même genre met fin au premier. Si tu es blessé, tu lances un dé de Constitution pour ne pas le perdre."],
+  [/^(en )?rage/, "Tu fais plus de dégâts en mêlée et tu ne subis que la moitié des dégâts des armes. En rage, tu ne peux pas lancer de sorts. Elle s'arrête si tu passes un tour sans attaquer ni être blessé."],
+  [/^esquiv/, "Les attaques contre toi ont un désavantage jusqu'à ton prochain tour."], [/^aid/, "Un allié t'aide : ton prochain jet a l'avantage."], [/^inspiration bardique/, "Tu peux ajouter ce dé à une attaque, un test ou une sauvegarde, une seule fois. L'application l'ajoute quand il peut changer le résultat."],
+  [/^beni|^benediction/, "Tu ajoutes 1d4 à tes attaques et à tes sauvegardes."], [/^ca \+/, "Ta défense est augmentée tant que cet effet dure."], [/^action preparee/, "Tu attends un moment précis. Quand il arrive, tu agis grâce à ta réaction."],
+  [/^surpris/, "Tu ne t'attendais pas au combat : tu ne peux ni bouger ni agir pendant ton premier tour."], [/^image miroir/, "Des doubles de toi trompent les ennemis : un coup peut détruire un double à ta place."], [/^force reduite/, "Ta Force est affaiblie. Elle revient après un repos."],
+  [/^(brule|en feu|enflamm)/, "Tu perds des PV à chaque tour. Dis « j'éteins le feu » (cela prend ton action)."], [/^epuis/, "Plus tu es épuisé, plus tu es gêné. Un repos long enlève un niveau."], [/^hate/, "Tu te déplaces deux fois plus vite, tu as +2 en défense et une action de plus. À la fin du sort, tu perds un tour."], [/^moquerie/, "Ta prochaine attaque a un désavantage, une seule fois."] ];
+const REGLES = [
+  ["Avantage et désavantage", "Avec l'avantage, tu lances deux d20 et tu gardes le plus haut. Avec le désavantage, tu gardes le plus bas. Si tu as les deux en même temps, ils s'annulent : un seul d20. L'application le calcule toute seule."],
+  ["Ce que je peux faire à mon tour", "Un déplacement, une action (attaquer, lancer un sort, esquiver, aider, foncer…) et parfois une action bonus, si un sort ou une capacité le dit. Tu peux bouger avant et après ton action. Les étiquettes en haut de l'écran montrent ce qu'il te reste."],
+  ["La réaction", "Une seule par round, même pendant le tour des autres : une attaque d'opportunité, le sort Bouclier, un Contresort… Elle revient au début de ton tour."],
+  ["L'attaque d'opportunité", "Quand tu t'éloignes d'un ennemi au contact, il peut te frapper au passage. Pour l'éviter, dis « je me désengage » : cela prend ton action (une action bonus pour un roublard). Toi aussi, tu peux frapper un ennemi qui s'éloigne."],
+  ["Hors de portée", "Une arme de mêlée touche à 1,5 m, une arme d'hast à 3 m. Un arc ou un sort a une portée maximale. Trop loin ? Déplace-toi d'abord sur la carte, ou choisis une autre arme."],
+  ["Je ne vois pas la cible", "Un mur, une porte fermée ou un autre étage bloque les tirs et presque tous les sorts. Déplace-toi pour avoir une vue dégagée."],
+  ["L'abri", "Une cible derrière un obstacle bas a +2 en défense. Tu peux aussi t'abriter pour en profiter."],
+  ["Les emplacements de sorts", "Un sort de niveau 1 ou plus utilise un emplacement. Quand il n'y en a plus, il reste tes tours de magie, qui sont gratuits. Les emplacements reviennent après un repos long (un repos court pour l'occultiste)."],
+  ["Deux sorts dans le même tour", "Si tu lances un sort en action bonus, l'autre sort de ce tour doit être un tour de magie."],
+  ["La concentration", "Certains sorts durent tant que tu restes concentré. Un seul à la fois. Chaque blessure demande un dé de Constitution pour le garder."],
+  ["Les sauvegardes", "C'est un dé pour résister à un danger : poison, boule de feu, peur… Il faut atteindre la difficulté (DD). Avec beaucoup de sorts, réussir divise les dégâts par deux."],
+  ["Contresort et Bouclier", "Ce sont des réactions. Contresort annule un sort qui est en train d'être lancé ; Bouclier donne +5 en défense, souvent assez pour qu'un coup rate. Les mages ennemis les connaissent aussi. Ton emplacement est dépensé même si ton sort est annulé."],
+  ["Le coup critique", "Un 20 sur le dé touche toujours et double les dés de dégâts. Un 1 rate toujours."],
+  ["Résistance et immunité", "Une créature résistante ne subit que la moitié d'un type de dégâts ; une créature immunisée n'en subit aucun. Essaie une autre arme ou un autre type de sort."],
+  ["À 0 point de vie", "Tu tombes inconscient. À chaque tour, tu lances un dé : 10 ou plus est une réussite. 3 réussites : tu es stable. 3 échecs : tu meurs. Un soin, même petit, te relève."] ];
+const EVEN = { refus: ["✋ Ce n'était pas possible", "non"], contre: ["🚫 Ton sort a été annulé", "attention"], bouclier: ["🛡️ L'ennemi s'est protégé", "attention"], oppo: ["⚔️ Attaque d'opportunité", "attention"], conc: ["🧠 Concentration perdue", "attention"], resist: ["🪨 L'ennemi résiste", "attention"] };
+const EVEN_TXT = { contre: "Un mage a lancé Contresort. Ton emplacement et ton action sont quand même dépensés. Il ne peut le faire qu'une fois par round : un autre sort lancé juste après passera peut-être.", bouclier: "Il a lancé Bouclier : +5 en défense jusqu'à son prochain tour, et il a dépensé sa réaction. Un sort qui demande une sauvegarde n'est pas arrêté par ce Bouclier.",
+  oppo: "Tu t'es éloigné d'un ennemi au contact : il a pu te frapper au passage. La prochaine fois, dis « je me désengage » avant de bouger.", conc: "Une blessure t'a fait perdre le fil : le sort que tu maintenais s'arrête. Tu peux le relancer avec un nouvel emplacement.", resist: "Cette créature encaisse mal ou pas du tout ce type de dégâts. Essaie une autre arme ou un autre type de sort." };
+function expliquerRefus(t) {
+  const n = sansAcc(t), l = [];
+  if (/hors d'allonge|s'approcher|hors de portee|portee maximale|est a \d/.test(n)) l.push("Déplace-toi d'abord : touche une case de la carte, ou écris « je m'approche et j'attaque ». Ton action n'est pas perdue.");
+  if (/action bonus ce tour/.test(n)) l.push("Une seule action bonus par tour."); else if (/deja (utilise|fait).*(action|attaque)/.test(n)) l.push("Une seule action par tour. Tu peux encore te déplacer, ou utiliser une action bonus si tu en as une.");
+  if (/reaction ce round/.test(n)) l.push("Une seule réaction par round. Elle revient au début de ton prochain tour.");
+  if (/plus d'emplacement/.test(n)) l.push("Il te reste tes tours de magie, gratuits. Les emplacements reviennent en te reposant.");
+  if (/pas prepare/.test(n)) l.push("Tu choisis tes sorts préparés après un repos long. L'onglet Attaques montre ceux du jour."); if (/ne connait pas/.test(n)) l.push("L'onglet Attaques montre la liste de tes sorts.");
+  if (/ne voit pas|mur|etage/.test(n)) l.push("Déplace-toi pour avoir une vue dégagée sur la cible."); if (/armure/.test(n)) l.push("Enlève cette armure pour pouvoir lancer des sorts."); if (/forme sauvage/.test(n)) l.push("Dis « je reprends ma forme » pour redevenir normal (action bonus)."); if (/immunis|immunite/.test(n)) l.push("Cette créature ne peut pas subir cet effet : essaie autre chose."); if (/n'a plus assez/.test(n)) l.push("Cette capacité revient après un repos.");
+  return l;
+}
+// Liste de ce qui mérite une explication maintenant : { k (clé), t (titre), x (phrases), s (style), neuf (allume le point rouge) }
+function aideDuMoment() {
+  const l = [], e = fiche.entete || {}, A = fiche.armes, m = fiche.magie || {}, eco = fiche.eco;
+  for (const a of [...(fiche.aide || [])].reverse()) { const [t, s] = EVEN[a.k] || EVEN.refus; l.push({ k: "ev:" + a.id, t, s, x: [a.t.replace(/IMPOSSIBLE/g, "impossible").replace(/TOUCHÉ/g, "touché").replace(/RATÉ/g, "raté").replace(/COUP CRITIQUE/g, "coup critique"), ...(a.k === "refus" ? expliquerRefus(a.t) : [EVEN_TXT[a.k]])], neuf: 1, ev: a }); }
+  for (const d of mesDemandes()) {
+    if (d.g === "reac") l.push({ k: "rg:reaction", t: "⚡ Une réaction t'est proposée", s: "attention", x: [REGLES[2][1], "Si tu refuses, tu la gardes pour plus tard dans le round."], neuf: 1 });
+    else if (d.g === "de" && (d.pq || d.av)) l.push({ k: "de:" + sansAcc(d.pq || "av" + d.av), t: d.av ? `🎲 ${d.av > 0 ? "Avantage" : "Désavantage"} sur ce jet` : "🎲 À propos de ce jet", s: d.av < 0 ? "non" : d.av > 0 ? "oui" : "attention", x: [d.av ? (d.av > 0 ? "Tu lances deux d20 et tu gardes le plus haut." : "Tu lances deux d20 et tu gardes le plus bas.") : "", ...(raisons(d.pq).length ? raisons(d.pq) : [d.pq ? `Raison : ${d.pq}.` : ""])].filter(Boolean), neuf: 1 });
+  }
+  const essai = jugerTexte(brouillon).filter(a => a.etat !== "oui"); for (const a of essai) l.push({ k: "br:" + a.nom, t: `✍️ Ce que tu écris : ${a.nom}`, s: a.etat, x: a.lignes });
+  if (e.pv <= 0 && !(e.etats || []).some(x => /inconscient|mort|stable/i.test(x))) l.push({ k: "et:0pv", t: "💀 Tu es à 0 point de vie", s: "non", x: [REGLES.at(-1)[1]], neuf: 1 });
+  for (const x of e.etats || []) { const n = sansAcc(x), r = ETATS_AIDE.find(([q]) => q.test(n)); l.push({ k: "et:" + n.split(" (")[0].replace(/^concentration.*/, "concentration"), t: `🩹 ${x}`, s: "attention", x: [r ? r[1] : /avantage|desavantage/.test(n) ? REGLES[0][1] : "C'est un effet en cours sur ton personnage. L'application en tient compte dans tes dés."], neuf: r ? 1 : 0 }); }
+  if (A?.bloc) l.push({ k: "bl:a", t: "⚔️ Tu ne peux pas attaquer", s: "non", x: [A.bloc] }); if (m.bloc && (m.sorts || []).length) l.push({ k: "bl:s", t: "✨ Tu ne peux pas lancer de sorts", s: "non", x: [m.bloc] });
+  if (eco?.t) {
+    const reste = [eco.m > 0 && `te déplacer de ${metres(eco.m)}`, eco.n ? `faire encore ${eco.n} attaque${eco.n > 1 ? "s" : ""}` : eco.a && "faire une action", eco.b && "utiliser une action bonus (si tu en as une)"].filter(Boolean);
+    l.push({ k: "eco", t: "⏳ Ton tour", s: reste.length ? "oui" : "attention", x: [reste.length ? `Tu peux encore : ${reste.join(", ")}.` : "Tu as tout utilisé : appuie sur « Finir mon tour ».", ...(eco.m === 0 ? ["Tu n'as plus de déplacement ce tour-ci."] : []), ...(eco.r ? [] : ["Ta réaction est déjà utilisée : elle revient au début de ton prochain tour."])] });
+  } else if (eco && !eco.r) l.push({ k: "eco", t: "⚡ Réaction déjà utilisée", s: "attention", x: ["Elle revient au début de ton prochain tour."] });
+  // Contre chaque ennemi : pourquoi mes attaques sont plus faciles ou plus difficiles d'ici
+  const vus = new Map();
+  for (const a of A?.armes || []) for (const v of a.v || []) { const c = (fiche.cibles || [])[v.i]; if (!c || !(v.a || v.b)) continue; const k = `${c.n}|${v.a || 0}|${v.t || ""}|${v.b || ""}`; vus.has(k) ? vus.get(k).w.push(a.n) : vus.set(k, { c, v, w: [a.n] }); }
+  for (const { c, v, w } of [...vus.values()].sort((a, b) => a.c.d - b.c.d).slice(0, 5)) l.push({ k: `ci:${c.n}${v.a}${v.t}`, t: `🎯 ${c.n} : ${v.a ? v.a > 0 ? "avantage" : "désavantage" : "à demi à l'abri"}`, s: v.a > 0 ? "oui" : "attention", x: [`Avec : ${w.join(", ").toLowerCase()}.`, ...raisons([v.t, v.b && "demi-abri"].filter(Boolean).join(", "))] });
+  return l;
+}
+const vuesAide = () => (garder.lire("aide:" + code + ":" + moi) || "").split("|");
+function noterVues(l) { const v = vuesAide(), n = [...new Set(l)].filter(k => k && !v.includes(k)); if (n.length) garder.ecrire("aide:" + code + ":" + moi, [...v, ...n].slice(-80).join("|")); }
+const aideNeuve = () => { const v = vuesAide(); return aideDuMoment().some(x => x.neuf && !v.includes(x.k)); };
+// Quelque chose vient d'être refusé ou annulé : l'explication s'affiche tout de suite, sans chercher
+function htmlAlerte() {
+  const v = vuesAide(), a = aideDuMoment().find(x => x.ev && !v.includes(x.k)); if (!a) return "";
+  return `<div class="avis ${a.s} bloc-avis"><b>${esc(a.t)}</b>${a.x.map(x => `<span>${esc(x)}</span>`).join("")}<button class="btn" data-a="alertevue" data-v="${esc(a.k)}">Compris</button></div>`;
+}
 // ---------- Pages ----------
 const carte = (t, info, d, etiq = "") => `<div class="carte"><div class="t"><span>${esc(t)}${etiq}</span>${info ? `<small class="fort">${esc(info)}</small>` : ""}</div>${d ? `<div class="d">${esc(d)}</div>` : ""}</div>`;
 const vide = t => `<p class="doux">${t}</p>`;
 const pages = {
   action() {
     const p = etat.phase || {}, d = demande(), fait = d && dejaEnvoye() && !envoye?.modifier, combat = p.combat && p.mode === "tour", persos = etat.persos || [];
-    let h = htmlAvisDon() + htmlSecret() + htmlDemandes() + (mesDemandes().some(x => x.g !== "res") || (d && p.combat) ? "" : htmlAssistant());
+    let h = htmlAvisDon() + htmlSecret() + htmlAlerte() + htmlDemandes() + (mesDemandes().some(x => x.g !== "res") || (d && p.combat) ? "" : htmlAssistant());
     if (mesDemandes().some(x => x.g !== "res")) { /* un dé ou une réaction d'abord */ }
     else if (zone && d && etat.carte) { /* la carte prend toute la place */ }
     else if (d && p.mode === "continuer") h += `<div class="appel-bloc"><h3>Regardez la TV</h3><p>${esc(p.msg)}</p><button class="btn p" data-a="continuer" ${envoye?.phase === p.id ? "disabled" : ""}>▶ Continuer</button></div>`;
@@ -465,6 +576,12 @@ const pages = {
     return `<h2>Caractéristiques</h2><div class="caracs">${(s.caracs || []).map(c => `<div><small>${esc(c.n)}</small><b>${esc(c.m)}</b><small>${c.v}</small><em class="${c.sm ? "m" : ""}">sauvegarde ${esc(c.s)}</em></div>`).join("")}</div>
       <p class="doux">En doré : les sauvegardes maîtrisées. Perception passive : <b class="fort">${s.passive ?? "?"}</b>${s.desVie ? ` · Dés de vie : <b class="fort">${esc(s.desVie)}</b>` : ""}</p>
       <h2>Compétences</h2><div class="carte">${(s.competences || []).map(c => `<div class="comp ${c.m ? "m" : ""} ${c.e ? "e" : ""}"><span class="pt" role="img" aria-label="${c.e ? "expertise" : c.m ? "maîtrisée" : "non maîtrisée"}"></span><span class="nn">${esc(c.n)} <span class="doux">(${esc(c.c)})</span><small>${esc(c.d)}</small></span><b>${esc(c.b)}</b></div>`).join("")}</div><p class="doux">Point doré : compétence maîtrisée. Double cercle : expertise.</p>`;
+  },
+  aide() {
+    const l = aideDuMoment();
+    return `<h2>En ce moment</h2>${l.length ? l.map(x => `<div class="avis ${x.s} bloc-avis"><b>${esc(x.t)}</b>${x.x.map(y => `<span>${esc(y)}</span>`).join("")}</div>`).join("") : vide("Rien de spécial : aucun effet et aucune contrainte sur toi.")}
+      <h2>Comprendre les règles</h2>${REGLES.map(([t, x]) => `<details class="carte regle" data-cle="r:${esc(t)}" ${ouverts.has("r:" + t) ? "open" : ""}><summary>${esc(t)}</summary><div><p>${esc(x)}</p></div></details>`).join("")}
+      <button class="btn" data-o="action">↩ Retour à mon action</button>`;
   },
   talents() {
     const t = fiche.talents || {}, m = t.maitrises;
@@ -540,9 +657,9 @@ function dessiner(force = false) {
   $("tete").innerHTML = `<div class="ligne1">${/^[a-z]+$/.test(e.classe || "") ? `<img src="assets/theme/classe_${e.classe}.png" alt="" onerror="this.remove()">` : ""}<div class="noms"><h1>${esc(e.nom)}</h1><div class="sous">${esc(e.sous)}</div></div><button class="changer" data-a="son" aria-pressed="${sonActif}" aria-label="Son quand c'est mon tour">${sonActif ? "🔔" : "🔕"}</button><button class="changer" data-a="changer">Changer</button></div>
     <div class="pv ${part <= 1 / 3 ? "bas" : part <= 2 / 3 ? "moyen" : ""}"><span style="width:${part * 100}%"></span><b>${e.pv} / ${e.pvMax} PV${e.pvTemp ? ` (+${e.pvTemp})` : ""}</b></div>
     <div class="chiffres"><span>CA<b>${esc(e.ca ?? "")}</b></span><span>Initiative<b>${esc(e.initiative ?? "")}</b></span><span>Vitesse<b>${esc(e.vitesse ?? "")}</b></span><span>Maîtrise<b>${esc(e.maitrise ?? "")}</b></span></div>
-    ${(e.etats || []).length || e.mort || e.inspiration ? `<div class="etats">${esc([...(e.etats || []), e.mort && `Contre la mort : ${e.mort}`, e.inspiration && "✨ Inspiration"].filter(Boolean).join(" · "))}</div>` : ""}${htmlEco()}`;
+    ${(e.etats || []).length || e.mort || e.inspiration ? `<button class="etats" data-a="aide" aria-label="Expliquer mes états">${esc([...(e.etats || []), e.mort && `Contre la mort : ${e.mort}`, e.inspiration && "✨ Inspiration"].filter(Boolean).join(" · "))}</button>` : ""}${htmlEco()}`;
   const sec = secretNeuf(), urgent = appelle() || (sec && { id: "s" + sec.id }), appel = !!urgent || (demande() && !dejaEnvoye());
-  $("nav").innerHTML = ONGLETS.map(([id, i, n]) => `<button data-o="${id}" class="${onglet === id ? "actif" : ""} ${id === "action" && appel && onglet !== "action" ? "appel" : ""}" ${onglet === id ? 'aria-current="page"' : ""}><i>${i}</i>${n}</button>`).join("");
+  $("nav").innerHTML = ONGLETS.map(([id, i, n]) => `<button data-o="${id}" class="${onglet === id ? "actif" : ""} ${id === "aide" && onglet !== "aide" && aideNeuve() ? "neuf" : ""} ${id === "action" && appel && onglet !== "action" ? "appel" : ""}" ${onglet === id ? 'aria-current="page"' : ""}><i>${i}</i>${n}</button>`).join("");
   document.title = appel ? "✍️ À toi !" : `${e.nom} — Table D&D`;
   const h = pages[onglet](), actif = document.activeElement?.id === "texte";
   if (h !== dernierHtml || force) {
@@ -552,6 +669,8 @@ function dessiner(force = false) {
     if (sel && $("texte")) { $("texte").focus(); $("texte").setSelectionRange(...sel); }
   }
   if (onglet === "action") dessinerPlan();
+  // Ce qui est affiché dans l'aide n'est plus nouveau
+  if (onglet === "aide") noterVues(aideDuMoment().filter(x => x.neuf).map(x => x.k));
   // C'est à moi : vibration et retour sur l'onglet Action (une seule fois par demande)
   const signal = urgent ? urgent.id : appel && etat.phase.mode !== "continuer" && etat.phase.mode !== "libre" ? etat.phase.id : "";
   if (signal && derniereAlerte !== signal) {
@@ -587,6 +706,8 @@ document.addEventListener("click", ev => {
   else if (b.dataset.a === "annuleroui") { annuleVu = 0; b.disabled = true; envoye = null; ecrire("actions/an-" + moi, { ts: Date.now() }).catch(() => { $("bandeau").textContent = "Envoi impossible : vérifie ta connexion et réessaie."; $("bandeau").hidden = false; }); dessiner(true); }
   else if (b.dataset.a === "son") { sonActif = !sonActif; garder.ecrire("son", sonActif ? "oui" : "non"); sonner(); dessiner(true); }
   else if (b.dataset.perso) choisir(b.dataset.perso);
+  else if (b.dataset.a === "aide") aller("aide");
+  else if (b.dataset.a === "alertevue") { noterVues([b.dataset.v]); dessiner(true); }
   else if (b.dataset.o) aller(b.dataset.o);
   else if (b.dataset.idee) ajouter(b.dataset.idee);
   else if (b.dataset.ajout) ajouter(b.dataset.ajout);
