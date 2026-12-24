@@ -799,6 +799,8 @@ const Grille = {
       if (!enCombat) continue;
       // Attaque d'opportunité : il quitte l'allonge d'un ennemi qui a encore sa réaction (sauf s'il se désengage)
       if (!parcouru || new RegExp(`${prenom}[^.]{0,80}desengag`).test(t) || Telephones.desengage(p.nom)) continue;
+      // Déplacement forcé (repoussé, projeté, traîné…) : jamais d'attaque d'opportunité
+      if (new RegExp(`${String(p.nom).split(" ")[0].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[^.!?]{0,80}(repouss|projet|propuls|bouscul|éject|traîn)ée?s?(?![\\p{L}])`, "iu").test(texte || "")) continue;
       for (const h of this.hostiles(p.nom, avant.positions)) {
         const hp = this.pion(h.nom, positions) || h;
         const allonge = this.allonge(h.nom);
@@ -2044,14 +2046,54 @@ Object.assign(Grille, {
     }
     return mieux && { c: mieux.c, r: mieux.r };
   },
+  // Créature repoussée d'une case (bousculade) : l'application déplace le pion, à l'opposé de celui qui pousse. Aucune attaque d'opportunité.
+  pousser(nom, par) {
+    const { nom: carte, positions } = this.carte(), T = this.aDisposition(carte) && this.terrain(carte), p = this.pion(nom, positions || []), q = this.pion(par, positions || []);
+    if (!T || !p || !q || !Number.isFinite(p.x) || !Number.isFinite(q.x)) return false;
+    const a = this.celluleDe(p, carte), b = this.celluleDe(q, carte), sc = Math.sign(a.c - b.c), sr = Math.sign(a.r - b.r);
+    const occ = new Set(positions.filter(x => x !== p && (Combat.trouver(x.nom)?.pv ?? 1) > 0).map(x => { const z = this.celluleDe(x, carte); return z.c + "," + z.r; }));
+    const essais = sc && sr ? [[sc, sr], [sc, 0], [0, sr]] : sc ? [[sc, 0], [sc, 1], [sc, -1]] : [[0, sr], [1, sr], [-1, sr]];
+    const v = essais.map(([x, y]) => ({ c: a.c + x, r: a.r + y })).find(z => !occ.has(z.c + "," + z.r) && this.caseLibre(T, carte, z.c, z.r) && !(T.segs && this.bloqueSeg(T, a.c - 0.5, a.r - 0.5, z.c - 0.5, z.r - 0.5, "marche")));
+    if (!v) return false;
+    const xy = this.centreDe(v.c, v.r, carte);
+    for (const l of new Set([positions, Partie.d.dernier?.positions, Partie.d.carteCombat?.positions])) { const x = l && this.pion(nom, l); if (x) { Object.assign(x, xy); delete x.decale; } }
+    Partie.d.pousses = { ...(Partie.d.pousses || {}), [sansAccentsG(nom)]: Partie.d.tourActe || 0 };
+    try { Carte.dessiner($("canvas"), carte, positions).catch(() => {}); } catch { /* pas d'écran */ }
+    return true;
+  },
   // Ce que le joueur a dit de son déplacement l'emporte sur l'ordre du MJ : « sans bouger » le laisse sur place,
   // « je m'éloigne de l'ogre » le fait reculer (le MJ écrivait « vers=Mage » : il avançait au lieu de reculer)
   intentionDeplacement(positions, ancien, notes) {
+    // Le MJ répète le même déplacement après les dés (« loin=Ogre, m=6 » deux fois) : il a déjà eu lieu, le pion ne repart pas
+    const no = Partie.d.noAction || 0;
+    for (const p of positions) {
+      const o = p.ordre, f = o && (o.loin || o.vers) && ficheParNom(Partie.d.fiches || [], p.nom); if (!f) continue;
+      const n = sansAccentsG(f.nom), cle = `${o.loin ? "loin" : "vers"}|${sansAccentsG(o.loin || o.vers)}`, avant = (Partie.d.ordresDep ||= {})[n];
+      if (avant && avant.no === no && avant.cles.includes(cle) && (Partie.d.mouvements || {})[n] > 0) { p.ordre = { reste: true }; continue; }
+      Partie.d.ordresDep[n] = { no, cles: avant?.no === no ? [...avant.cles, cle] : [cle] };
+    }
+    // Le MJ redéplace celui que l'application vient de repousser, pendant le même tour : il reste où il est
+    for (const p of positions) if (p.nom && Partie.d.pousses && Partie.d.pousses[sansAccentsG(p.nom)] === (Partie.d.tourActe || 0) && Number.isFinite(ancien(p.nom)?.x)) { delete p.x; delete p.y; p.ordre = { reste: true }; }
     const act = Partie.d.derniereAction || "", f = (Partie.d.fiches || []).find(x => act.startsWith(sansAccentsG(x.nom) + " :")), p = f && this.pion(f.nom, positions), a = f && ancien(f.nom);
     if (!p || !a || !Number.isFinite(a.x) || p.nom !== f.nom || (typeof joueurAgit !== "undefined" && !joueurAgit)) return;
     if (/\b(sans (bouger|me deplacer|avancer)|je reste (ici|la|sur place|ou je suis)|je ne bouge pas)\b/.test(act)) { delete p.x; delete p.y; p.ordre = { reste: true }; return; }
+    // Sort ou tir à distance, sans parler de bouger : le MJ ne le colle pas à l'ennemi (« contact=Ogre » pour un Rayon traçant)
+    const versEnnemi = p.ordre && Combat.trouver(p.ordre.contact || p.ordre.vers || "");
+    if (versEnnemi && !/\b(approch\w*|avanc\w*|recul\w*|deplac\w*|cour[st]\w*|fonce\w*|charg\w*|m.eloign\w*|vais|va|bouge\w*|rejoin\w*|contourn\w*|saut\w*|mont\w*|descend\w*|grimp\w*|fui\w*|contact|melee|corps a corps|rapproch\w*|cible|portee|place|mets|cache|glisse\w*|marche\w*|pas)\b/.test(act)) {
+      const s = typeof sortAnnonce === "function" && sortAnnonce(f, act), S = s && Combat.sort(s), loin = S && parseFloat(String(S.portee).replace(",", ".")) >= 9 && !this.porteeSort(f.nom, versEnnemi.nom, S.portee);
+      if (loin || (!s && /\b(arc|arbalete|fleches?|carreaux?|fronde)\b/.test(act))) { delete p.x; delete p.y; p.ordre = { reste: true }; return; }
+    }
     const m = act.match(/(?:\bm.eloigne|\b(?:je|et|puis|ensuite) recule|\ben reculant|\bbats? en retraite|prends? (?:mes|de la|des|un peu de) distances?)\b([^.;]*)/);
-    if (!m || (Partie.d.mouvements || {})[sansAccentsG(f.nom)] > 0 || p.ordre?.loin) return;
+    if (!m) return;
+    // « J'attaque l'ogre PUIS je m'éloigne » : l'attaque d'abord, le recul à la réponse suivante (sinon il est déjà trop loin pour frapper)
+    const dabord = /\b(attaqu\w*|frapp\w*|tir\w*|lanc\w*|poignard\w*|cogn\w*|tranch\w*)\b/.test(act.slice(act.indexOf(" :") + 2, m.index)), du = Partie.d.reculDu;
+    if (dabord && !(du?.no === no && du.nom === f.nom)) {
+      Partie.d.reculDu = { no, nom: f.nom };
+      if (p.ordre?.loin) { delete p.x; delete p.y; p.ordre = { reste: true }; delete Partie.d.ordresDep?.[sansAccentsG(f.nom)]; }
+      return;
+    }
+    if ((!dabord && (Partie.d.mouvements || {})[sansAccentsG(f.nom)] > 0) || p.ordre?.loin || (dabord && du.fait)) return;
+    if (dabord) du.fait = true;
     // Il dit où il va (« je recule vers Lila », « derrière le rocher ») : c'est au MJ de le placer
     if (/\b(vers|derriere|jusqu\w*|pres d\w*|a cote|aupres|a l.abri|dans|sous|sur|contre|hors)\b/.test(m[1].replace(/\bpuis\b.*|\bet (je|tire|lance|attaque)\b.*/, ""))) return;
     // Un endroit précis (salle, porte, à côté d'un allié) : le MJ a compris où il va

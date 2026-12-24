@@ -1083,7 +1083,7 @@ Object.assign(Combat, {
         if (e.repete) parts.push(`il retentera sa sauvegarde à la fin de chacun de ses tours`);
       }
     }
-    if (!reussi && e.pousse) parts.push(`${f.nom} est repoussé de 1,5 m par ${e.pousse} (déplace son pion d'une case)`);
+    if (!reussi && e.pousse) parts.push(`${f.nom} est repoussé de 1,5 m par ${e.pousse}${Grille.pousser(f.nom, e.pousse) ? " (son pion est déjà déplacé)" : " (quelque chose le bloque : il ne bouge pas)"}`);
     const bilan = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd})${parts.length ? " : " + parts.join(" ; ") : reussi ? " : aucun effet" : ""}`;
     return { bon: reussi, texte: bilan, pourMJ: bilan, degatsSubis: Math.max(0, (pvAvant ?? 0) - (f.pv ?? 0)) };
   },
@@ -2179,7 +2179,7 @@ Object.assign(Combat, {
     let t;
     if (j.bousculade) {
       if (reussi && cibleE && b.aTerre) this.poserEtat(cibleE, "À terre");
-      t = reussi ? `${cibleE?.nom || b.cible} est ${b.aTerre ? "jeté à terre" : "repoussé de 1,5 m (déplace son pion d'une case)"}` : `${cibleE?.nom || b.cible} tient bon`;
+      t = reussi ? `${cibleE?.nom || b.cible} est ${b.aTerre ? "jeté à terre" : `repoussé de 1,5 m${cibleE && Grille.pousser(cibleE.nom, j.perso) ? " (son pion est déjà déplacé, sans attaque d'opportunité)" : " (quelque chose le bloque : il ne bouge pas)"}`}` : `${cibleE?.nom || b.cible} tient bon`;
       return { bon: reussi, texte: reussi ? "Réussi !" : "Raté…", pourMJ: `bousculade ${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${b.dd}) : ${t}` };
     }
     const f = ficheParNom(Partie.d.fiches || [], j.perso);

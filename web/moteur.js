@@ -1813,6 +1813,19 @@ function potionAncienne(texte, bloc) {
   if (soins[0][1].split(/[;\n]/).filter(x => x.trim()).length !== 1 || !ficheParNom(Partie.d.fiches || [], qui) || !ficheParNom(Partie.d.fiches || [], m[1].trim())) return texte;
   return texte.replace(soins[0][0], `[POTION] ${m[1].trim()} | ${qui} | ${m[2]} [/POTION]`).replace(bloc("OBJET"), b => b.replace(m[2], "").replace(/\|\s*[-−–]\s*(?=;|\[|$)/, "| "));
 }
+// Un ennemi frappe au milieu du tour d'un personnage (le MJ l'invente « en réaction ») : ce n'est pas son tour, le coup est retiré.
+// Les vraies réactions (attaque d'opportunité, Bouclier, Contresort) sont lancées par l'application.
+// (groupe d'un seul personnage debout : les ennemis jouent bien entre deux de ses tours)
+function retirerCoupsHorsTour(brute, tour, notifications) {
+  const d = Partie.d, t0 = d.dernier?.aides?.tour, debout = (d.fiches || []).filter(f => (f.pv ?? 1) > 0 && !(f.etats || []).some(x => /inconscient|^mort/i.test(x)));
+  if (!joueurAgit || debout.length < 2 || !t0 || !tour || !memeNom(t0, tour) || !memeNom(d.tourPJ?.nom || "", t0) || !ficheParNom(d.fiches, t0) || !Combat.vivants().length || /\b(fini\w*|termine\w*|passe)\b/.test(d.derniereAction || "")) return brute;
+  return brute.replace(/\[(ATTAQUE|CAPACITE)\]([\s\S]*?)\[\/\1\]/gi, (tout, q, c) => {
+    const e = Combat.trouver(c.split("|")[0].trim()); if (!e || /l[ée]gendaire/i.test(c) || (Combat.modele(e.modele)?.legendaires || []).length || (/r[ée]action/i.test(c) && (Combat.modele(e.modele)?.reactions || []).length)) return tout;
+    notifications.push(`⏳ ${e.nom} attend son tour`);
+    d.noteMJ = [d.noteMJ, `${e.nom} n'a PAS attaqué : c'est encore le tour de ${t0}. Un ennemi agit seulement à son tour ; ses réactions (attaque d'opportunité…) sont lancées par l'application. Ne raconte pas ce coup.`].filter(Boolean).join(" ");
+    return "";
+  });
+}
 function analyserReponse(brute) {
   // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
   brute = brute.replace(/\[FIN_COMBAT\](?!\s*\[\/FIN_COMBAT\])/gi, "[FIN_COMBAT] [/FIN_COMBAT]");
@@ -1825,6 +1838,7 @@ function analyserReponse(brute) {
   Combat.canalisation = null; Combat.ki = null; Combat.accelere = null; resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set(); if (typeof Combat.viderCoups === "function") Combat.viderCoups();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
   let tourDe = (brute.match(/\[TOUR\]([\s\S]*?)\[\/TOUR\]/i) || [])[1]?.trim() || "";
+  brute = retirerCoupsHorsTour(brute, tourDe, notifications);
   const ordre = Combat.ordreInitiative(), saut = arbitrerTour(brute, ordre, tourDe);
   if (saut) { tourDe = saut.tour; brute = brute.replace(/\[TOUR\][\s\S]*?\[\/TOUR\]/i, `[TOUR] ${tourDe} [/TOUR]`); }
   // Premier personnage de l'initiative qui joue vraiment (un personnage mort, stable ou inconscient est sauté par le MJ)
@@ -2709,6 +2723,7 @@ function noterVoyage(action) {
   if (!action || /^\[(?!TOUR DE TABLE)|^Résultats des jets/.test(action)) return;
   // Se désengager vaut pour tout le tour, même si le pion est ensuite déplacé avec le téléphone
   if (Partie.d.tourPJ?.nom && !/^\s*\[/.test(action) && /\bdesengag|\bme degage\b/.test(sansAccentsMJ(action)) && !/\b(sans|pas)\b[^.]{0,15}desengag/.test(sansAccentsMJ(action))) Partie.d.desengage = { nom: Partie.d.tourPJ.nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 };
+  Partie.d.noAction = (Partie.d.noAction || 0) + 1;   // compte les vraies demandes des joueurs (pas les suites de dés)
   Partie.d.derniereAction = /^\s*\[RÉSULTATS/.test(action) ? "" : sansAccentsMJ(action).toLowerCase();
   const fiches = Partie.d.fiches || [], ech = x => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (fiches.length < 2) { Partie.d.voyage = { tous: true, acteur: fiches[0]?.nom }; return; }
