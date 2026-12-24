@@ -449,7 +449,7 @@
           <button type="button" class="champ" id="optPortees"></button>
           <button type="button" class="champ" id="optJetsAuto"></button>
           <button type="button" class="champ" id="optDes"></button>
-          <button type="button" class="champ" id="optDesTel"></button><button type="button" class="champ" id="optDes3D"></button>
+          <button type="button" class="champ" id="optDesTel"></button><button type="button" class="champ" id="optDepTel"></button><button type="button" class="champ" id="optDes3D"></button>
           <button type="button" class="champ" id="optImagesGemini"></button>
         </section>
         <section class="panneau" id="pRegles">
@@ -544,18 +544,18 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=dcf36f2d"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=cc78fc37"></script>
+<script src="web/moteur.js?v=c2e75250"></script>
 <script src="web/regles.js?v=dd258691"></script>
 <script src="web/combat.js?v=d06cfb67"></script>
 <script src="web/journal.js?v=8a9773fb"></script>
-<script src="web/grille.js?v=9e41aba3"></script>
+<script src="web/grille.js?v=37d0bd5c"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=fef23ce4"></script>
-<script src="web/aide.js?v=d16f7fb0"></script>
+<script src="web/telephones.js?v=60a63aeb"></script>
+<script src="web/aide.js?v=d906504c"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -713,6 +713,12 @@ async function envoyer(texte, mode = "action") {
   if (!special && !brut) noterDeAnnonce(tdt.actif && !tdt.ordre.includes(orateur) ? tdt.ordre.find(n => !(n in tdt.actions)) : orateur, texte);
   if (!special && !brut && tdt.actif) { collecterTdt(texte); return; }
   const auteur = special || brut ? null : orateur;
+  // En combat, celui qui a son téléphone se déplace du doigt : un simple « j'avance » ou une attaque trop lointaine est réglé ici, sans appeler le MJ
+  const consigne = auteur && Telephones.consigneDeplacement(auteur, texte);
+  if (consigne) {
+    statut(`📱 ${echapper(consigne.texte)}`); Telephones.evenement(auteur, consigne.k, consigne.texte); Telephones.n++; Partie.sauver();
+    const c = Grille.carte(); Carte.dessiner($("canvas"), c.nom, c.positions || []).catch(() => {}); afficherGroupe(); Telephones.publierPhase(); return;
+  }
   // « Annuler » : on garde l'état d'avant chaque message des joueurs (pas les suites automatiques, annulées avec lui)
   const annulable = !special && mode !== "brut-auto";
   if (annulable) memoriserAnnulation(texte, mode, auteur);
@@ -2766,6 +2772,7 @@ const OPTIONS_REGLES = [
   { id: "optImagesGemini", cle: "imagesGemini", vrai: true, faux: false, defaut: false, texte: v => `🎨 Décors des lieux sans carte : <b>${v ? "peints par Gemini (payant)" : "images génériques"}</b><span class="vide"> — ${v ? "environ 3 à 4 ¢ par nouveau lieu, demande une clé Gemini avec facturation ; chaque image est gardée et réutilisée" : "gratuit : une vingtaine de décors préparés à l'avance (dossier assets/decors)"}</span>` },
   { id: "optJetsAuto", cle: "jetsAuto", vrai: true, faux: false, defaut: true, texte: v => `⚡ Jets de dés demandés : <b>${v ? "lancés tout seuls" : "lancés au bouton"}</b><span class="vide"> — ${v ? "le dé roule dès que le MJ a fini de parler (avec de vrais dés, la fenêtre s'ouvre toute seule)" : "on appuie sur le bouton 🎲 pour chaque jet"}</span>` },
   { id: "optDesTel", cle: "desTelephone", vrai: true, faux: false, defaut: true, texte: v => `📱 Dés sur les téléphones : <b>${v ? "chaque joueur lance les siens" : "non"}</b><span class="vide"> — ${v ? "un bouton « Lancer » apparaît sur le téléphone de chacun ; il peut aussi lancer un vrai dé et entrer son chiffre" : "les dés sont lancés comme si personne n'avait de téléphone"}</span>` },
+  { id: "optDepTel", cle: "deplacementTel", vrai: true, faux: false, defaut: true, texte: v => `📱 Déplacements en combat : <b>${v ? "au doigt, sur la carte du téléphone" : "au doigt ou avec des mots"}</b><span class="vide"> — ${v ? "chaque joueur touche une case bleue ; sans téléphone, il dit où il va" : "le MJ peut aussi déplacer le pion quand le joueur le demande"}</span>` },
   { id: "optDes3D", cle: "des3d", vrai: true, faux: false, defaut: true, texte: v => `🎲 Animation des dés en 3D : <b>${v ? "activée" : "désactivée"}</b><span class="vide"> — le dé roule à l'écran avant le résultat (modèle 3D « Dungeons And Dragons Dice Set » de JayDesigns3D, licence CC-BY-4.0)</span>` },
   { id: "optPortees", cle: "portees", vrai: true, faux: false, defaut: true, texte: v => `🎯 Déplacement et portée au tour d'un personnage : <b>${v ? "affichés" : "masqués"}</b><span class="vide"> — cases où il peut aller, portée de tir, ennemis atteignables</span>` },
   { id: "optMoral", cle: "moral", vrai: true, faux: false, defaut: true, texte: v => `🏳️ Moral des monstres : <b>${v ? "utilisé" : "non utilisé"}</b><span class="vide"> — jet de Sagesse pour fuir ou se rendre (Guide du maître)</span>` },
@@ -3549,7 +3556,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "24 décembre 2026 à 11 h 38 #84a10a56";
+const VERSION_TABLE = "24 décembre 2026 à 12 h 31 #4ecff62d";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

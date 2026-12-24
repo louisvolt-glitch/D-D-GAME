@@ -550,7 +550,7 @@ const Grille = {
   // Cases des ennemis qui barrent le passage : on ne traverse pas la case d'une créature hostile, sauf si elle a deux tailles
   // d'écart, si l'on vole, si l'on est incorporel, ou si le joueur tente une acrobatie. Un ennemi qui bouge en même temps ne barre rien.
   tailleDe(nom) {
-    const f = ficheParNom(Partie.d.fiches || [], nom); if (f) return /halfelin|gnome/.test(sansAccentsG(f.race || f.peuple || "")) ? 1 : 2;
+    const f = ficheParNom(Partie.d.fiches || [], nom); if (f) return /halfelin|gnome|pied-leger|robuste/.test(sansAccentsG(f.race || f.peuple || "")) ? 1 : 2;
     const e = Combat.trouver(nom), m = e && Combat.modele(e.modele), t = (String(m?.type || "").match(/de taille (TP|TG|Gig|G|P|M)/i) || [])[1];
     return { TP: 0, P: 1, M: 2, G: 3, TG: 4, GIG: 5 }[String(t || "M").toUpperCase()] ?? 2;
   },
@@ -558,7 +558,7 @@ const Grille = {
     const s = new Set(), f = ficheParNom(Partie.d.fiches || [], nom), act = Partie.d.derniereAction || "";
     if (!T || !Combat.vivants().length || /\b(acrobat|roul|saut|bondi|vole|glisse|faufil|plonge|telep|travers|entre les jambes)/.test(phrase + " " + (f && act.startsWith(sansAccentsG(f.nom) + " :") ? act : ""))) return s;
     const m = !f && Combat.modele(Combat.trouver(nom)?.modele); if (m && (/\bvol\b/.test(sansAccentsG(m.vitesse || "")) || /incorporel/.test(sansAccentsG(JSON.stringify(m.traits || m))))) return s;
-    const t = this.tailleDe(nom), petit = f && /halfelin/.test(sansAccentsG(f.race || f.peuple || ""));
+    const t = this.tailleDe(nom), petit = f && /halfelin|pied-leger|robuste/.test(sansAccentsG(f.race || f.peuple || ""));
     for (const h of this.hostiles(nom, anciens)) {
       if (!Number.isFinite(h.x)) continue;
       const th = this.tailleDe(h.nom); if (Math.abs(th - t) >= 2 || (petit && th > t)) continue;
@@ -593,6 +593,14 @@ const Grille = {
         positions = positions.filter(p => !loin.includes(p));
         notes.push(`${loin.map(p => p.nom).join(", ")} ${loin.length > 1 ? "sont" : "est"} sur un autre étage : pour changer d'étage, il faut prendre un escalier`);
       }
+    }
+    // Joueur qui a son téléphone : en combat, lui seul déplace son pion, du doigt. Le MJ ne le bouge que de force, par téléportation ou par un escalier
+    if (!this._doigt && Combat.vivants().length && nomCarte === this.carte().nom) for (const p of positions) {
+      const f = ficheParNom(Partie.d.fiches || [], p.nom), a = f && this.pion(f.nom, this.carte().positions || []); if (!a || !Number.isFinite(a.x) || !Telephones.bougeSeul?.(f.nom)) continue;
+      const pn = sansAccentsG(f.nom).split(" ")[0], tx = sansAccentsG(texte || "");
+      if (this.teleporte(f.nom, "") || ((p.ordre?.escalier || p.ordre?.passage) && /\b(monte|descend|escalier|echelle|trappe|passage)/.test(Partie.d.derniereAction || ""))) continue;
+      if (new RegExp(`\\b${pn}\\b[^.!?]{0,80}\\b(est|se retrouve|se fait) (\\w+ment )?(repouss|projet|traine|teleport|emport|englouti|aspir|entraine|catapult)`).test(tx)) continue;
+      p.x = a.x; p.y = a.y; delete p.ordre; if (a.decale) p.decale = a.decale; else delete p.decale;
     }
     // Pion déplacé du doigt par le joueur ce round-ci : le MJ ne le remet pas ailleurs, sauf si le joueur demande encore à bouger
     // ou si quelque chose le déplace de force
@@ -1814,7 +1822,7 @@ Object.assign(Grille, {
   approcher(nomE, nomF, essai = false) {
     const { nom: carte, positions } = this.carte(), T = this.aDisposition(carte) ? this.terrain(carte) : null;
     const p = T && this.pion(nomE, positions || []), q = T && this.pion(nomF, positions || []);
-    if (!p || !q) return null;
+    if (!p || !q || Telephones.bougeSeul?.(ficheParNom(Partie.d.fiches || [], nomE)?.nom)) return null;   // (téléphone : le joueur s'approche lui-même)
     // S'il quittait l'allonge d'un autre personnage, il y aurait une attaque d'opportunité : on laisse le MJ décider
     const A = this.celluleDe(p, carte), occ = new Set(positions.filter(x => x !== p).map(x => { const c = this.celluleDe(x, carte); return c.r * T.cols + c.c; }));
     const bl = this.bloqueurs(nomE, T, carte, positions, positions); this._evite = bl.size ? bl : null;
@@ -2211,6 +2219,7 @@ Object.assign(Grille, {
     // Le MJ redéplace celui que l'application vient de repousser, pendant le même tour : il reste où il est
     for (const p of positions) if (p.nom && Partie.d.pousses && Partie.d.pousses[sansAccentsG(p.nom)] === (Partie.d.tourActe || 0) && Number.isFinite(ancien(p.nom)?.x)) { delete p.x; delete p.y; p.ordre = { reste: true }; }
     const act = Partie.d.derniereAction || "", f = (Partie.d.fiches || []).find(x => act.startsWith(sansAccentsG(x.nom) + " :")), p = f && this.pion(f.nom, positions), a = f && ancien(f.nom);
+    if (f && Telephones.bougeSeul?.(f.nom) && !this.teleporte(f.nom, "")) return;   // il se déplace du doigt
     if (!p || !a || !Number.isFinite(a.x) || p.nom !== f.nom || (typeof joueurAgit !== "undefined" && !joueurAgit)) return;
     if (/\b(sans (bouger|me deplacer|avancer)|je reste (ici|la|sur place|ou je suis)|je ne bouge pas)\b/.test(act)) { delete p.x; delete p.y; p.ordre = { reste: true }; return; }
     // « Je recule derrière Brokk », « de l'autre côté de l'ogre » : l'application choisit la case du bon côté (le MJ écrivait « vers=Brokk » : il ne bougeait pas)
@@ -2282,7 +2291,10 @@ Object.assign(Grille, {
       const o = p.ordre, f = o && ficheParNom(Partie.d.fiches || [], p.nom), e = f || (o && Combat.trouver(p.nom)); if (!e || o.reste) continue;
       const n = sansAccentsG(e.nom), cle = JSON.stringify(o); neuf[n] = cle;
       // Personnage qui n'est pas celui qui vient d'agir : l'ordre recopié est celui de son tour d'avant (« Robin: loin=Gnoll, m=9 » le faisait encore reculer au tour de Ragnar)
-      if (f) { if (avant[n] === cle && !(Partie.d.derniereAction || "").startsWith(n + " :")) p.ordre = { reste: true }; continue; }
+      if (f) { const act = Partie.d.derniereAction || "";
+        // (celui qui agit aussi, s'il ne parle pas de bouger : « je lance Trait de feu » le faisait encore reculer de 9 m avec l'ordre du round d'avant)
+        const veut = act.startsWith(n + " :") && /\b(approch\w*|avanc\w*|recul\w*|deplac\w*|cour[st]\w*|fonce\w*|charg\w*|eloign\w*|vais|va|bouge\w*|rejoin\w*|contourn\w*|saut\w*|mont\w*|descend\w*|grimp\w*|fui\w*|contact|melee|corps a corps|rapproch\w*|place|mets|cache|glisse\w*|marche\w*|pas|retire\w*|retraite|repli\w*|ecart\w*|distances?|abri|suis)\b/.test(act);
+        if (avant[n] === cle && !veut && (o.loin || !act.startsWith(n + " :"))) p.ordre = { reste: true }; continue; }
       if (avant[n] === cle && O.connu && !O.agissent.has(n) && !O.passes.has(n)) p.ordre = { reste: true };
     }
     Partie.d.ordresEnnemis = neuf;

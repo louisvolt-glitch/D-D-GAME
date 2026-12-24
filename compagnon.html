@@ -132,6 +132,7 @@ const signe = () => { if (moi && !document.hidden) ecrire("presence/" + moi, { t
 let verrou = null; const veiller = async () => { try { verrou = await navigator.wakeLock?.request("screen"); } catch {} };   // l'écran reste allumé
 document.addEventListener("visibilitychange", () => { if (!document.hidden && moi) { signe(); veiller(); } });
 
+let apres = false;   // « Je veux aussi bouger après mon action »
 const demande = () => { const p = etat.phase; return !!(p && moi && (p.pour || []).includes(moi) && ["table", "tour", "libre", "continuer"].includes(p.mode)); };
 const dejaEnvoye = () => { const p = etat.phase; return !!(p && ((p.faits || []).includes(moi) || envoye?.phase === p.id)); };
 
@@ -244,7 +245,8 @@ function jugerArme(texte, mots, avecSort) {
     const apres = AVANCE.test(t) && mauvais.some(j => j.pire.manque && j.pire.manque <= A.reste);
     r.etat = apres ? "attention" : "non";
     if (!precis) r.lignes.push(groupe ? "Aucun n'est atteignable d'où tu es." : "Aucun ennemi n'est atteignable d'où tu es.");
-    mauvais.slice(0, 3).forEach(j => r.lignes.push(probleme(j))); if (apres) r.lignes.push("Possible si tu t'approches d'abord.");
+    mauvais.slice(0, 3).forEach(j => r.lignes.push(probleme(j))); if (apres && !etat.carte?.seul) r.lignes.push("Possible si tu t'approches d'abord.");
+    r.loin = mauvais.length > 0 && (precis ? mauvais.every(j => j.pire.manque) : mauvais.some(j => j.pire.manque));
   } else {
     if (precis && mauvais.length) { r.etat = "attention"; mauvais.forEach(j => r.lignes.push(probleme(j))); }
     if (precis && bons.some(j => j.bon.every(x => x.v.a < 0))) r.etat = "attention";
@@ -267,7 +269,7 @@ function jugerSort(s, texte, reste) {
   const juges = liste.map(c => ({ c, pb: empecheCible(s, c) })), bons = juges.filter(x => !x.pb), mauvais = juges.filter(x => x.pb);
   const noms = l => l.map(x => `${x.c.n} (${dist(x.c.d)})`).join(", ");
   const apres = !pb && AVANCE.test(t) && mauvais.some(x => !x.c.g && !x.c.m && s.p != null && x.c.d - s.p <= (fiche.armes?.reste || 0));
-  if (juges.length && !bons.length) { r.etat = apres ? "attention" : "non"; if (nommees.length && !groupe) mauvais.forEach(x => lignes.push(x.pb)); else { lignes.push(groupe ? "Aucun n'est atteignable d'où tu es." : "Aucun ennemi n'est atteignable d'où tu es."); mauvais.sort((a, b) => a.c.d - b.c.d).slice(0, 3).forEach(x => lignes.push(x.pb)); } if (apres) lignes.push("Possible si tu t'approches d'abord."); }
+  if (juges.length && !bons.length) { r.etat = apres ? "attention" : "non"; if (nommees.length && !groupe) mauvais.forEach(x => lignes.push(x.pb)); else { lignes.push(groupe ? "Aucun n'est atteignable d'où tu es." : "Aucun ennemi n'est atteignable d'où tu es."); mauvais.sort((a, b) => a.c.d - b.c.d).slice(0, 3).forEach(x => lignes.push(x.pb)); } if (apres && !etat.carte?.seul) lignes.push("Possible si tu t'approches d'abord."); r.loin = !pb && nommees.length > 0 && mauvais.every(x => !x.c.g && !x.c.m && s.p != null && x.c.d > s.p); }
   else if (nommees.length && !groupe && mauvais.length) { if (r.etat === "oui") r.etat = "attention"; mauvais.forEach(x => lignes.push(x.pb)); lignes.push(`Possible sur ${noms(bons)}.`); }
   else if (!pb && bons.length) lignes.push(nommees.length && !groupe ? `Possible sur ${noms(bons)}.` : `Cibles possibles : ${noms(bons)}.`);
   if (r.etat !== "non") {
@@ -292,8 +294,13 @@ function jugerTexte(texte) {
 const sansCible = x => { const l = (fiche.cibles || []).filter(c => c.e); return !!(fiche.magie || {}).combat && x.o && x.p != null && l.length > 0 && l.every(c => empecheCible(x, c)); };
 const sortImpossible = s => { const x = ((fiche.magie || {}).sorts || []).find(y => y.n === s.nom); return x ? empecheSort(x) || (sansCible(x) ? "Hors de portée" : "") : s.prepare ? "" : "Pas préparé"; };
 function etiqSort(s) { const pb = sortImpossible(s); return pb ? `<span class="etiq non">${esc(/portée/.test(pb) ? "hors de portée" : /emplacement/.test(pb) ? "plus d'emplacement" : /préparé/.test(pb) ? "pas préparé" : /bonus/.test(pb) ? "action bonus utilisée" : /réaction/.test(pb) ? "réaction utilisée" : /action/.test(pb) ? "action utilisée" : "impossible")}</span>` : ""; }
-const htmlAvis = () => jugerTexte(brouillon).map(a => `<div class="avis ${a.etat}"><b>${a.etat === "non" ? "✕" : a.etat === "attention" ? "⚠" : "✔"} ${esc(a.nom)}${a.etat === "non" ? " : impossible pour l'instant" : ""}</b>${a.lignes.map(x => `<span>${esc(x)}</span>`).join("")}</div>`).join("");
-const libelleEnvoi = () => !demande() ? "Ce n'est pas encore à toi" : jugerTexte(brouillon).some(a => a.etat === "non") ? "Envoyer quand même" : "Envoyer";
+// En combat, le joueur se déplace du doigt : on l'arrête avant l'envoi s'il est trop loin, ou s'il n'écrit qu'un déplacement
+const auDoigt = () => !!(etat.carte?.seul && etat.carte.k === moi && etat.phase?.combat && etat.phase.mode === "tour" && demande());
+const QUE_BOUGER = /^(je |j |on )?(m |me |vais m |vais me |vais )?(avance|avancer|recule|reculer|approche|approcher|rapproche|rapprocher|eloigne|eloigner|deplace|deplacer|bouge|bouger|ecarte|ecarter|marche|vais (vers|jusqu|a cote|pres|au contact|derriere|devant))\b(?!.*\b(et|puis|pour|en)\b)/;
+const carteDabord = () => { if (!auDoigt() || !brouillon.trim()) return ""; const l = jugerTexte(brouillon); return !l.length && QUE_BOUGER.test(net(brouillon)) && !/[,;]/.test(brouillon) ? "bouger" : l.some(a => a.loin) ? "loin" : ""; };
+const htmlCarteDabord = () => { const c = carteDabord(); return c ? `<div class="avis attention"><b>👇 Touche d'abord la carte</b><span>${etat.carte.reste >= 1.5 ? `En combat, tu te déplaces en touchant une case bleue (il te reste ${metres(etat.carte.reste)}).${c === "loin" ? " Ton texte reste écrit : tu l'enverras ensuite." : ""}` : "Tu n'as plus de déplacement ce tour-ci."}</span></div>` : ""; };
+const htmlAvis = () => htmlCarteDabord() + jugerTexte(brouillon).map(a => `<div class="avis ${a.etat}"><b>${a.etat === "non" ? "✕" : a.etat === "attention" ? "⚠" : "✔"} ${esc(a.nom)}${a.etat === "non" ? " : impossible pour l'instant" : ""}</b>${a.lignes.map(x => `<span>${esc(x)}</span>`).join("")}</div>`).join("");
+const libelleEnvoi = () => !demande() ? "Ce n'est pas encore à toi" : carteDabord() && etat.carte.reste >= 1.5 ? "👇 Aller à la carte" : jugerTexte(brouillon).some(a => a.etat === "non") ? "Envoyer quand même" : "Envoyer";
 
 // ---------- Dés et réactions ----------
 let dem = {}, dernierRes = null;
@@ -464,7 +471,7 @@ const ETATS_AIDE = [
   [/^(brule|en feu|enflamm)/, "Tu perds des PV à chaque tour. Dis « j'éteins le feu » (cela prend ton action)."], [/^epuis/, "Plus tu es épuisé, plus tu es gêné. Un repos long enlève un niveau."], [/^hate/, "Tu te déplaces deux fois plus vite, tu as +2 en défense et une action de plus. À la fin du sort, tu perds un tour."], [/^moquerie/, "Ta prochaine attaque a un désavantage, une seule fois."] ];
 const REGLES = [
   ["Avantage et désavantage", "Avec l'avantage, tu lances deux d20 et tu gardes le plus haut. Avec le désavantage, tu gardes le plus bas. Si tu as les deux en même temps, ils s'annulent : un seul d20. L'application le calcule toute seule."],
-  ["Ce que je peux faire à mon tour", "Un déplacement, une action (attaquer, lancer un sort, esquiver, aider, foncer…) et parfois une action bonus, si un sort ou une capacité le dit. Tu peux bouger avant et après ton action. Les étiquettes en haut de l'écran montrent ce qu'il te reste."],
+  ["Ce que je peux faire à mon tour", "Un déplacement, une action (attaquer, lancer un sort, esquiver, aider, foncer…) et parfois une action bonus, si un sort ou une capacité le dit. Pour bouger, touche une case bleue de la carte. Tu peux bouger avant et après ton action : dans ce cas, coche « Je veux aussi bouger après mon action ». Les étiquettes en haut de l'écran montrent ce qu'il te reste."],
   ["La réaction", "Une seule par round, même pendant le tour des autres : une attaque d'opportunité, le sort Bouclier, un Contresort… Elle revient au début de ton tour."],
   ["L'attaque d'opportunité", "Quand tu t'éloignes d'un ennemi au contact, il peut te frapper au passage. Pour l'éviter, dis « je me désengage » : cela prend ton action (une action bonus pour un roublard). Toi aussi, tu peux frapper un ennemi qui s'éloigne."],
   ["Hors de portée", "Une arme de mêlée touche à 1,5 m, une arme d'hast à 3 m. Un arc ou un sort a une portée maximale. Trop loin ? Déplace-toi d'abord sur la carte, ou choisis une autre arme."],
@@ -478,12 +485,12 @@ const REGLES = [
   ["Le coup critique", "Un 20 sur le dé touche toujours et double les dés de dégâts. Un 1 rate toujours."],
   ["Résistance et immunité", "Une créature résistante ne subit que la moitié d'un type de dégâts ; une créature immunisée n'en subit aucun. Essaie une autre arme ou un autre type de sort."],
   ["À 0 point de vie", "Tu tombes inconscient. À chaque tour, tu lances un dé : 10 ou plus est une réussite. 3 réussites : tu es stable. 3 échecs : tu meurs. Un soin, même petit, te relève."] ];
-const EVEN = { refus: ["✋ Ce n'était pas possible", "non"], contre: ["🚫 Ton sort a été annulé", "attention"], bouclier: ["🛡️ L'ennemi s'est protégé", "attention"], oppo: ["⚔️ Attaque d'opportunité", "attention"], conc: ["🧠 Concentration perdue", "attention"], resist: ["🪨 L'ennemi résiste", "attention"] };
-const EVEN_TXT = { contre: "Un mage a lancé Contresort. Ton emplacement et ton action sont quand même dépensés. Il ne peut le faire qu'une fois par round : un autre sort lancé juste après passera peut-être.", bouclier: "Il a lancé Bouclier : +5 en défense jusqu'à son prochain tour, et il a dépensé sa réaction. Un sort qui demande une sauvegarde n'est pas arrêté par ce Bouclier.",
+const EVEN = { bouger: ["👇 Touche la carte pour bouger", "attention"], ok: ["✔ C'est fait", "oui"], refus: ["✋ Ce n'était pas possible", "non"], contre: ["🚫 Ton sort a été annulé", "attention"], bouclier: ["🛡️ L'ennemi s'est protégé", "attention"], oppo: ["⚔️ Attaque d'opportunité", "attention"], conc: ["🧠 Concentration perdue", "attention"], resist: ["🪨 L'ennemi résiste", "attention"] };
+const EVEN_TXT = { bouger: "Rien n'a été dépensé : ton action et ton déplacement sont toujours là.", ok: "Foncer prend ton action (ou ton action bonus avec la Ruse du roublard) et double ton déplacement ce tour-ci.", contre: "Un mage a lancé Contresort. Ton emplacement et ton action sont quand même dépensés. Il ne peut le faire qu'une fois par round : un autre sort lancé juste après passera peut-être.", bouclier: "Il a lancé Bouclier : +5 en défense jusqu'à son prochain tour, et il a dépensé sa réaction. Un sort qui demande une sauvegarde n'est pas arrêté par ce Bouclier.",
   oppo: "Tu t'es éloigné d'un ennemi au contact : il a pu te frapper au passage. La prochaine fois, dis « je me désengage » avant de bouger.", conc: "Une blessure t'a fait perdre le fil : le sort que tu maintenais s'arrête. Tu peux le relancer avec un nouvel emplacement.", resist: "Cette créature encaisse mal ou pas du tout ce type de dégâts. Essaie une autre arme ou un autre type de sort." };
 function expliquerRefus(t) {
   const n = sansAcc(t), l = [];
-  if (/hors d'allonge|s'approcher|hors de portee|portee maximale|est a \d/.test(n)) l.push("Déplace-toi d'abord : touche une case de la carte, ou écris « je m'approche et j'attaque ». Ton action n'est pas perdue.");
+  if (/hors d'allonge|s'approcher|hors de portee|portee maximale|est a \d/.test(n)) l.push("Déplace-toi d'abord : touche une case bleue de la carte, puis renvoie ton attaque. Ton action n'est pas perdue.");
   if (/action bonus ce tour/.test(n)) l.push("Une seule action bonus par tour."); else if (/deja (utilise|fait).*(action|attaque)/.test(n)) l.push("Une seule action par tour. Tu peux encore te déplacer, ou utiliser une action bonus si tu en as une.");
   if (/reaction ce round/.test(n)) l.push("Une seule réaction par round. Elle revient au début de ton prochain tour.");
   if (/plus d'emplacement/.test(n)) l.push("Il te reste tes tours de magie, gratuits. Les emplacements reviennent en te reposant.");
@@ -540,7 +547,7 @@ const pages = {
         <textarea id="texte" maxlength="500" placeholder="Écris ce que fait ton personnage, ou ce qu'il dit…" aria-label="Mon action" aria-describedby="avisSort">${esc(brouillon)}</textarea>
         <div id="avisSort" role="status">${htmlAvis()}</div><div id="boutonZone">${htmlBoutonZone()}</div>
         <button class="btn p" data-a="envoyer" id="btnEnvoyer" ${d && brouillon.trim() ? "" : "disabled"}>${libelleEnvoi()}</button>
-        ${d && p.mode === "table" ? `<button class="btn" data-a="passer">Je ne fais rien de particulier</button>` : ""}${d && combat ? `<button class="btn" data-a="fin">⏭️ Finir mon tour</button>` : ""}</div>`;
+        ${d && p.mode === "table" ? `<button class="btn" data-a="passer">Je ne fais rien de particulier</button>` : ""}${d && combat && etat.carte?.seul && etat.carte.reste >= 1.5 ? `<button class="btn" data-a="apres" aria-pressed="${apres}">${apres ? "☑" : "☐"} Je veux aussi bouger après mon action</button>` : ""}${d && combat ? `<button class="btn" data-a="fin">⏭️ Finir mon tour</button>` : ""}</div>`;
       if ((fiche.idees || []).length) h += `<h2>Des idées pour toi</h2><div class="idees">${fiche.idees.map(i => `<button data-idee="${esc(i)}">${esc(i)}</button>`).join("")}</div>`;
     }
     if (etat.carte) {
@@ -713,7 +720,8 @@ document.addEventListener("click", ev => {
   else if (b.dataset.o) aller(b.dataset.o);
   else if (b.dataset.idee) ajouter(b.dataset.idee);
   else if (b.dataset.ajout) ajouter(b.dataset.ajout);
-  else if (b.dataset.a === "envoyer") { const t = $("texte").value.trim(); if (t && demande()) envoyer("action", t); }
+  else if (b.dataset.a === "envoyer") { const t = $("texte").value.trim(); if (t && demande()) { if (carteDabord() && etat.carte.reste >= 1.5) { $("texte").blur(); $("plan")?.scrollIntoView({ block: "center", behavior: "smooth" }); } else { const plus = apres && auDoigt() ? { apres: true } : {}; apres = false; envoyer("action", t, plus); } } }
+  else if (b.dataset.a === "apres") { apres = !apres; dessiner(true); }
   else if (b.dataset.a === "passer" || b.dataset.a === "fin" || b.dataset.a === "continuer") envoyer(b.dataset.a);
   else if (b.dataset.a === "modifier") { brouillon = envoye?.texte || brouillon; envoye = { ...(envoye || {}), modifier: true }; dessiner(true); $("texte")?.focus(); }
   else if (b.dataset.a === "changer") choisir(null);

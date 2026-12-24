@@ -1772,6 +1772,8 @@ function arbitrerTour(brute, ordre, tourDe) {
     if (Partie.d.refusAttaque && Partie.d.refusAttaque === `${Partie.d.combatNo || 0}.${Partie.d.round || 0}.${net(tp.nom)}` && !siens && !tp.autres && !tp.attaques && !/\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "")) {
       Partie.d.refusAttaque = null; return { garde: true, tour: ancien, demande: tourDe, reste: 0 };
     }
+    // Il a prévenu qu'il voulait bouger après son action : son tour continue jusqu'à « Finir mon tour »
+    if (Telephones.bougeApres?.(tp.nom) && !/\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "")) return { garde: true, tour: ancien, demande: tourDe, reste: 0, bouger: true };
     // Moine : après son action Attaquer, il a toujours un coup à mains nues en action bonus ; le MJ passait souvent au suivant (une seule fois par tour)
     const cleB = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}.${net(tp.nom)}`;
     if (n >= par && !tp.bonus && !tp.autres && proche <= 1.6 && Partie.d.gardeBonus !== cleB && /moine/.test(net(ficheParNom(Partie.d.fiches || [], tp.nom)?.classe || "")) && !/\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "")) {
@@ -1850,6 +1852,11 @@ function analyserReponse(brute) {
   brute = retirerCoupsHorsTour(brute, tourDe, notifications);
   const ordre = Combat.ordreInitiative(), saut = arbitrerTour(brute, ordre, tourDe);
   if (saut) { tourDe = saut.tour; brute = brute.replace(/\[TOUR\][\s\S]*?\[\/TOUR\]/i, `[TOUR] ${tourDe} [/TOUR]`); }
+  // Tour gardé pour un déplacement : les ennemis que le MJ faisait déjà attaquer attendent
+  if (saut?.bouger) brute = brute.replace(/\[(ATTAQUE|CAPACITE)\]([\s\S]*?)\[\/\1\]/gi, (tout, q, c) => {
+    const e = Combat.trouver(c.split("|")[0].trim()); if (!e || /l[ée]gendaire|r[ée]action/i.test(c)) return tout;
+    Partie.d.noteMJ = [Partie.d.noteMJ, `${e.nom} n'a PAS attaqué : c'est encore le tour de ${tourDe}. Refais-le agir à son tour.`].filter(Boolean).join(" "); return "";
+  });
   // Premier personnage de l'initiative qui joue vraiment (un personnage mort, stable ou inconscient est sauté par le MJ)
   const horsJeu = f => (f?.etats || []).some(e => /^(mort|stable|inconscient)$/i.test(e));
   const pjsOrdre = (ordre || []).filter(x => ficheParNom(Partie.d.fiches || [], x.nom));
@@ -1986,7 +1993,7 @@ function analyserReponse(brute) {
       const loinJ = (calc?.distance ?? /\b(arc|arbalete|fronde|flechette|distance|lance|jette|trait|rayon|decharge|projectile)\b/.test(sansAccentsMJ(j.nom))) || Grille.doitLancer(f.nom, cibleJ.nom, arme);
       const po = Grille.porteeArme(f.nom, cibleJ.nom, arme, loinJ), reste = Grille.resteDeplacement(f.nom) || 0;
       if (po?.impossible && (loinJ || !Grille.approcher(f.nom, cibleJ.nom, true))) {
-        const msg = `${f.nom} ne peut pas attaquer ${cibleJ.nom} : ${po.texte}. Son action n'est pas dépensée${reste >= 1.5 ? `, il lui reste ${metresTexte(reste)} de déplacement` : ", mais il n'a plus de déplacement"} : rends-lui la main et demande-lui ce qu'il fait`;
+        const msg = `${f.nom} ne peut pas attaquer ${cibleJ.nom} : ${po.texte}. Son action n'est pas dépensée${reste >= 1.5 ? `, il lui reste ${metresTexte(reste)} de déplacement` : ", mais il n'a plus de déplacement"} : ${reste >= 1.5 && Telephones.bougeSeul?.(f.nom) ? "il doit d'abord toucher une case de la carte de son téléphone ; " : ""}rends-lui la main et demande-lui ce qu'il fait`;
         if (!resultatsCombat.includes(msg)) { resultatsCombat.push(msg); Telephones.evenement?.(f.nom, "refus", `${po.texte[0].toUpperCase() + po.texte.slice(1)}.`); }
         Partie.d.refusAttaque = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}.${sansAccentsMJ(f.nom)}`;
         return false;
@@ -2031,8 +2038,8 @@ function analyserReponse(brute) {
   // Tours sautés (voir arbitrerTour) : on demande au MJ de les faire jouer, dans l'ordre. Ceux que ce message a mis hors de combat ne comptent plus.
   if (saut?.garde && saut.reste < 0) { /* attend simplement le dé */ }
   else if (saut?.garde) {
-    notifications.push(saut.bonus ? `👊 ${tourDe} peut encore donner un coup à mains nues en action bonus (sinon : « Finir mon tour »)` : saut.reste ? `⚔️ ${tourDe} peut encore faire ${saut.reste} attaque${saut.reste > 1 ? "s" : ""} (sinon : « Finir mon tour »)` : `⚔️ ${tourDe} a encore son action (sinon : « Finir mon tour »)`);
-    Partie.d.noteMJ = [Partie.d.noteMJ, `${tourDe} avait encore ${saut.bonus ? "son action bonus (un coup à mains nues)" : saut.reste ? `${saut.reste} attaque(s)` : "son action"} : l'application lui a laissé son tour. Attends sa décision.`].filter(Boolean).join(" ");
+    notifications.push(saut.bouger ? `📱 ${tourDe} peut encore se déplacer sur sa carte (sinon : « Finir mon tour »)` : saut.bonus ? `👊 ${tourDe} peut encore donner un coup à mains nues en action bonus (sinon : « Finir mon tour »)` : saut.reste ? `⚔️ ${tourDe} peut encore faire ${saut.reste} attaque${saut.reste > 1 ? "s" : ""} (sinon : « Finir mon tour »)` : `⚔️ ${tourDe} a encore son action (sinon : « Finir mon tour »)`);
+    Partie.d.noteMJ = [Partie.d.noteMJ, `${tourDe} avait encore ${saut.bouger ? "du déplacement, qu'il fait lui-même sur son téléphone" : saut.bonus ? "son action bonus (un coup à mains nues)" : saut.reste ? `${saut.reste} attaque(s)` : "son action"} : l'application lui a laissé son tour. Attends sa décision.`].filter(Boolean).join(" ");
   } else if (saut) {
     const reste = saut.sautes.filter(peutJouer);
     if (!reste.length) { tourDe = saut.demande; aides.tour = tourDe; }
@@ -2544,8 +2551,11 @@ function avecEtat(prompt) {
   const aTerre = fiches.filter(f => (f.pv ?? 1) <= 0 && !morts.includes(f));
   const v = Partie.d.voyage, fixes = !vivants.length && v && !v.tous && Grille.aDesEtages() ? fiches.filter(f => !(v.noms || []).some(n => sansAccentsMJ(n) === sansAccentsMJ(f.nom))).map(f => f.nom) : [];
   const etages = fixes.length ? `\n[DÉPLACEMENTS] ${fixes.join(", ")} ${fixes.length > 1 ? "n'ont" : "n'a"} pas demandé à bouger : si ${(v.noms || []).join(", ") || "un autre"} change d'étage, ${fixes.length > 1 ? "ils restent" : "il reste"} sur place (ne raconte pas qu'${fixes.length > 1 ? "ils suivent" : "il suit"}).` : "";
+  const seuls = vivants.length && typeof Telephones !== "undefined" ? fiches.map(f => f.nom).filter(n => Telephones.bougeSeul?.(n)) : [];
+  const garde = Partie.d.tourPJ && Telephones.bougeApres?.(Partie.d.tourPJ.nom) ? ` ${Partie.d.tourPJ.nom} veut encore se déplacer APRÈS son action : garde [TOUR] ${Partie.d.tourPJ.nom} [/TOUR] et ne fais agir aucun ennemi tant qu'il n'a pas dit que son tour est fini.` : "";
+  const depSeul = seuls.length ? `\n[DÉPLACEMENTS EN COMBAT : AU DOIGT] ${seuls.join(", ")} : ces joueurs déplacent eux-mêmes leur pion en touchant la carte de leur téléphone. Leur position ci-dessus est toujours la bonne. Dans [CARTE], écris toujours « reste » pour eux. Ne raconte jamais qu'ils avancent, reculent ou s'approchent, et ne propose pas de déplacement dans [SUGGESTIONS] : raconte leur action depuis l'endroit où ils sont. Seules exceptions : quand une force les déplace (repoussés, projetés, téléportés), et quand le joueur dit qu'il prend un escalier, une échelle ou une trappe (escalier=<nom>).${garde}` : "";
   const dt = Partie.d.depTel, depTel = vivants.length && dt && dt.round === (Partie.d.round || 0) && dt.combat === (Partie.d.combatNo || 0) && dt.m > 0
-    ? `\n[DÉPLACEMENT DÉJÀ FAIT PAR LE JOUEUR] ${dt.nom} s'est déplacé lui-même sur la carte de ${metresTexte(dt.m)} ce tour-ci : sa position ci-dessus est la bonne. Écris « reste » pour ce pion dans [CARTE] ; ne le déplace que si le joueur le demande ensuite avec des mots.` : "";
+    ? `\n[DÉPLACEMENT DÉJÀ FAIT PAR LE JOUEUR] ${dt.nom} s'est déplacé lui-même sur la carte de ${metresTexte(dt.m)} ce tour-ci : sa position ci-dessus est la bonne. Écris « reste » pour ce pion dans [CARTE]${seuls.includes(dt.nom) ? "" : " ; ne le déplace que si le joueur le demande ensuite avec des mots"}.` : "";
   const aTel = typeof Telephones !== "undefined" ? fiches.map(f => f.nom).filter(n => Telephones.connecte(n)) : [];
   const secretsMJ = aTel.length ? `\n[MESSAGES SECRETS] ${aTel.join(", ")} ${aTel.length > 1 ? "ont chacun leur téléphone" : "a son téléphone"}. Quand UN SEUL personnage remarque, devine, ressent ou apprend quelque chose que les autres ignorent, écris-le ainsi, et ne le mets pas dans le récit : [SECRET] ${aTel[0]} | Toi seul remarques que le marchand cache sa main gauche. [/SECRET]. Deux phrases au plus, à la deuxième personne. N'en abuse pas : seulement quand c'est utile à l'histoire. Le récit est affiché sur la TV, devant tout le monde : il ne doit rien laisser deviner du secret (ni allusion, ni résumé) ; décris seulement ce que tous peuvent voir. Ne révèle jamais ensuite un secret aux autres à la place du joueur.` : "";
   const zt = Partie.d.zoneTel, zoneTel = zt && zt.round === (Partie.d.round || 0) && zt.combat === (Partie.d.combatNo || 0)
@@ -2553,7 +2563,7 @@ function avecEtat(prompt) {
   const chute = aTerre.length && !groupeATerre ? `\n[À TERRE MAIS VIVANTS] ${aTerre.map(f => `${f.nom} (0 PV, ${(f.etats || []).some(e => /stable/i.test(e)) ? "stable" : `inconscient, ${f.jetsMort?.succes || 0} succès et ${f.jetsMort?.echecs || 0} échecs contre la mort`})`).join(", ")} : pas mort. L'application s'occupe des jets contre la mort.` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
   const milieu = Partie.d.sousLEau ? "\nMILIEU : le groupe est SOUS L'EAU (règles du combat sous-marin appliquées par l'application). Écris [MILIEU] hors de l'eau [/MILIEU] dès qu'il en sort." : "";
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depTel}${zoneTel}${sortImpossible()}${secretsMJ}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depSeul}${depTel}${zoneTel}${sortImpossible()}${secretsMJ}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Relecture : mots anglais glissés dans le récit ----------

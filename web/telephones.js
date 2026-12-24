@@ -93,6 +93,45 @@ const Telephones = {
 
   // ---------- Dés et réactions demandés à un joueur précis ----------
   attentes: [], numero: 0,
+  // En combat, ce personnage se déplace seulement en touchant sa carte (option « Déplacements en combat ») : ni ses mots ni le MJ ne bougent son pion.
+  // Sans téléphone, sans carte à cases ou pion absent : comme avant, avec des mots.
+  bougeSeul(nom) {
+    if (!nom || !this.actif() || Reglages.lire().deplacementTel === false || !this.connecte(nom) || !Combat.vivants().length || !Partie.d?.tourPJ) return false;
+    const { nom: carte, positions } = Grille.carte(); return !!carte && Grille.tactique(carte) && !!Grille.pion(nom, positions || []);
+  },
+  // Le joueur veut encore bouger après son action (bouton du téléphone, ou « … puis je recule ») : son tour n'est pas fini
+  bougeApres(nom) {
+    const b = Partie.d?.bougeApres; if (!this.bougeSeul(nom) || (Grille.resteDeplacement(nom) || 0) < 1.5) return false;
+    if (b && b.nom === nom && b.round === (Partie.d.round || 0) && b.combat === (Partie.d.combatNo || 0)) return true;
+    const act = Partie.d.derniereAction || "";
+    // (« je me désengage » : c'est justement pour bouger ensuite)
+    return act.startsWith(sansAccentsMJ(nom) + " :") && /\bdesengag|\b(puis|ensuite|et|apres)\b[^.;]*\b(recul\w*|m.eloign\w*|me repli\w*|me deplac\w*|bouge|m.ecarte|me mets a l.abri)\b/.test(act);
+  },
+  // Action écrite ou dite en combat par un joueur qui a son téléphone : ce qui n'est qu'un déplacement, ou une attaque trop lointaine,
+  // est réglé tout de suite par l'application (sans appeler le MJ). Renvoie le texte à montrer, ou null
+  consigneDeplacement(nom, texte) {
+    const tp = Partie.d?.tourPJ; if (!tp || !memeNom(tp.nom, nom || "") || !this.bougeSeul(nom)) return null;
+    const t = sansAccentsMJ(texte).toLowerCase().replace(/[’`]/g, "'").replace(/\s+/g, " ").trim(), f = ficheParNom(Partie.d.fiches || [], nom); if (!f) return null;
+    // Foncer : l'action qui double les cases bleues
+    if (/^(je |j')?(fonce|cours|sprinte)\b[^,;]*$/.test(t) && !/\b(attaqu|frapp|tire|lance|poignard|cogne|et|puis)/.test(t)) {
+      const r = Combat.actionSpeciale(`${f.nom} | Foncer`); if (!r) return null;
+      if (/IMPOSSIBLE/.test(r.texte)) return { k: "refus", texte: r.texte };
+      Partie.d.noteMJ = [Partie.d.noteMJ, `Déjà fait par l'application : ${r.texte}.`].filter(Boolean).join(" ");
+      return { k: "ok", texte: `${f.nom} fonce : ses cases bleues sont doublées. Touche la carte pour y aller.` };
+    }
+    if (/^(je |j'|on )?(m'|me |vais m'|vais me |vais )?(avance|avancer|recule|reculer|approche|approcher|rapproche|rapprocher|eloigne|eloigner|deplace|deplacer|bouge|bouger|ecarte|ecarter|fais (un|deux|trois|quatre|\d+) pas|marche|vais (vers|jusqu|a cote|pres|au contact|derriere|devant))\b(?!.*\b(et|puis|pour|en|,|;)\b)[^,;]*$/.test(t))
+      return { k: "bouger", texte: `En combat, ${f.nom} se déplace en touchant une case bleue sur la carte de son téléphone.` };
+    // Attaque d'arme contre un ennemi nommé qu'aucune de ses armes n'atteint d'ici
+    if (f.forme || !/\b(attaqu\w*|frapp\w*|cogne|poignard\w*|tranche|tire)\b/.test(t) || (typeof sortAnnonce === "function" && sortAnnonce(f, t))) return null;
+    const vises = Combat.vivants().filter(e => { const n = sansAccentsMJ(e.nom).toLowerCase(); return t.includes(n) || (t.includes(n.replace(/\s*\d+$/, "")) && Combat.vivants().filter(x => sansAccentsMJ(x.nom).toLowerCase().replace(/\s*\d+$/, "") === n.replace(/\s*\d+$/, "")).length === 1); });
+    if (!vises.length) return null;
+    const armes = [...(f.inventaire || []), "mains nues"].map(o => calculerAttaque(f, `Attaque à ${o}`)).filter(c => c && !c.sort && c.arme), citees = armes.filter(c => t.includes(sansAccentsMJ(c.arme).toLowerCase())), liste = citees.length ? citees : armes;
+    if (!liste.length) return null;
+    const pb = vises.map(e => { const l = liste.map(c => Grille.porteeArme(f.nom, e.nom, c.arme, c.distance || Grille.doitLancer(f.nom, e.nom, c.arme))); return l.every(x => x?.impossible) ? l.sort((a, b) => a.texte.length - b.texte.length)[0].texte.replace(/ : il faut d'abord s'approcher$/, "") : null; });
+    if (pb.some(x => !x)) return null;
+    const reste = Grille.resteDeplacement(f.nom) || 0;
+    return { k: "bouger", texte: `${pb[0][0].toUpperCase() + pb[0].slice(1)}. ${reste >= 1.5 ? `Touche d'abord une case bleue de la carte (il te reste ${metresTexte(reste)}), puis renvoie ton attaque.` : "Tu n'as plus de déplacement : choisis une autre action, ou finis ton tour."}` };
+  },
   // Ce personnage lance ses dés sur son téléphone
   lance(nom) { return this.actif() && Reglages.lire().desTelephone !== false && this.connecte(nom); },
   // Ce qui vient d'arriver à un personnage et mérite une explication sur son téléphone (refus, sort annulé, attaque d'opportunité…)
@@ -255,7 +294,7 @@ const Telephones = {
     if (!actif || this.zoneLarge !== this.cleDe(qui)) this.zoneLarge = null;
     if (!positions?.length || !Grille.pion(qui, positions)) return null;
     // Calcul refait seulement quand quelque chose a bougé
-    const cle = JSON.stringify([nom, positions.map(x => [x.nom, x.x, x.y]), qui, actif, large, this.desengage(qui), Grille.resteDeplacement(qui), Combat.vivants().map(e => e.nom), (Partie.d.fiches || []).map(f => f.pv > 0), Grille.aDisposition(nom) ? Grille.terrain(nom).etat.portes : 0]);
+    const cle = JSON.stringify([nom, positions.map(x => [x.nom, x.x, x.y]), qui, actif, large, this.bougeSeul(qui), this.desengage(qui), Grille.resteDeplacement(qui), Combat.vivants().map(e => e.nom), (Partie.d.fiches || []).map(f => f.pv > 0), Grille.aDisposition(nom) ? Grille.terrain(nom).etat.portes : 0]);
     if (cle === this.cleCarte) return this.carteVue;
     this.cleCarte = cle;
     const v = this.casesPossibles(qui);
@@ -269,7 +308,7 @@ const Telephones = {
       const f = ficheParNom(Partie.d.fiches || [], x.nom), en = !f && Combat.trouver(x.nom);
       return { n: f?.nom || x.nom, t: f ? "pj" : en ? "ennemi" : "pnj", ...Grille.celluleDe(x, nom), ko: f ? !(f.pv > 0) : !!en && en.pv <= 0, ...(en ? { al: Grille.allonge(en.nom) } : {}), ...(f ? { k: this.cleDe(f.nom), coul: couleurJoueur(f.nom) } : {}) };
     }).filter(x => !(x.t === "ennemi" && x.ko));
-    return (this.carteVue = { img: `assets/cartes/${nom}`, titre: Grille.titreCarte(nom), cx: e.cx, cy: e.cy, ox: e.pxOx, oy: e.pxOy, w, vue, pions, qui, k: this.cleDe(qui), reste: v.reste, des: this.desengage(qui),
+    return (this.carteVue = { ...(this.bougeSeul(qui) ? { seul: 1 } : {}), img: `assets/cartes/${nom}`, titre: Grille.titreCarte(nom), cx: e.cx, cy: e.cy, ox: e.pxOx, oy: e.pxOy, w, vue, pions, qui, k: this.cleDe(qui), reste: v.reste, des: this.desengage(qui),
       cases: actif ? v.cases.filter(q => q.c >= w.c0 && q.c <= w.c1 && q.r >= w.r0 && q.r <= w.r1).map(q => `${q.c},${q.r},${q.m}`).join(";") : "" });
   },
   // Le joueur a touché une case : l'application déplace le pion avec toutes les règles (pièges, attaques d'opportunité…)
@@ -367,6 +406,7 @@ const Telephones = {
         const z = this.calculerZone(nom, String(a.zone.s || ""), a.zone.c | 0, a.zone.r | 0);
         if (z && !z.pb) Partie.d.zoneTel = { nom, sort: z.sort, cibles: z.touches, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 };
       }
+      if (a.apres && ph.combat) Partie.d.bougeApres = { nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 }; else if (ph.combat) Partie.d.bougeApres = null;
       envoyer(a.type === "fin" ? `${nom} finit son tour.` : texte, "suggestion");
       return;
     }
@@ -632,7 +672,7 @@ const Telephones = {
       eco: f.caracs ? Combat.economie(f) : null, annule: annulablePar(f.nom),
       prepare: !!(f.caracs && infoPreparation(f)),
       magie: f.caracs ? this.vueMagie(f) : null,
-      idees: document.body.classList.contains("en-attente-voix") ? [] : suggestionsPour(Partie.d.dernier?.aides, f.nom).map(sansEmoji),
+      idees: document.body.classList.contains("en-attente-voix") ? [] : suggestionsPour(Partie.d.dernier?.aides, f.nom).map(sansEmoji).filter(x => !this.bougeSeul(f.nom) || !/^\W*(s'|se |m'|me |je |j')?(avanc|recul|approch|rapproch|deplac|eloign|repli|ecart)\w*/.test(sansAccentsMJ(x).toLowerCase()) || /attaqu|frapp|lance|tire/.test(sansAccentsMJ(x).toLowerCase())),
     };
   },
 
