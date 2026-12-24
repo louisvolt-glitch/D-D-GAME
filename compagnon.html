@@ -55,6 +55,8 @@
   .risque { border-left:3px solid #e0803a; padding:.3rem .7rem; margin:.5rem 0; }
   .avis { border-left:4px solid var(--vert); background:#0f0b08; border-radius:0 10px 10px 0; padding:.55rem .8rem; margin-top:.6rem; } .avis b, .avis span { display:block; } .avis span { font-size:.92rem; color:var(--texte); margin-top:.15rem; }
   .avis.non { border-color:var(--rouge); } .avis.non b { color:#ff9c8c; } .avis.attention { border-color:#e0a13a; } .avis.attention b { color:#ffcf7d; } .avis.oui b { color:#9fdc9f; }
+  .ecobar { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.45rem; font-size:.82rem; } .ecobar span { border:1px solid var(--bord); border-radius:8px; padding:.12rem .5rem; } .ecobar .ok { color:var(--j,#e8c77a); border-color:currentColor; } .ecobar .fini { color:var(--doux); text-decoration:line-through; opacity:.55; }
+  .carte.impossible { opacity:.55; }
   .etiq.non { color:#ff9c8c; border-color:var(--rouge); white-space:normal; }
   .option { display:block; width:100%; text-align:left; margin-top:.5rem; padding:.7rem .85rem; min-height:52px; border-radius:12px; border:1px solid var(--bord); background:#0f0b08; } .option span { display:block; font-size:.88rem; color:var(--doux); margin-top:.15rem; } .option.conseil { border-color:#7c6430; } .option.pris { border-color:var(--or); background:#33280f; }
   .niveau ul { margin:.3rem 0; padding-left:1.2rem; } .niveau li { margin:.35rem 0; } .gain { font:700 2.6rem Georgia, serif; color:var(--or); text-align:center; } .colle { position:sticky; bottom:calc(4.6rem + env(safe-area-inset-bottom)); } .niveau summary { padding:.8rem 0; min-height:48px; cursor:pointer; }
@@ -284,7 +286,10 @@ function jugerTexte(texte) {
   return l;
 }
 // Étiquette rouge dans l'onglet Attaques : plus d'emplacement, pas préparé, action déjà utilisée…
-function etiqSort(s) { const x = ((fiche.magie || {}).sorts || []).find(y => y.n === s.nom), pb = x ? empecheSort(x) : s.prepare ? "" : "Pas préparé"; return pb ? `<span class="etiq non">${esc(/emplacement/.test(pb) ? "plus d'emplacement" : /préparé/.test(pb) ? "pas préparé" : /bonus/.test(pb) ? "action bonus utilisée" : /réaction/.test(pb) ? "réaction utilisée" : /action/.test(pb) ? "action utilisée" : "impossible")}</span>` : ""; }
+// Aucun ennemi à portée ou visible : le sort offensif ne sert à rien d'où l'on est
+const sansCible = x => { const l = (fiche.cibles || []).filter(c => c.e); return !!(fiche.magie || {}).combat && x.o && x.p != null && l.length > 0 && l.every(c => empecheCible(x, c)); };
+const sortImpossible = s => { const x = ((fiche.magie || {}).sorts || []).find(y => y.n === s.nom); return x ? empecheSort(x) || (sansCible(x) ? "Hors de portée" : "") : s.prepare ? "" : "Pas préparé"; };
+function etiqSort(s) { const pb = sortImpossible(s); return pb ? `<span class="etiq non">${esc(/portée/.test(pb) ? "hors de portée" : /emplacement/.test(pb) ? "plus d'emplacement" : /préparé/.test(pb) ? "pas préparé" : /bonus/.test(pb) ? "action bonus utilisée" : /réaction/.test(pb) ? "réaction utilisée" : /action/.test(pb) ? "action utilisée" : "impossible")}</span>` : ""; }
 const htmlAvis = () => jugerTexte(brouillon).map(a => `<div class="avis ${a.etat}"><b>${a.etat === "non" ? "✕" : a.etat === "attention" ? "⚠" : "✔"} ${esc(a.nom)}${a.etat === "non" ? " : impossible pour l'instant" : ""}</b>${a.lignes.map(x => `<span>${esc(x)}</span>`).join("")}</div>`).join("");
 const libelleEnvoi = () => !demande() ? "Ce n'est pas encore à toi" : jugerTexte(brouillon).some(a => a.etat === "non") ? "Envoyer quand même" : "Envoyer";
 
@@ -394,6 +399,17 @@ function htmlAssistant() {
   return "";
 }
 
+// ---------- Ce qu'il me reste ce tour-ci (en combat, sur tous les onglets) ----------
+function htmlEco() {
+  const e = fiche.eco; if (!e) return "";
+  const x = (ok, t) => `<span class="${ok ? "ok" : "fini"}">${t}</span>`;
+  return `<div class="ecobar" role="status" aria-label="Ce qu'il te reste">${e.t ? `${e.m != null ? x(e.m > 0, `🏃 ${metres(e.m)}`) : ""}${e.n ? x(1, `⚔️ ${e.n} attaque${e.n > 1 ? "s" : ""}`) : x(e.a, "⚔️ Action")}${x(e.b, "✨ Action bonus")}` : ""}${x(e.r, "⚡ Réaction")}</div>`;
+}
+let annuleVu = 0;
+function htmlAnnuler() {
+  const a = fiche.annule; if (!a) return "";
+  return annuleVu ? `<div class="appel-bloc"><h3>↩️ ${a.de ? "Refaire ce dé ?" : "Annuler ta dernière action ?"}</h3><p>${esc(a.de || a.t)}</p><p class="doux">${a.de ? "Le dé te sera redemandé." : "La réponse du Maître du Jeu est effacée pour toute la table."}</p><button class="btn p" data-a="annuleroui">Oui, annuler</button><button class="btn" data-a="annulernon">Non</button></div>` : `<button class="btn" data-a="annuler">↩️ ${a.de ? "Mauvais chiffre ? Refaire mon dé" : "Annuler ma dernière action"}</button>`;
+}
 // ---------- Pages ----------
 const carte = (t, info, d, etiq = "") => `<div class="carte"><div class="t"><span>${esc(t)}${etiq}</span>${info ? `<small class="fort">${esc(info)}</small>` : ""}</div>${d ? `<div class="d">${esc(d)}</div>` : ""}</div>`;
 const vide = t => `<p class="doux">${t}</p>`;
@@ -421,6 +437,7 @@ const pages = {
         ${amoi ? `<div id="choixCase">${htmlCase()}</div>` : d && m.k === moi ? `<p class="doux">${m.reste ? "Aucune case libre à ta portée." : "Tu n'as plus de déplacement ce tour-ci."}</p>` : ""}`;
     }
     if ((fiche.secrets || []).length) h += `<h2>🤫 Toi seul le sais</h2>${[...fiche.secrets].reverse().map(s => `<div class="carte recit">${esc(s.x)}</div>`).join("")}`;
+    h += htmlAnnuler();
     if (etat.recit) h += `<h2>Dernier récit</h2><div class="carte recit">${esc(etat.recit)}</div>`;
     return h;
   },
@@ -431,8 +448,8 @@ const pages = {
     if (sorts.length || (c.emplacements || []).length) {
       h += `<h2>Magie</h2>` + (c.lanceurs || []).map(l => `<div class="carte"><div class="t"><span>${esc(l.classe)}</span><small>${esc(l.carac)}</small></div><div class="d">Difficulté pour résister : <b class="fort">${l.dd}</b> · Pour toucher : <b class="fort">${esc(l.attaque)}</b></div></div>`).join("");
       if ((c.emplacements || []).length) h += `<div class="carte">${c.emplacements.map(e => `<div class="places"><span>${esc(e.n)}</span><span class="ronds" role="img" aria-label="${e.reste} sur ${e.max}">${"●".repeat(e.reste)}${"○".repeat(Math.max(0, e.max - e.reste))}</span></div>`).join("")}<div class="d">Emplacements de sorts qui restent</div></div>`;
-      for (const n of niveaux) h += `<h2>${n === 0 ? "Tours de magie (à volonté)" : `Sorts de niveau ${n}`}</h2>` + sorts.filter(s => s.niveau === n).map(s => `<details class="carte" data-cle="s:${esc(s.nom)}" ${ouverts.has("s:" + s.nom) ? "open" : ""}><summary><div class="t"><span>${esc(s.nom)}${s.conc ? `<span class="etiq">concentration</span>` : ""}${s.rituel ? `<span class="etiq">rituel</span>` : ""}${etiqSort(s)}</span></div><div class="d">${esc([s.temps, s.portee, s.degats].filter(Boolean).join(" · ") || "Toucher pour lire")}</div></summary>
-        <div>${s.jet ? `<p class="fort">${esc(s.jet)}</p>` : ""}<p>${esc(s.texte || "Demande au Maître du Jeu ce que fait ce sort.")}</p>${s.duree || s.comp ? `<p class="doux">${esc([s.duree && "Durée : " + s.duree, s.comp && "Composantes : " + s.comp].filter(Boolean).join(" · "))}</p>` : ""}<button class="btn" data-ajout="Je lance ${esc(s.nom)}. Cible : ">Utiliser dans mon action</button></div></details>`).join("");
+      for (const n of niveaux) h += `<h2>${n === 0 ? "Tours de magie (à volonté)" : `Sorts de niveau ${n}`}</h2>` + sorts.filter(s => s.niveau === n).sort((a, b) => !!sortImpossible(a) - !!sortImpossible(b)).map(s => `<details class="carte${sortImpossible(s) ? " impossible" : ""}" data-cle="s:${esc(s.nom)}" ${ouverts.has("s:" + s.nom) ? "open" : ""}><summary><div class="t"><span>${esc(s.nom)}${s.conc ? `<span class="etiq">concentration</span>` : ""}${s.rituel ? `<span class="etiq">rituel</span>` : ""}${etiqSort(s)}</span></div><div class="d">${esc([s.temps, s.portee, s.degats].filter(Boolean).join(" · ") || "Toucher pour lire")}</div></summary>
+        <div>${s.jet ? `<p class="fort">${esc(s.jet)}</p>` : ""}<p>${esc(s.texte || "Demande au Maître du Jeu ce que fait ce sort.")}</p>${s.duree || s.comp ? `<p class="doux">${esc([s.duree && "Durée : " + s.duree, s.comp && "Composantes : " + s.comp].filter(Boolean).join(" · "))}</p>` : ""}<button class="btn" ${sortImpossible(s) && !/portée/.test(sortImpossible(s)) ? "disabled" : ""} data-ajout="Je lance ${esc(s.nom)}. Cible : ">Utiliser dans mon action</button></div></details>`).join("");
     }
     return h;
   },
@@ -523,7 +540,7 @@ function dessiner(force = false) {
   $("tete").innerHTML = `<div class="ligne1">${/^[a-z]+$/.test(e.classe || "") ? `<img src="assets/theme/classe_${e.classe}.png" alt="" onerror="this.remove()">` : ""}<div class="noms"><h1>${esc(e.nom)}</h1><div class="sous">${esc(e.sous)}</div></div><button class="changer" data-a="son" aria-pressed="${sonActif}" aria-label="Son quand c'est mon tour">${sonActif ? "🔔" : "🔕"}</button><button class="changer" data-a="changer">Changer</button></div>
     <div class="pv ${part <= 1 / 3 ? "bas" : part <= 2 / 3 ? "moyen" : ""}"><span style="width:${part * 100}%"></span><b>${e.pv} / ${e.pvMax} PV${e.pvTemp ? ` (+${e.pvTemp})` : ""}</b></div>
     <div class="chiffres"><span>CA<b>${esc(e.ca ?? "")}</b></span><span>Initiative<b>${esc(e.initiative ?? "")}</b></span><span>Vitesse<b>${esc(e.vitesse ?? "")}</b></span><span>Maîtrise<b>${esc(e.maitrise ?? "")}</b></span></div>
-    ${(e.etats || []).length || e.mort || e.inspiration ? `<div class="etats">${esc([...(e.etats || []), e.mort && `Contre la mort : ${e.mort}`, e.inspiration && "✨ Inspiration"].filter(Boolean).join(" · "))}</div>` : ""}`;
+    ${(e.etats || []).length || e.mort || e.inspiration ? `<div class="etats">${esc([...(e.etats || []), e.mort && `Contre la mort : ${e.mort}`, e.inspiration && "✨ Inspiration"].filter(Boolean).join(" · "))}</div>` : ""}${htmlEco()}`;
   const sec = secretNeuf(), urgent = appelle() || (sec && { id: "s" + sec.id }), appel = !!urgent || (demande() && !dejaEnvoye());
   $("nav").innerHTML = ONGLETS.map(([id, i, n]) => `<button data-o="${id}" class="${onglet === id ? "actif" : ""} ${id === "action" && appel && onglet !== "action" ? "appel" : ""}" ${onglet === id ? 'aria-current="page"' : ""}><i>${i}</i>${n}</button>`).join("");
   document.title = appel ? "✍️ À toi !" : `${e.nom} — Table D&D`;
@@ -565,6 +582,9 @@ document.addEventListener("click", ev => {
   else if (b.dataset.virtuel) { dem[b.dataset.virtuel] = { reel: false }; dessiner(true); }
   else if (b.dataset.val) { const d = mesDemandes().find(x => x.id === b.dataset.val), s = dem[b.dataset.val] ||= { reel: true }; if (!d) return; s.lus = [...(s.lus || []), +b.dataset.n]; if (s.lus.length >= d.nb) repondre(d.id, "reel", s.lus.join(",")); else dessiner(true); }
   else if (b.dataset.total) { const d = mesDemandes().find(x => x.id === b.dataset.total), v = Math.round(+$("totalDe").value); if (d && v >= d.min && v <= d.max) repondre(d.id, "reel", v); else $("totalDe").focus(); }
+  else if (b.dataset.a === "annuler") { annuleVu = 1; dessiner(true); }
+  else if (b.dataset.a === "annulernon") { annuleVu = 0; dessiner(true); }
+  else if (b.dataset.a === "annuleroui") { annuleVu = 0; b.disabled = true; envoye = null; ecrire("actions/an-" + moi, { ts: Date.now() }).catch(() => { $("bandeau").textContent = "Envoi impossible : vérifie ta connexion et réessaie."; $("bandeau").hidden = false; }); dessiner(true); }
   else if (b.dataset.a === "son") { sonActif = !sonActif; garder.ecrire("son", sonActif ? "oui" : "non"); sonner(); dessiner(true); }
   else if (b.dataset.perso) choisir(b.dataset.perso);
   else if (b.dataset.o) aller(b.dataset.o);

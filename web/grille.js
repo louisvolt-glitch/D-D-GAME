@@ -704,6 +704,7 @@ const Grille = {
       if (!d) continue;
       let parcouru = d;
       const v = enCombat ? this.vitesse(p.nom) : null;
+      if (enCombat && !this.estPJ(p)) this.noterElan(p.nom, ancien, nomCarte);
       if (v != null) {
         // Foncer (action) double le déplacement
         const fonce = /\b(fonce|foncer|se rue|court|sprint|cours)/.test(phrase) || this.aFonce(p.nom);
@@ -1694,6 +1695,11 @@ Object.assign(Grille, {
   },
   // Un monstre qui attaque au corps à corps d'un peu trop loin s'approche d'abord, dans la limite de sa vitesse
   // (le MJ place les pions à peu près : l'attaque était refusée et le tour perdu). Renvoie les mètres parcourus, ou null
+  // Point de départ du monstre à son tour : sert à savoir s'il a chargé en ligne droite
+  noterElan(nom, p, carte) {
+    const k = sansAccentsG(nom), E = (Partie.d.elans ||= {}), round = Partie.d.round || 0, combat = Partie.d.combatNo || 0;
+    if (E[k]?.round !== round || E[k]?.combat !== combat || E[k]?.carte !== carte) E[k] = { round, combat, carte, x: p.x, y: p.y };
+  },
   approcher(nomE, nomF) {
     const { nom: carte, positions } = this.carte(), T = this.aDisposition(carte) ? this.terrain(carte) : null;
     const p = T && this.pion(nomE, positions || []), q = T && this.pion(nomF, positions || []);
@@ -1708,6 +1714,7 @@ Object.assign(Grille, {
     const cout = ch.cases[ch.cases.length - 1].cout, k = sansAccentsG(p.nom), budgets = (Partie.d.mouvements ||= {});
     if ((budgets[k] || 0) + cout > (this.vitesse(nomE) || 0) + 0.01) return null;
     budgets[k] = (budgets[k] || 0) + cout;
+    this.noterElan(p.nom, p, carte);
     const xy = this.centreDe(but.c, but.r, carte);
     Object.assign(p, xy); delete p.decale;
     const d = this.pion(nomE, Partie.d.dernier?.positions || []);
@@ -2257,7 +2264,10 @@ Object.assign(Grille, {
     (T.etat.trouves ||= []).includes(o.id) || T.etat.trouves.push(o.id);
     return o.nom;
   },
-  lumiere(valeur, carte = this.carte().nom) { const T = this.terrain(carte); if (T) T.etat.lumiere = /sombre|nuit|noir/.test(sansAccentsG(valeur)) ? "sombre" : "jour"; },
+  lumiere(valeur, carte = this.carte().nom) {
+    if (/soleil/.test(sansAccentsG(valeur))) Partie.d.soleil = { carte: carte || "" }; else delete Partie.d.soleil;
+    const T = this.terrain(carte); if (T) T.etat.lumiere = /sombre|nuit|noir/.test(sansAccentsG(valeur)) ? "sombre" : "jour";
+  },
   // Dessin du brouillard et des objets découverts
   dessinerLieux(c, canvas, nom, positions) {
     if (!this.aDisposition(nom)) return null;

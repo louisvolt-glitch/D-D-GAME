@@ -212,3 +212,8 @@
 .habillage-3d .barre button.principal { font-size: calc(1.1vw * var(--k-barre, 1)); padding: .2vw .8vw; }
 .habillage-3d .barre button::before { width: calc(1.3vw * var(--k-barre, 1)) !important; height: calc(1.3vw * var(--k-barre, 1)) !important; }
 .habillage-3d .guide button { padding: .1vw .6vw; }
+/* « Il te reste » sous le personnage qui joue */
+.h-reste { margin-top:.9vh; font-size:1.65vh; color:#cbb98f; }
+.h-reste .reste { display:flex; flex-wrap:wrap; gap:.35em; }
+.h-reste b, .h-reste s { padding:.18em .55em; border-radius:.5em; border:1px solid rgba(216,178,90,.55); background:rgba(0,0,0,.45); font-weight:600; color:#f3e3b8; white-space:nowrap; }
+.h-reste s { opacity:.45; border-color:rgba(255,255,255,.2); }

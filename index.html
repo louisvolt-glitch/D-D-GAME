@@ -119,6 +119,8 @@
   .guide .tour { color:var(--or); font-size:1.35em; font-weight:bold; }
   .guide .initiative { color:var(--doux); font-size:.9em; }
   .guide .initiative .actif { color:#fff3dc; font-weight:bold; text-decoration:underline; }
+  .pv-ligne .reste { font-size:.72em; color:var(--doux); margin-top:.15em; } .pv-ligne .reste b { color:#fff3dc; font-weight:600; } .pv-ligne .reste s { opacity:.5; }
+  li.sort-non { opacity:.5; } li.sort-non em { color:#ff9c8c; font-style:normal; }
   .guide .economie { color:var(--doux); font-size:.85em; } .guide .economie b { color:#fff3dc; } .guide .economie s { opacity:.6; }
   .guide button { font-size:1em; padding:.6vw 1.1vw; white-space:normal; text-align:left; max-width:30vw; }
   .guide .jet { background:#3b1f14; border-color:#b0603a; font-weight:bold; }
@@ -282,7 +284,7 @@
   .editeur .boite { width:min(86vw,1500px); }
   .editeur input { width:100%; font-size:1.8vw; padding:.7vw 1vw; }
 </style>
-<link rel="stylesheet" href="web/habillage.css?v=22eda95a">
+<link rel="stylesheet" href="web/habillage.css?v=914a3836">
 </head>
 <body>
 <div class="grille">
@@ -542,18 +544,18 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=f9362335"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=16c93f91"></script>
+<script src="web/moteur.js?v=cbc0b097"></script>
 <script src="web/regles.js?v=21121cd1"></script>
-<script src="web/combat.js?v=c74aa6df"></script>
+<script src="web/combat.js?v=5dc766ed"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=331b307c"></script>
+<script src="web/grille.js?v=84da789e"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=9df7c407"></script>
-<script src="web/aide.js?v=b7b372b1"></script>
+<script src="web/telephones.js?v=5264b0e0"></script>
+<script src="web/aide.js?v=1ac565ff"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -1001,9 +1003,16 @@ function orateurSuivant() {
 const annulation = { pile: [], confirmer: null };
 let relance = null;      // message à redemander au MJ après une annulation
 function memoriserAnnulation(texte, mode, auteur) {
-  annulation.pile.push({ d: JSON.stringify(Partie.d), id: Partie.id, texte, mode, auteur, orateur,
+  annulation.pile.push({ resultats: !auteur && /^Résultats des jets/.test(texte || ""), d: JSON.stringify(Partie.d), id: Partie.id, texte, mode, auteur, orateur,
     jets: guide.jets.map(j => ({ ...j })), sugg: guide.suggestions.slice() });
-  if (annulation.pile.length > 5) annulation.pile.shift();
+  if (annulation.pile.length > 8) annulation.pile.shift();
+}
+// Entrée qu'une annulation reprendrait : après un vrai dé, l'envoi automatique des résultats ne compte pas (on revient au dé lui-même).
+// Pour un joueur, sur son téléphone, on revient toujours à son dé ou à son action.
+function rangAnnulation(joueur = false) {
+  let i = annulation.pile.length - 1;
+  while (i > 0 && annulation.pile[i].resultats && (joueur || annulation.pile[i - 1].de)) i--;
+  return i;
 }
 function majAnnuler() {
   const b = $("annuler");
@@ -1014,16 +1023,16 @@ function majAnnuler() {
 }
 function annulerDerniere(direct = false) {
   const b = $("annuler");
-  if (occupe || desEnCours || !annulation.pile.length) { if (!annulation.pile.length) statut("Rien à annuler."); return; }
+  if (occupe || desEnCours || animationDe || !annulation.pile.length) { if (!annulation.pile.length) statut("Rien à annuler."); return; }
   // Télécommande : un premier appui demande confirmation (évite un appui malheureux)
   if (!direct && !annulation.confirmer) {
     b.classList.add("confirmer"); b.textContent = "↩️ Confirmer ?";
-    statut("Appuie encore pour annuler la dernière réponse du MJ.");
+    { const x = annulation.pile[rangAnnulation()]; statut(x.de ? `Appuie encore pour refaire ce dé : ${echapper(x.auteur)}, ${echapper(x.de)}.` : `Appuie encore pour annuler la dernière action${x.auteur ? ` de ${echapper(x.auteur)}` : ""} et la réponse du MJ.`); }
     annulation.confirmer = setTimeout(() => { annulation.confirmer = null; b.classList.remove("confirmer"); b.textContent = libelleAnnuler(); statut(""); }, 4000);
     return;
   }
   clearTimeout(annulation.confirmer); annulation.confirmer = null; b.classList.remove("confirmer"); b.textContent = libelleAnnuler();
-  const e = annulation.pile.pop();
+  const e = annulation.pile.splice(rangAnnulation(direct === "joueur"))[0];
   // On coupe tout ce qui suivait : voix du MJ, suite automatique des monstres, toast de dé
   clearTimeout(minuterieSuite); minuterieSuite = null; suiteAuto = null; suiteTour = null; window.masquerTourPJ = false;
   Son.arreterVoix();
@@ -1036,14 +1045,21 @@ function annulerDerniere(direct = false) {
   // Les jets déjà lancés avant ce message restent faits ; on rend la parole au même personnage
   guide.source = rep?.aides; guide.jets = e.jets; guide.suggestions = e.sugg;
   orateur = e.orateur;
+  Telephones.n++;   // les téléphones redemandent l'action ou le dé
   relance = e.texte ? { texte: e.texte, mode: e.mode, auteur: e.auteur } : null;
   afficherGuide(rep?.aides);
   majAnnuler();
+  if (e.de) { statut(`↩️ Dé annulé : ${echapper(e.auteur)}, relance « ${echapper(e.de)} » ou dis le bon chiffre (« j'ai fait 14 »).`); (premierJetEnAttente() || $("parler")).focus(); if (Telephones.lance(e.auteur)) programmerJets(300); return; }
   statut(`↩️ Réponse du MJ annulée${e.auteur ? ` (${echapper(e.auteur)})` : ""}. Redis ton action, ou « 🔁 Redemander au MJ ».`);
   ($("relancer") || $("parler")).focus();
 }
 const libelleAnnuler = () => document.body.classList.contains("habillage-3d") ? "Annuler" : "↩️";
 $("annuler").addEventListener("click", () => annulerDerniere());
+// Ce que ce joueur peut annuler depuis son téléphone : seulement SA dernière action ou SON dernier dé
+function annulablePar(nom) {
+  const e = annulation.pile[rangAnnulation(true)];
+  return !e || e.id !== Partie.id || occupe || desEnCours || animationDe || !e.auteur || !memeNom(e.auteur, nom) ? null : e.de ? { de: e.de } : { t: String(e.texte || "").slice(0, 80) };
+}
 $("micro").addEventListener("click", orateurSuivant);
 // « Varga, je fouille… » → { nom: "Varga", reste: "je fouille…" }
 function prefixeOrateur(texte) {
@@ -1129,9 +1145,15 @@ function afficherGroupe() {
     const ratio = Math.max(0, Math.min(1, f.pv / f.pvMax));
     return `<div class="pv-ligne ${ratio <= 1 / 3 ? "danger" : ""} ${f.pv <= 0 ? "ko" : ""}">
       <span class="nom">${echapper(f.nom)}</span><span class="val">${f.pv}/${f.pvMax} PV${f.pvTemp > 0 ? ` <b style="color:#8fc7ff">+${f.pvTemp}</b>` : ""}${f.jetsMort ? ` · ☠️ ${f.jetsMort.succes}✔ ${f.jetsMort.echecs}✖` : ""}${(f.etats || []).includes("Stable") ? " · stable" : ""}${f.epuisement ? ` · 😩${f.epuisement}` : ""}</span>
-      <div class="pv-barre"><span style="width:${ratio * 100}%;background:${couleurPV(ratio)}"></span></div></div>`;
+      <div class="pv-barre"><span style="width:${ratio * 100}%;background:${couleurPV(ratio)}"></span></div>${htmlEconomie(f)}</div>`;
   }).join("");
   g.hidden = false;
+}
+// « Il te reste » : toujours visible sous le nom de chaque personnage pendant un combat
+function htmlEconomie(f) {
+  const e = Combat.economie(f); if (!e) return "";
+  const x = (ok, i, t) => ok ? `<b>${i} ${t}</b>` : `<s>${i} ${t}</s>`;
+  return `<div class="reste">${e.t ? `${e.m != null ? x(e.m > 0, "🏃", `${String(e.m).replace(".", ",")} m`) : ""} ${e.n ? x(1, "⚔️", `${e.n} att.`) : x(e.a, "⚔️", "action")} ${x(e.b, "✨", "bonus")} ` : ""}${x(e.r, "⚡", "réaction")}</div>`;
 }
 
 // ================= Aides de jeu : tour, initiative, jets, suggestions =================
@@ -1173,7 +1195,7 @@ function afficherGuide(aides, focus = false) {
     <div class="qui">
       <span class="tour">${groupe ? "🎯 À vous, aventuriers" : pjNoms().some(n => memeNom(n, tour)) ? "🎯 À toi, " + echapper(tour) : "⏳ Tour de " + echapper(tour)}</span>
       ${init.length ? `<span class="initiative">⚔️ ${init.map(n => `<span class="${actif(n) ? "actif" : ""}">${echapper(n)}</span>`).join(" › ")}</span>` : ""}
-      ${eco ? `<span class="economie">${eco.reste != null ? `🏃 <b>${String(eco.reste).replace(".", ",")} m</b>` : "🏃 déplacement"} · ${eco.action ? "⚔️ <b>action</b>" : eco.attaquesRestantes ? `⚔️ <b>${eco.attaquesRestantes} attaque${eco.attaquesRestantes > 1 ? "s" : ""}</b>` : "<s>⚔️ action</s>"} · ${eco.bonus ? "✨ <b>action bonus</b>" : "<s>✨ action bonus</s>"}</span>` : ""}
+      ${eco ? `<span class="economie">${eco.reste != null ? `🏃 <b>${String(eco.reste).replace(".", ",")} m</b>` : "🏃 déplacement"} · ${eco.action ? "⚔️ <b>action</b>" : eco.attaquesRestantes ? `⚔️ <b>${eco.attaquesRestantes} attaque${eco.attaquesRestantes > 1 ? "s" : ""}</b>` : "<s>⚔️ action</s>"} · ${eco.bonus ? "✨ <b>action bonus</b>" : "<s>✨ action bonus</s>"} · ${Combat.reactionUtilisee(eco.nom) ? "<s>⚡ réaction</s>" : "⚡ <b>réaction</b>"}</span>` : ""}
     </div>
     ${tdt.actif ? `<div class="tdt"><span class="titre">${Telephones.nombre() ? "📱 Écrivez votre action sur votre téléphone" : `🔁 Tour de table : ${echapper(orateur)}, que fais-tu ?`}</span>
       <span class="ordre">${tdt.ordre.map(n => n in tdt.actions ? `<span class="fait">✔ ${echapper(n)}</span>` : n === orateur ? `<b>▶ ${echapper(n)}</b>` : echapper(n)).join(" · ")}</span></div>
@@ -1202,6 +1224,7 @@ function afficherGuide(aides, focus = false) {
   $("relancer")?.addEventListener("click", () => { const r = relance; relance = null; if (r) { if (r.auteur) choisirOrateur(r.auteur); envoyer(r.texte, r.mode); } });
   $("voirJournal")?.addEventListener("click", () => ouvrirCarnet("combats"));
   g.hidden = false;
+  if (Combat.vivants().length) afficherGroupe();
   if (focus && !zoneOuverte()) (premierJetEnAttente() || g.querySelector(".niveau") || $("parler")).focus();
 }
 
@@ -1392,6 +1415,8 @@ async function lancerJetGuide(i) {
   // « Trait de feu » contre un ennemi : c'est un jet d'attaque de sort, même sans le mot « attaque »
   let type = typeJet(j.nom);
   if (type === "test" && j.cible && Combat.trouver(j.cible) && Combat.sort(j.nom.replace(/^(jet d'attaque|attaque de sort)\s*:?\s*/i, "").trim())?.attaque) type = "attaque";
+  // Vrai dé (table, téléphone ou annoncé) : on garde l'état d'avant, pour pouvoir corriger un chiffre mal donné
+  const avantDe = { d: JSON.stringify(Partie.d), id: Partie.id, de: j.nom, auteur: j.perso, orateur, jets: guide.jets.map(x => { const y = { ...x }; delete y.enCours; delete y.telId; return y; }), sugg: guide.suggestions.slice() };
   const nAvant = guide.jets.length;
   const critiques = Partie.d.critiques || (Partie.d.critiques = {});
   const cle = sansAccents(j.perso);
@@ -1527,6 +1552,7 @@ async function lancerJetGuide(i) {
     return v?.length ? v[0] : app();
   };
   let res;
+  if (imposes?.length) { annulation.pile.push(avantDe); if (annulation.pile.length > 8) annulation.pile.shift(); majAnnuler(); }
   DES_IMPOSES = imposes;
   try { res = echecAuto ? { total: 0, detail: "échec automatique", naturel: null, echecAuto: true } : lancerJetMJ(j, doubler, av); }
   finally { DES_IMPOSES = null; }
@@ -1613,6 +1639,8 @@ async function lancerJetGuide(i) {
     if (touche && j.sortDegats) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${j.sortDegats.sort}`, expr: j.sortDegats.expr, cible: j.cible, typeDegats: j.sortDegats.type });
   } else if (type === "mort" && f) {
     res.verdict = Combat.jetMort(f, res); afficherGroupe();
+  } else if (type === "soins" && f && j.potion) {
+    const t = Combat.soinsPJ(ficheParNom(Partie.d.fiches || [], j.potion) || f, res.total); res.verdict = { bon: true, texte: t, pourMJ: `${t} (déjà appliqué : pas de [SOINS])` }; afficherGroupe();
   } else if (type === "soins" && f && /de de vie|des de vie/.test(sansAccents(j.nom))) {
     res.verdict = Combat.deVie(f, res.total); afficherGroupe();
   } else if (type === "initiative" && f) {
@@ -3017,7 +3045,7 @@ function htmlFiche(f) {
     ${f.caracs && f.classe ? (() => { const m = maitrisesFiche(f); return `<h3>Maîtrises</h3><p><b>Armes :</b> ${echapper(m.armes.join(", ") || "aucune")} · <b>Armures :</b> ${echapper(m.armures.join(", ") || "aucune")}</p>`; })() : ""}
     ${f.langues?.length ? `<h3>Langues</h3><p>${f.langues.map(echapper).join(", ")}</p>` : ""}
     ${listeFiche("Capacités", f.capacites)}
-    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${lanceursFiche(f).map(l => `<p><b>${echapper(l.classe)}</b> (${NOMS_CARACS[l.carac]}) · <b>DD de sauvegarde :</b> ${l.dd} · <b>Attaque avec un sort :</b> ${signe(l.attaque)}</p>`).join("")}${infoPreparation(f) ? `<p>Sorts à préparer chaque jour : ${infoPreparation(f).nombre}</p>` : ""}${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => `<li${sortConnuSRD(x) ? ` tabindex="0" data-sort="${echapper(nomSort(x))}"` : ""}>${formater(x)}</li>`).join("")}</ul>` : ""}
+    ${f.sorts?.length || f.emplacements ? `<h3>Sorts</h3>${lanceursFiche(f).map(l => `<p><b>${echapper(l.classe)}</b> (${NOMS_CARACS[l.carac]}) · <b>DD de sauvegarde :</b> ${l.dd} · <b>Attaque avec un sort :</b> ${signe(l.attaque)}</p>`).join("")}${infoPreparation(f) ? `<p>Sorts à préparer chaque jour : ${infoPreparation(f).nombre}</p>` : ""}${f.emplacements ? `<p>Emplacements : ${echapper(f.emplacements)}</p>` : ""}${f.sortsPrepares?.length ? `<p><b>Préparés aujourd'hui :</b> ${echapper(f.sortsPrepares.join(", "))}</p>` : ""}<ul>${(f.sorts || []).map(x => { const non = Combat.motifSort(f, nomSort(x)); return `<li${non ? ` class="sort-non"` : ""}${sortConnuSRD(x) ? ` tabindex="0" data-sort="${echapper(nomSort(x))}"` : ""}>${formater(x)}${non ? ` <em>(${non})</em>` : ""}</li>`; }).join("")}</ul>` : ""}
     ${listeFiche("Inventaire", (f.inventaire || []).map(o => { const s = sacDe(String(o)); return s ? `${o} (${s[2]})` : o; }))}
     ${f.trait || f.passe || f.apparence ? `<h3>Personnalité</h3>${f.apparence ? `<p><b>Apparence :</b> ${echapper(f.apparence)}</p>` : ""}${f.trait ? `<p><b>Trait :</b> ${echapper(f.trait)}</p>` : ""}${f.passe ? `<p><b>Passé :</b> ${echapper(f.passe)}</p>` : ""}` : ""}
     ${!f.ca && !f.competences?.length ? `<p class="recap">Le Maître du Jeu complétera cette fiche (classe d'armure, compétences, sorts…) au fil de la partie.</p>` : ""}`;
@@ -3444,7 +3472,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 20 h 52 #7ce4d56d";
+const VERSION_TABLE = "23 décembre 2026 à 21 h 18 #12b048d5";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
@@ -3672,6 +3700,6 @@ document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended")
   if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");
 })();
 </script>
-<script src="web/habillage.js?v=f062f505"></script>
+<script src="web/habillage.js?v=7e7ac47a"></script>
 </body>
 </html>

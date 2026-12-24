@@ -305,6 +305,13 @@ const Telephones = {
         this.traites[k] = a.ts; if (!nom) continue;
         this.vus[q] = Date.now(); if (k[0] === "d") this.donner(nom, a); else this.assister(q, nom, a).catch(e => console.warn("Téléphones :", e)); continue;
       }
+      // « Annuler ma dernière action » (ou mon dernier dé) : seulement la sienne
+      if (k.startsWith("an-")) {
+        if (occupe || animationDe) continue;
+        this.traites[k] = a.ts; const nom = pjNoms().find(n => this.cleDe(n) === k.slice(3));
+        if (nom && annulablePar(nom)) { this.vus[k.slice(3)] = Date.now(); annulerDerniere("joueur"); this.publierFiches(); this.publierPhase(); return; }
+        continue;
+      }
       // Zone de sort essayée sur la carte : on répond qui serait touché
       if (k.startsWith("zo-")) {
         this.traites[k] = a.ts; const q = k.slice(3), nom = pjNoms().find(n => this.cleDe(n) === q);
@@ -600,6 +607,7 @@ const Telephones = {
       ...(f.caracs ? this.vueCombat(f) : { cibles: null, armes: null }),
       assist: this.vueAssistant(f),
       secrets: Partie.d.secrets?.[f.nom] || null,
+      eco: f.caracs ? Combat.economie(f) : null, annule: annulablePar(f.nom),
       prepare: !!(f.caracs && infoPreparation(f)),
       magie: f.caracs ? this.vueMagie(f) : null,
       idees: document.body.classList.contains("en-attente-voix") ? [] : suggestionsPour(Partie.d.dernier?.aides, f.nom).map(sansEmoji),

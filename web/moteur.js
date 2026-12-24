@@ -1122,13 +1122,12 @@ function suggestionsPossibles(sugg, tour) {
     const f = tour && ficheParNom(Partie.d.fiches || [], tour);
     if (!f || !sugg?.length || typeof Combat === "undefined" || !Combat.lireEmplacements) return sugg;
     const e = Combat.lireEmplacements(f);
-    if (!Object.keys(e.niveaux).length && !e.pacte) return sugg;
-    const libre = Object.values(e.niveaux).some(n => n.reste > 0) || (e.pacte && e.pacte.reste > 0);
-    if (libre) return sugg;
-    const sorts = (f.sorts || []).map(x => Combat.sort(nomSort(x))).filter(x => x && x.niveau > 0);
+    // Sorts impossibles maintenant (pas préparés, sans emplacement, hors de portée, action déjà prise) : on ne les propose pas
+    const sorts = [...new Set([...(f.sorts || []), ...(f.sortsPrepares || [])].map(x => Combat.sort(nomSort(x))).filter(Boolean))].filter(x => Combat.motifSort(f, x.nom));
+    if (!sorts.length) return sugg;
     const garde = sugg.filter(t => {
       const n = sansAccentsMJ(t);
-      return !sorts.some(x => n.includes(sansAccentsMJ(x.nom)) && !(x.rituel && /rituel/.test(n)));
+      return !sorts.some(x => n.includes(sansAccentsMJ(x.nom)) && !(x.rituel && /rituel/.test(n)) && !(/approch|avanc|rejoin/.test(n) && Combat.motifSort(f, x.nom) === "hors de portée"));
     });
     return garde.length ? garde : sugg;
   } catch { return sugg; }
@@ -1243,6 +1242,10 @@ function extraireSuivi(texte, notifications) {
     return "";
   });
   // [OBJET] Nom | + objet gagné ; - objet perdu [/OBJET]
+  texte = potionAncienne(texte, bloc).replace(bloc("POTION"), (_, c) => {
+    for (const l of c.split(/[;\n]+/).filter(x => x.trim())) { const r = Combat.potion(l); if (r.texte) (r.refus ? resultatsCombat : notifications).push(r.refus ? r.texte : `🧪 ${r.texte}`); if (r.jet) jetsCombat.push(r.jet); }
+    return "";
+  });
   texte = texte.replace(bloc("OBJET"), (_, c) => {
     // Plusieurs personnages dans un même bloc : « Borin | - hache ; - hachettes ; Sylvaë | - arc long »
     let f = null;
@@ -1373,6 +1376,10 @@ function extraireSuivi(texte, notifications) {
     const noms = c.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean);
     const tous = noms.some(n => /^(tous|toutes|ennemis|tout le monde)$/i.test(n));
     const cibles = Combat.vivants().filter(e => tous || noms.some(n => Combat.trouver(n) === e));
+    // Personnages surpris : retenus pour l'attaque surprise (gobelours, doppelganger) et l'embuscade
+    const pjs = noms.map(n => ficheParNom(d.fiches, n)).filter(Boolean);
+    if (/^\s*(groupe|le groupe)\s*$/i.test(c)) pjs.push(...(d.fiches || []));
+    if (pjs.length) { d.surpris = { combat: d.combatNo || 0, noms: pjs.map(f => f.nom) }; notifications.push(`😲 Surpris : ${d.surpris.noms.join(", ")}`); }
     for (const e of cibles) {
       const a = Combat.lancerInitiative(e), b = Combat.lancerInitiative(e);
       e.initiative = Math.min(a.total, b.total);
@@ -1782,6 +1789,16 @@ function consigneSaut(sautes, saut) {
   const s = sautes.length > 1, p = sautes.findIndex(n => !Combat.trouver(n)), ennemis = p < 0 ? sautes : sautes.slice(0, p), suivant = p < 0 ? saut.demande : sautes[p];
   return `INITIATIVE : ${sautes.join(", ")} ${s ? "n'ont" : "n'a"} pas encore joué ce round (ordre d'initiative : ${saut.noms.join(", ")}). Fais-${s ? "les" : "le"} jouer maintenant, dans cet ordre : ${
     ennemis.length ? `dans ta prochaine réponse, ${ennemis.join(", ")} ${ennemis.length > 1 ? "jouent TOUS à la suite (déplacement et [ATTAQUE] pour chacun)" : "joue (déplacement, [ATTAQUE]…)"}, puis écris [TOUR] ${suivant} [/TOUR]` : `donne [TOUR] à ${suivant} et attends son action`}`;
+}
+// Le MJ écrit encore « [OBJET] - potion de soins » et « [SOINS] 7 » : on remplace son chiffre par la potion lancée par l'application
+function potionAncienne(texte, bloc) {
+  if (/\[POTION\]/i.test(texte) || /\[(SORT|RESSOURCE)\]/i.test(texte)) return texte;
+  const objets = (texte.match(bloc("OBJET")) || []).join(" "), soins = [...texte.matchAll(bloc("SOINS"))];
+  const m = objets.match(/(?:^|[\];])\s*([^|;\[\]]+?)\s*\|\s*[-−–]\s*((?:une? |1 )?(?:grande |excellente )?potions? (?:de|d')\s*(?:soins?|gu[ée]rison)[^;\[|]*)/i);
+  if (!m || soins.length !== 1 || /\+\s*(?:une? |1 )?(?:grande )?potions? de/i.test(objets)) return texte;
+  const qui = soins[0][1].split("|")[0].trim();
+  if (soins[0][1].split(/[;\n]/).filter(x => x.trim()).length !== 1 || !ficheParNom(Partie.d.fiches || [], qui) || !ficheParNom(Partie.d.fiches || [], m[1].trim())) return texte;
+  return texte.replace(soins[0][0], `[POTION] ${m[1].trim()} | ${qui} | ${m[2]} [/POTION]`).replace(bloc("OBJET"), b => b.replace(m[2], "").replace(/\|\s*[-−–]\s*(?=;|\[|$)/, "| "));
 }
 function analyserReponse(brute) {
   // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
@@ -2260,9 +2277,10 @@ function consignesCombat() {
 - Ressources de classe (Rage, Second souffle, Fougue, points de ki, Imposition des mains, Inspiration bardique, Canalisation divine, Forme sauvage, points de sorcellerie, Souffle draconique…) : à chaque utilisation, [RESSOURCE] Varga | Rage [/RESSOURCE] (avec « | 5 » pour 5 points). L'application refuse si la ressource est épuisée ; les restants sont dans "ressources" des fiches.
 - KI du moine : Défense patiente = [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis [ACTION] Shen | Esquiver [/ACTION] ; Pas du vent = la même chose avec Se désengager ou Foncer (action bonus : il garde son action). Déluge de coups (après l'action Attaquer) = [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis deux [JET] Shen | Attaque à mains nues (déluge de coups) | +bonus | cible [/JET].
 - FRAPPE ÉTOURDISSANTE du moine : seulement après un coup qui a touché, [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis [JS] cible | Constitution | DD [/JS] ; l'application calcule le DD et pose l'état Étourdi.
+- POTION DE SOINS bue ou versée dans la bouche d'un allié : [POTION] Alma [/POTION] pour elle-même, [POTION] Alma | Brokk [/POTION] pour un autre (ajoute « | grande », « | excellente » ou « | suprême » en dernier si c'en est une). L'application vérifie le sac, retire la potion, lance les dés (2d4 + 2…) et rend les PV : n'écris NI [OBJET] NI [SOINS] pour elle et ne donne aucun chiffre.
 - FORME SAUVAGE du druide : [RESSOURCE] Fane | Forme sauvage | Loup [/RESSOURCE] avec le nom de la bête. L'application vérifie la bête, tient ses PV à part (les dégâts et les soins la touchent d'abord), sa classe d'armure, sa vitesse et ses attaques : demande ensuite [JET] Fane | Attaque : Morsure | +4 | cible [/JET]. Pas de sort sous cette forme. Fin volontaire (action bonus) : [ACTION] Fane | Reprendre sa forme [/ACTION].
 - Épuisement : [EPUISEMENT] Varga | 1 [/EPUISEMENT] (−1 pour en retirer).
-- LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour). Quand le groupe se retrouve entièrement sous l'eau (plongée, salle inondée), écris [MILIEU] sous l'eau [/MILIEU], et [MILIEU] hors de l'eau [/MILIEU] quand il en ressort : l'application applique alors les règles du combat sous-marin (feu réduit de moitié, armes inadaptées désavantagées ; sans respiration aquatique, compte le souffle). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
+- LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour ; « soleil » si la scène est dehors en plein soleil : l'application gêne alors les créatures sensibles). Quand le groupe se retrouve entièrement sous l'eau (plongée, salle inondée), écris [MILIEU] sous l'eau [/MILIEU], et [MILIEU] hors de l'eau [/MILIEU] quand il en ressort : l'application applique alors les règles du combat sous-marin (feu réduit de moitié, armes inadaptées désavantagées ; sans respiration aquatique, compte le souffle). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
 - CAPACITÉS DE CLASSE appliquées par l'application : Second souffle ([RESSOURCE] Varga | Second souffle) soigne 1d10 + niveau ; Imposition des mains ([RESSOURCE] Lorien | Imposition des mains | 5 | Varga) soigne la cible ; Inspiration bardique ([RESSOURCE] Lorien | Inspiration bardique | Varga) donne le dé à la cible, ajouté à son prochain jet raté ; Fougue ([RESSOURCE] Varga | Fougue) permet une action de plus ; Souffle draconique ([RESSOURCE] Vyrra | Souffle draconique | Cible 1, Cible 2) : l'application fait les sauvegardes des cibles et applique les dégâts, ne demande AUCUN jet. "attaquesParAction" (Attaque supplémentaire) limite les jets d'attaque d'une action Attaquer. Attaque sournoise : ajoutée automatiquement aux dégâts quand le roublard avait l'avantage ; si c'est grâce à un allié au contact de la cible, écris « sournoise » dans le nom du jet de dégâts. Châtiment divin : écris « + châtiment divin niv. 2 » dans le nom du jet de dégâts du paladin ; l'application dépense l'emplacement et ajoute les dés radiants. Critique amélioré du Champion, Critique brutal du barbare, arts martiaux du moine et style Arme à deux mains sont aussi appliqués.
 - Les bonus d'attaque et les dés de dégâts d'armes sont recalculés par l'application d'après la fiche : nomme l'arme dans le jet (« Attaque à la hache à deux mains »).
 - ARMURE PORTÉE : la CA vient de "armurePortee" et "bouclier" de la fiche, pas de tout l'inventaire. Quand un personnage enfile, retire ou change d'armure (1 à 10 minutes selon l'armure, pas en combat) ou prend / range son bouclier (une action) : [EQUIPER] Varga | Cotte de mailles | bouclier [/EQUIPER], ou « aucune armure », « sans bouclier ». Une armure non maîtrisée donne le désavantage aux attaques et aux jets de Force et de Dextérité, et empêche de lancer des sorts ; une armure lourde sans la Force requise réduit la vitesse de 3 m.
@@ -2335,7 +2353,7 @@ function consignesRegles() {
 - 20 ET 1 NATURELS : sur un jet d'attaque, 20 naturel = coup critique (touche toujours), 1 naturel = raté automatique. ${maison
     ? "RÈGLE MAISON DE CETTE TABLE : sur les tests de caractéristique et les jets de sauvegarde aussi, un 20 naturel est une réussite remarquable et un 1 naturel un échec, quel que soit le total."
     : "Sur les tests de caractéristique et les jets de sauvegarde, il n'y a NI réussite NI échec automatique : seul le total compte face au DD (un 20 peut rater une tâche impossible ; tu peux juste rendre le moment plus spectaculaire)."}
-- INITIATIVE : au début d'un combat, demande un jet d'initiative à CHAQUE personnage joueur, un bloc par personnage : [JET] Nom | Initiative | +modificateur de Dextérité [/JET], puis ARRÊTE-TOI. Tu lances toi-même l'initiative des monstres. SURPRISE : si les ennemis ne se doutaient de rien (embuscade réussie, porte enfoncée sur des gens occupés, Discrétion du groupe meilleure que leur Perception passive), ajoute [SURPRIS] Nom 1, Nom 2 (ou « tous ») [/SURPRIS] juste après [ENNEMIS] : l'application lance leur initiative avec désavantage. Si c'est le groupe qui est surpris, écris « Initiative avec désavantage » dans le type de chaque [JET] d'initiative. Avec les résultats, donne l'ordre complet dans [INITIATIVE] (du plus haut au plus bas) et commence le premier tour.
+- INITIATIVE : au début d'un combat, demande un jet d'initiative à CHAQUE personnage joueur, un bloc par personnage : [JET] Nom | Initiative | +modificateur de Dextérité [/JET], puis ARRÊTE-TOI. Tu lances toi-même l'initiative des monstres. SURPRISE : si les ennemis ne se doutaient de rien (embuscade réussie, porte enfoncée sur des gens occupés, Discrétion du groupe meilleure que leur Perception passive), ajoute [SURPRIS] Nom 1, Nom 2 (ou « tous ») [/SURPRIS] juste après [ENNEMIS] : l'application lance leur initiative avec désavantage. Si c'est le groupe (ou certains personnages) qui est surpris, écris « Initiative avec désavantage » dans le type de leur [JET] d'initiative et ajoute [SURPRIS] Aelar, Brokk [/SURPRIS] avec leurs noms. Avec les résultats, donne l'ordre complet dans [INITIATIVE] (du plus haut au plus bas) et commence le premier tour.
 - 0 POINT DE VIE : l'application gère l'inconscience, la mort sur le coup (dégâts restants ≥ PV maximum) et le compte des jets contre la mort (champ "jetsMort"). L'application crée elle-même, une fois par round, le bouton du jet contre la mort de chaque personnage inconscient : ne le demande pas ; raconte ce qu'elle annonce (stable, mort, ou relevé avec 1 PV). Les ennemis n'achèvent pas un personnage à terre : ils passent à une autre cible. Un allié peut le stabiliser (Médecine DD 10) ou le soigner : rappelle-le. Ne tue jamais un personnage joueur toi-même et n'écris jamais qu'il est mort avant que l'application l'annonce.
 - REPOS COURT (au moins 1 heure de calme) : termine-le par [REPOS] court [/REPOS]. Chaque personnage peut dépenser des dés de vie ("desVie", ex. "2/3 d10") : demande combien, puis un bloc [JET] Nom | Dé de vie | 1d10+modificateur de Constitution [/JET] par dé ; l'application ajoute les PV et retire les dés. L'occultiste récupère ses emplacements de pacte ; le magicien utilise d'office sa Restauration arcanique (l'application rend les emplacements). Le repos fait passer le temps : la concentration et les sorts plus courts que le repos prennent fin.
 - REPOS LONG (8 heures, un seul par 24 heures ; interrompu par plus d'une heure de combat ou d'effort) : termine-le par [REPOS] long [/REPOS] ; l'application rend tous les PV, la moitié des dés de vie, les emplacements et les capacités, et retire un niveau d'épuisement (il faut au moins 1 PV au début du repos). Un repos ne fait JAMAIS monter de niveau.
@@ -2547,9 +2565,9 @@ function sortAnnonce(f, texte) {
 function sortImpossible() {
   try {
     const a = acteurDe(Partie.d.derniereAction || ""), n = a && sortAnnonce(a.f, a.texte), s = n && Combat.sort(n);
-    if (!s || !s.niveau) return "";
+    if (!s || !s.niveau || /parchemin|baguette/.test(sansAccentsMJ(a.texte))) return "";
     const e = Combat.lireEmplacements(a.f), libre = Object.entries(e.niveaux).some(([k, x]) => +k >= s.niveau && x.reste > 0) || e.pacte?.reste > 0 && (e.pacte.niveau ?? 9) >= s.niveau;
-    const pourquoi = a.f.forme ? `est en forme sauvage (${a.f.forme.nom})` : !libre && !/rituel/.test(sansAccentsMJ(a.texte)) ? `n'a plus d'emplacement de niveau ${s.niveau} ou plus (${a.f.emplacements || "aucun"})` : "";
+    const pourquoi = a.f.forme ? `est en forme sauvage (${a.f.forme.nom})` : Combat.motifSort(a.f, s.nom) === "pas préparé" && !/rituel/.test(sansAccentsMJ(a.texte)) ? `n'a pas préparé ce sort aujourd'hui (préparés : ${(a.f.sortsPrepares || []).join(", ")})` : !libre && !/rituel/.test(sansAccentsMJ(a.texte)) ? `n'a plus d'emplacement de niveau ${s.niveau} ou plus (${a.f.emplacements || "aucun"})` : "";
     return pourquoi ? `\n[SORT IMPOSSIBLE] ${a.f.nom} ${pourquoi} : ${s.nom} ne peut PAS être lancé. Ne raconte aucun effet, aucun essai raté : dis-le simplement et laisse-lui son tour pour choisir autre chose.` : "";
   } catch { return ""; }
 }
@@ -2789,7 +2807,7 @@ async function jouerTour(prompt, action) {
 }
 
 // ---------- Mémoire longue : chronique et « Précédemment dans… » ----------
-const BLOCS_TECHNIQUES = /\[(SECRET|SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
+const BLOCS_TECHNIQUES = /\[(SECRET|SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|POTION|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
 const lignesHistorique = () => Partie.d.historique.split("\n").filter(Boolean);
 const toursNonResumes = () => lignesHistorique().slice(Partie.d.chroniqueLignes || 0).filter(l => l.startsWith("MJ:")).length;
 let chroniqueEnCours = null;

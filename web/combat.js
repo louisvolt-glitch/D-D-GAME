@@ -260,6 +260,14 @@ const Combat = {
     const touche = naturel === 20 || (naturel !== 1 && (ca == null || total >= ca));
     // (profils français : « Lance » est déjà le bon nom, à ne pas traduire comme la « lance » anglaise)
     const nomAttaque = typeof Bestiaire !== "undefined" && m.source ? Bestiaire.attaqueFr(a.nom) : a.nom;
+    // Image miroir : l'attaque peut viser un des doubles
+    const im = f && this.imageMiroir(f, e);
+    if (im?.vise) {
+      const ca2 = 10 + modificateur(f.caracs?.DEX ?? 10), t2 = naturel === 20 || (naturel !== 1 && total >= ca2);
+      if (t2) this.majImages(f, im.n - 1);
+      return { texte: `${e.nom} attaque ${f.nom} (${nomAttaque}) : ${im.texte}, un DOUBLE est visé : ${tirages.length > 1 ? `${tirages.join(" et ")} (${av > 0 ? "avantage" : "désavantage"}) → ` : ""}${naturel} + ${a.attaque.bonus} = ${total} contre CA ${ca2} → ${t2 ? `le double est détruit, il en reste ${im.n - 1}` : "RATÉ, le double tient bon"}. ${f.nom} n'est pas touché.${approche}`, touche: false, critique: false, degats: 0, cible: f.nom };
+    }
+    this.avCourant = av;
     // Style de combat Protection : un allié voisin peut imposer le désavantage AVANT de connaître le jet.
     // Les dés sont lancés mais cachés ; les joueurs décident, puis l'application révèle et applique.
     const prot = f && av >= 0 && typeof this.protecteur === "function" ? this.protecteur(f, e) : null;
@@ -280,11 +288,11 @@ const Combat = {
     if (touche) {
       // Chaque type de dégâts est réduit séparément par les résistances du personnage
       let apres = 0;
-      const parts = this.degatsDuCoup(e, a, dist).map(dg => {
+      const parts = [...this.degatsDuCoup(e, a, dist), ...(f ? this.degatsBonus(e, a, f) : [])].map(dg => {
         const n = lancerJetMJ({ nom: "dégâts", expr: dg.des }, critique);
         degatsTotal += n.total;
         apres += f ? this.reductionPJ(f, n.total, dg.type) : n.total;
-        return `${n.total} dégâts ${dg.type}`;
+        return `${n.total} dégâts ${dg.type}${dg.note ? ` (${dg.note})` : ""}`;
       });
       ligne += parts.length ? ` : ${parts.join(" + ")}` : "";
       // Réactions possibles des joueurs (Bouclier, Esquive instinctive…) : état de la fiche AVANT le coup
@@ -297,6 +305,66 @@ const Combat = {
     return { texte: ligne + "." + approche + suite, touche, critique, degats: degatsTotal, cible: f?.nom };
   },
 
+  // ---------- Image miroir : 3 doubles, comptés par l'application ----------
+  imagesDe(f) { const x = (f?.etats || []).map(e => /^image miroir \((\d)/i.exec(e)).find(Boolean); return x ? +x[1] : 0; },
+  majImages(f, n) {
+    f.etats = (f.etats || []).filter(e => !/^image miroir/i.test(e));
+    const ef = this.effets().find(x => sansAccentsC(x.cible) === sansAccentsC(f.nom) && /^image miroir/i.test(x.etat));
+    if (n <= 0) { if (ef) Partie.d.effets = this.effets().filter(x => x !== ef); return; }
+    const etat = `Image miroir (${n} double${n > 1 ? "s" : ""})`;
+    f.etats.push(etat); if (ef) ef.etat = etat; else this.ajouterEffet({ cible: f.nom, etat, lanceur: f.nom, sort: "Image miroir", finRound: (Partie.d.round || 0) + 10 });
+  },
+  // → { n, vise, texte } : 6+ avec trois doubles, 8+ avec deux, 11+ avec un ; sans effet contre qui ne se fie pas à ses yeux
+  imageMiroir(f, e) {
+    const n = this.imagesDe(f); if (!n) return null;
+    if (aEtat(e?.etats, "aveugle") || /vision (aveugle|lucide|parfaite)|blindsight|truesight/.test(sansAccentsC(this.modele(e?.modele)?.sens || ""))) return null;
+    const seuil = { 3: 6, 2: 8, 1: 11 }[n] || 6, d = 1 + Math.floor(Math.random() * 20);
+    return { n, vise: d >= seuil, texte: `Image miroir (d20 = ${d}, il fallait ${seuil} ou plus)` };
+  },
+  // ---------- Traits qui dépendent de la scène : charge, attaque surprise, attaque sournoise, soleil ----------
+  estSurpris(f) { const s = Partie.d.surpris; return !!s && s.combat === (Partie.d.combatNo || 0) && (Partie.d.round || 0) <= 1 && s.noms.includes(f?.nom); },
+  // Mètres parcourus en ligne droite vers la cible depuis le début de son tour
+  elan(e, f) {
+    const { nom: carte, positions } = Grille.carte(), k = sansAccentsC(e.nom), s = Partie.d.elans?.[k], p = Grille.pion(e.nom, positions || []), q = Grille.pion(f.nom, positions || []);
+    if (!s || !p || !q || s.round !== (Partie.d.round || 0) || s.combat !== (Partie.d.combatNo || 0) || s.carte !== carte) return 0;
+    const droit = Grille.distance(s, p, carte), marche = (Partie.d.mouvements || {})[k] || droit;
+    return marche > droit + 1.6 ? 0 : Math.max(0, Grille.distance(s, q, carte) - Grille.distance(p, q, carte));
+  },
+  degatsBonus(e, a, f) {
+    delete e.chargeDD;
+    const m = this.modele(e.modele) || {}, l = [], round = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}`, dit = tr => sansAccentsC(tr.texte).replace(/’/g, "'");
+    const charge = this.trait(m, /^(charge|bond agressif|trampling charge|pounce)/);
+    if (charge && e.chargeFaite !== round) {
+      const t = dit(charge), min = +((t.match(/deplace d.au moins (\d+(?:[.,]\d+)?) ?m/) || [])[1] || "").replace(",", ".") || +((t.match(/moves at least (\d+) f/) || [])[1] || 0) * 0.3;
+      const avec = (t.match(/touche ensuite (?:avec )?(.*?) au meme tour/) || t.match(/hits it with (.*?) attack/) || [])[1] || "";
+      const bonne = !avec || (sansAccentsC(a.nom).match(/[a-z]{4,}/g) || []).some(x => avec.includes(x.slice(0, 5)));
+      if (min && bonne && this.elan(e, f) >= min - 0.1) {
+        e.chargeFaite = round;
+        const x = t.match(/\((\d+d\d+)\) degats (\w+) supplementaires/) || t.match(/extra \d+ \((\d+d\d+)\) (\w+) damage/);
+        if (x) l.push({ des: x[1], type: a.attaque?.degats?.[0]?.type || x[2], note: "charge" });
+        const dd = +((t.match(/sauvegarde de force dd (\d+)/) || t.match(/dc (\d+) strength/) || [])[1] || 0);
+        if (dd) e.chargeDD = dd;
+      }
+    }
+    const surprise = this.trait(m, /^(attaque surprise|surprise attack)/);
+    if (surprise && this.estSurpris(f) && e.surpriseFaite !== round) {
+      const x = dit(surprise).match(/\((\d+d\d+)\)/); e.surpriseFaite = round;
+      if (x) l.push({ des: x[1], type: a.attaque?.degats?.[0]?.type || "", note: "attaque surprise" });
+    }
+    return l;
+  },
+  // Plein soleil : le MJ le dit avec [LUMIERE] soleil [/LUMIERE] ; il ne compte pas dans un coin sombre
+  auSoleil(cr) {
+    const s = Partie.d.soleil, { nom, positions } = Grille.carte();
+    if (!s || s.carte !== (nom || "")) return false;
+    try { const T = nom && Grille.aDisposition(nom) && Grille.terrain(nom), p = T && Grille.pion(cr.nom, positions || []); if (p) { const c = Grille.celluleDe(p, nom); return Grille.lumiereEn(T, c.c, c.r) !== "sombre"; } } catch { }
+    return true;
+  },
+  craintSoleil(cr) {
+    if (!cr) return false;
+    if (cr.caracs) return (cr.capacites || []).some(c => /sensibilite au soleil|sunlight sensitivity/.test(sansAccentsC(c)));
+    return !!this.trait(this.modele(cr.modele), /^(sensibilite au soleil|sensibilite a la lumiere|hypersensibilite au soleil|morsure du soleil|sunlight (sensitivity|hypersensitivity|weakness))/);
+  },
   // Résistance d'un personnage à un type de dégâts (peuple, Rage)
   reductionPJ(f, n, type) {
     const t = sansAccentsC(type || "").replace(/s$/, "");
@@ -308,6 +376,8 @@ const Combat = {
     const lignes = [];
     if (typeof this.nettoyer === "function") this.nettoyer();
     const ennemis = this.ennemis();
+    const genes = [...this.vivants(), ...(Partie.d.fiches || [])].filter(x => this.craintSoleil(x)).map(x => x.nom);
+    if (genes.length) lignes.push(`[SOLEIL] ${genes.join(", ")} : désavantage en plein soleil (appliqué par l'application). Scène actuelle : ${Partie.d.soleil && Partie.d.soleil.carte === (Grille.carte().nom || "") ? "EN PLEIN SOLEIL" : "pas en plein soleil"}. Si c'est faux, écris [LUMIERE] soleil [/LUMIERE] (dehors, en plein jour) ou [LUMIERE] jour [/LUMIERE] (intérieur éclairé, temps couvert).`);
     if (ennemis.length) {
       const d = this.difficulte();
       lignes.push(`[ENNEMIS EN JEU — suivis par l'application, ne change jamais toi-même leurs PV]${d ? ` Difficulté actuelle (Guide du maître) : ${d.niveau}.` : ""}`);
@@ -399,6 +469,8 @@ Object.assign(Combat, {
       if (this.trait(monstre, /^(tactique de (meute|groupe)|pack tactics)/) && this.vivants().some(x => x !== attaquant && !["paralyse", "etourdi", "inconscient", "petrifie", "neutralise"].some(k => aEtat(x.etats, k)) && (Grille.entre(x.nom, cible.nom) ?? 99) <= 1.5)) plus.push("tactique de meute");
       if (!distance && cible.pvMax && cible.pv < cible.pvMax && this.trait(monstre, /^(frenesie sanguinaire|blood frenzy)/)) plus.push("frénésie sanguinaire");
     }
+    if (monstre && cible && this.estSurpris(cible) && this.trait(monstre, /^(embuscade|ambusher)/)) plus.push("embuscade");
+    if (attaquant && this.craintSoleil(attaquant) && this.auSoleil(attaquant)) moins.push("gêné par le soleil");
     // Obscurité : on ne voit pas la cible (désavantage) ; la cible ne voit pas l'attaquant (avantage)
     if (attaquant?.nom && cible?.nom && !aEtat(c, "invisible") && this.voit(attaquant, cible) === false) moins.push("cible dans le noir");
     if (attaquant?.nom && cible?.nom && !aEtat(a, "invisible") && this.voit(cible, attaquant) === false) plus.push("attaquant caché dans le noir");
@@ -413,6 +485,7 @@ Object.assign(Combat, {
     if (carac === "DEX" && aEtat(e, "entrave")) moins.push("entravé");
     if (niveauEpuisement(creature) >= 3) moins.push("épuisement");
     if (["FOR", "DEX"].includes(carac) && creature?.caracs && typeof penalitesArmure === "function" && penalitesArmure(creature).nonMaitrisee) moins.push("armure non maîtrisée");
+    if (creature?.modele && this.trait(this.modele(creature.modele), /^(morsure du soleil|sunlight weakness)/) && this.auSoleil(creature)) moins.push("gêné par le soleil");
     const plus = carac === "DEX" && aEtat(e, "esquive") ? ["esquive"] : [];
     return { av: plus.length && moins.length ? 0 : plus.length ? 1 : moins.length ? -1 : 0, raisons: [...plus, ...moins] };
   },
@@ -565,6 +638,32 @@ Object.assign(Combat, {
     return " ; " + lignes.join(" ; ");
   },
   // ================= Ressources de classe =================
+  // ================= Potions de soins : [POTION] Alma | Brokk | grande [/POTION] =================
+  potion(texte) {
+    const p = texte.split("|").map(x => x.trim()), f = ficheParNom(Partie.d.fiches || [], p[0] || "");
+    if (!f) return { refus: true, texte: `Potion ignorée : « ${p[0]} » n'est pas un personnage joueur.` };
+    const cible = (p[1] && ficheParNom(Partie.d.fiches || [], p[1])) || f, reste = sansAccentsC(p.slice(1).join(" "));
+    const sorte = x => /supreme/.test(x) ? 3 : /excellente|superieure/.test(x) ? 2 : /grande|majeure/.test(x) ? 1 : 0, est = o => /potions? (de |d')(soins?|guerison)/.test(sansAccentsC(o).replace(/’/g, "'"));
+    const inv = f.inventaire || [], voulue = sorte(reste), toutes = inv.map((o, i) => ({ o: String(o), i })).filter(x => est(x.o));
+    const x = toutes.find(y => sorte(sansAccentsC(y.o)) === voulue) || (voulue ? null : toutes.sort((a, b) => sorte(sansAccentsC(a.o)) - sorte(sansAccentsC(b.o)))[0]);
+    if (!x) return { refus: true, texte: `${f.nom} n'a pas ${voulue ? "cette potion" : "de potion de soins"} dans son sac : il ne boit rien et garde son action. Dis-le et laisse-lui son tour.` };
+    if ((cible.etats || []).some(e => /^mort$/i.test(e))) return { refus: true, texte: `${cible.nom} est mort : une potion de soins ne suffit pas (potion gardée).` };
+    if ((f.pv ?? 1) <= 0) return { refus: true, texte: `${f.nom} est inconscient : il ne peut pas boire seul (un allié peut lui verser une potion).` };
+    const d = cible !== f && this.vivants().length ? Grille.entre(f.nom, cible.nom) : null;
+    if (d != null && d > 1.5) return { refus: true, texte: `${cible.nom} est à ${metresTexte(d)} de ${f.nom} : il faut être au contact pour lui faire boire une potion (potion gardée).` };
+    if (!this.utiliserAction(f.nom)) return { refus: true, texte: `${f.nom} a déjà utilisé son action ce tour : boire ou donner une potion est IMPOSSIBLE (potion gardée).` };
+    // « 2 potions de soins », « une potion de soins et une torche » : on n'en retire qu'une
+    const seg = x.o.split(/(,| et )/), j = seg.findIndex(est), n = (seg[j].trim().match(/^(\d+|deux|trois|quatre|cinq)\s+(.*)$/i) || []), nb = { deux: 2, trois: 3, quatre: 4, cinq: 5 }[(n[1] || "").toLowerCase()] || +n[1] || 1;
+    if (nb > 1) seg[j] = `${/^\s/.test(seg[j]) ? " " : ""}${nb - 1 > 1 ? `${nb - 1} ${n[2]}` : n[2].replace(/^(grande|excellente)?(s?\s*)potions/i, "$1$2potion")}`; else seg.splice(j ? j - 1 : 0, 2);
+    const neuf = seg.join("").trim(); if (neuf) inv[x.i] = neuf; else inv.splice(x.i, 1);
+    const k = sorte(sansAccentsC(x.o)), expr = ["2d4+2", "4d4+4", "8d4+8", "10d4+20"][k], nom = ["Potion de soins", "Grande potion de soins", "Potion de soins excellente", "Potion de soins suprême"][k];
+    const debut = cible === f ? `${f.nom} boit : ${nom}` : `${f.nom} fait boire à ${cible.nom} : ${nom}`;
+    // Vrais dés ou téléphone : le joueur lance lui-même sa potion
+    let vrais = false; try { vrais = desPhysiques() || Telephones.lance(f.nom); } catch { }
+    if (vrais) return { texte: debut, jet: { perso: f.nom, nom: `${nom}${cible === f ? "" : ` pour ${cible.nom}`}`, expr, potion: cible.nom } };
+    const r = lancerJetMJ({ nom: "soins", expr });
+    return { texte: `${debut} (${expr} = ${r.total}) ; ${this.soinsPJ(cible, r.total)}` };
+  },
   // ================= Forme sauvage du druide =================
   etatForme(f) {
     f.etats = (f.etats || []).filter(e => !/^forme (sauvage|animale)/i.test(e));
@@ -667,6 +766,8 @@ Object.assign(Combat, {
     e.suiteDuTour = e.dernierTour != null && e.tourActe === (Partie.d.tourActe || 0) && peutAgir;
     if (e.suiteDuTour) return lignes;
     e.dernierTour = Partie.d.tours; e.attaquesCeTour = 0; e.actionsCeTour = 0; e.tourActe = Partie.d.tourActe || 0;
+    // Vampire au soleil : 20 dégâts radiants au début de son tour
+    if (e.pv > 0 && this.trait(m, /^(hypersensibilite au soleil|sunlight hypersensitivity)/) && this.auSoleil(e)) { const r = this.degats(e.nom, 20, "radiants"); if (r) lignes.push(`le soleil brûle ${e.nom} : ${r.texte}`); }
     // Régénération (troll, vampire, oni) au début de son tour
     const regen = this.trait(m, /^regeneration/), soin = regen && +(sansAccentsC(regen.texte).match(/(?:recupere|regains) (\d+)/) || [])[1];
     if (soin && e.pv > 0) {
@@ -938,6 +1039,11 @@ Object.assign(Combat, {
     } else if (srd.attaque && S.attaque != null) {
       for (const f of cibles) {
         const t = 1 + Math.floor(Math.random() * 20), total = t + S.attaque, ca = caDepuisFiche(f) ?? f.ca, touche = t === 20 || (t !== 1 && total >= ca);
+        const im = this.imageMiroir(f, e);
+        if (im?.vise) {
+          const ca2 = 10 + modificateur(f.caracs?.DEX ?? 10), t2 = t === 20 || (t !== 1 && total >= ca2); if (t2) this.majImages(f, im.n - 1);
+          lignes.push(`attaque de sort contre ${f.nom} : ${im.texte}, un DOUBLE est visé : ${total} contre CA ${ca2} → ${t2 ? `le double est détruit, il en reste ${im.n - 1}` : "raté"} ; ${f.nom} n'est pas touché`); continue;
+        }
         let l = `attaque de sort contre ${f.nom} : ${t} ${signe(S.attaque)} = ${total} contre CA ${ca} → ${t === 20 ? "COUP CRITIQUE" : touche ? "TOUCHÉ" : "RATÉ"}`;
         if (touche && des) { const n = lancerJetMJ({ nom: "dégâts", expr: des }, t === 20).total; l += ` : ${n} dégâts ${srd.degats.type} → ${this.degatsPJ(f, this.reductionPJ(f, n, srd.degats.type), "", t === 20)}`; const jc = this.jetConcentration(f, n); if (jc) jets.push(jc); }
         lignes.push(l);
@@ -1079,6 +1185,11 @@ Combat.attaque = function (texte) {
 Combat.effetsTouche = function (e, a, f) {
   const out = { texte: "", jets: [] }, jets = out.jets;
   if ((f.pv ?? 1) <= 0) return out;   // déjà tombé sous le coup : pas de sauvegarde ni d'échec contre la mort en plus
+  // Charge réussie : la cible peut être jetée à terre
+  if (e.chargeDD) {
+    const dd = e.chargeDD; delete e.chargeDD;
+    if (!aEtat(f.etats, "aterre")) { jets.push(this.jetSauvegardePJ(f, { carac: "FOR", dd, etat: "À terre" }, `charge de ${e.nom}`, 0)); out.texte += ` CHARGE : ${f.nom} doit réussir une sauvegarde de Force DD ${dd} (sinon : à terre).`; }
+  }
   const effet = this.effetSauvegarde(a.texte);
   if (effet && (effet.etat || effet.degats)) {
     const total = effet.degats ? lancerJetMJ({ nom: "dégâts", expr: effet.degats.des }).total : 0;
@@ -1371,6 +1482,9 @@ Object.assign(Combat, {
         dorment.push(cr.nom);
       }
       lignes.push(`${s.nom} (${expr} = ${reserve0} PV de créatures, sans jet de sauvegarde) : ${dorment.length ? `${dorment.join(", ")} ${dorment.length > 1 ? "s'endorment" : "s'endort"} (inconscient pendant 1 minute ; se réveille s'il subit des dégâts ou si quelqu'un le secoue par une action)` : "personne ne s'endort"}${restent.length ? ` ; restent éveillés : ${restent.join(", ")}` : ""}`);
+    } else if (/^image miroir$/.test(sansAccentsC(s.nom))) {
+      this.majImages(f, 3);
+      lignes.push(`Image miroir : trois doubles entourent ${f.nom} pendant 1 minute (sans concentration). L'application lance le d20 de chaque attaque qui le vise, choisit s'il s'agit d'un double, et compte les doubles : ne les gère pas toi-même`);
     } else if (/^benediction$/.test(sansAccentsC(s.nom))) {
       // Bénédiction : +1d4 aux jets d'attaque et de sauvegarde des cibles (ajouté par l'application) tant que dure la concentration
       const benis = [];
@@ -1864,10 +1978,10 @@ Object.assign(Combat, {
       const m = this.modele(e.modele) || {};
       const a = [...(m.actions || []), ...(m.reactions || []), ...(m.legendaires || [])].find(x => x.nom === c.action);
       let degatsTotal = 0, apres = 0;
-      const parts = (a ? this.degatsDuCoup(e, a, typeof Grille !== "undefined" ? Grille.entre(e.nom, f.nom) : null) : []).map(dg => {
+      const parts = (a ? this.degatsDuCoup(e, a, typeof Grille !== "undefined" ? Grille.entre(e.nom, f.nom) : null).concat((this.avCourant = c.protege ? 0 : c.av, this.degatsBonus(e, a, f))) : []).map(dg => {
         const n = lancerJetMJ({ nom: "dégâts", expr: dg.des }, critique);
         degatsTotal += n.total; apres += this.reductionPJ(f, n.total, dg.type);
-        return `${n.total} dégâts ${dg.type}`;
+        return `${n.total} dégâts ${dg.type}${dg.note ? ` (${dg.note})` : ""}`;
       });
       c.apres = apres;
       ligne += parts.length ? ` : ${parts.join(" + ")}` : "";
@@ -1899,6 +2013,29 @@ Object.assign(Combat, {
     if (f.sortsPrepares?.length && infoPreparation(f) && !f.sortsPrepares.map(x => sansAccentsC(renommerSort(x))).includes(n)
       && !(f.sorts || []).some(x => sansAccentsC(renommerSort(nomSort(x))) === n && /toujours prepare/i.test(sansAccentsC(x)))) return false;
     return true;
+  },
+  // Pourquoi ce sort ne peut pas être lancé maintenant ("" si rien ne l'empêche) : même règle sur la TV et les téléphones
+  motifSort(f, nom) {
+    try {
+      const m = Telephones.vueMagie(f), n = sansAccentsC(renommerSort(nom)), s = m && m.sorts.find(x => sansAccentsC(renommerSort(x.n)) === n || (x.a && sansAccentsC(x.a) === n));
+      if (!s) return "";
+      if (f.forme && (classesDeFiche(f).find(c => c.id === "druide")?.niveau || 0) < 18) return "forme sauvage";
+      if (m.bloc) return "impossible";
+      if (s.np && !s.r) return "pas préparé";
+      if (s.v > 0 && !s.sans && m.limite && !(s.r && !m.combat) && !m.emp.some(([k, r]) => k >= s.v && r > 0) && !(m.pacte && m.pacte[1] > 0 && m.pacte[0] >= s.v)) return "plus d'emplacement";
+      if (m.combat && s.np) return "pas préparé";
+      if (m.combat && s.t === "a" && m.noAction) return "action utilisée";
+      if (m.combat && s.t === "b" && m.noBonus) return "action bonus utilisée";
+      if (s.t === "r" && m.noReaction) return "réaction utilisée";
+      if (m.combat && s.o && s.p != null) { const c = (Telephones.vueCombat(f).cibles || []).filter(x => x.e); if (c.length && c.every(x => x.g || x.m || x.d > s.p)) return "hors de portée"; }
+    } catch { }
+    return "";
+  },
+  // Ce qu'il reste à un personnage en combat (barre toujours visible sur la TV et les téléphones)
+  economie(f) {
+    if (!this.vivants().length || (f.pv ?? 1) <= 0) return null;
+    const r = this.resumeTour(f.nom);
+    return { t: r ? 1 : 0, ...(r ? { a: r.action ? 1 : 0, n: r.attaquesRestantes || 0, b: r.bonus ? 1 : 0, m: r.reste } : {}), r: this.reactionUtilisee(f.nom) ? 0 : 1 };
   },
   emplacementLibre(f) {
     const e = this.lireEmplacements(f);

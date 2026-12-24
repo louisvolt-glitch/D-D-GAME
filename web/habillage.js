@@ -385,14 +385,14 @@
   function portrait(cible) {
     const el = $h("hPortrait");
     if (!cible) { el.hidden = true; el.dataset.cle = ""; return; }
-    const cle = `${cible.kind}|${cible.e?.nom || cible.f?.nom}|${cible.e?.pv ?? cible.f?.pv}|${cible.n || 1}`;
+    const cle = `${cible.kind}|${cible.e?.nom || cible.f?.nom}|${cible.e?.pv ?? cible.f?.pv}|${cible.f?.caracs ? caDepuisFiche(cible.f) : ""}|${cible.n || 1}`;
     if (el.dataset.cle === cle && !el.hidden) return;
     let acc, sur, nom, sous, stats, svg, fond, cands = [];
     if (cible.f) {
       const f = cible.f;
       acc = "#d8b25a"; fond = "h-or"; sur = "À TOI DE JOUER"; nom = f.nom;
       sous = [f.peuple || f.race || f.espece, f.classe ? `${f.classe}${f.niveau ? " niveau " + f.niveau : ""}` : ""].filter(Boolean).join(" · ");
-      stats = stat("PV", `${f.pv}/${f.pvMax}`) + stat("CA", f.ca ?? "—") + stat("VITESSE", vitesseTexte(f) || "—");
+      stats = stat("PV", `${f.pv}/${f.pvMax}`) + stat("CA", (f.caracs && caDepuisFiche(f)) || f.ca || "—") + stat("VITESSE", vitesseTexte(f) || "—");
       svg = modeleSVG("humanoide", couleurPJ(f), acc, peau(f.nom, f), cheveux(f.nom));
       cands = candidatsPJ(f);
     } else {
@@ -476,6 +476,13 @@
     }
     document.body.classList.toggle("h-combat", combat && H.init.length > 0);
     portrait(cible);
+    // « Il te reste » : déplacement, action, action bonus, réaction, toujours visibles sous le personnage qui joue
+    const zr = document.querySelector("#hPortrait .infos");
+    if (zr) {
+      let d = zr.querySelector(".h-reste"); const h = cible?.f && typeof htmlEconomie === "function" ? htmlEconomie(cible.f) : "";
+      if (!d && h) { d = document.createElement("div"); d.className = "h-reste"; zr.append(d); }
+      if (d && d.innerHTML !== h) d.innerHTML = h;
+    }
     cartesGroupe(!cible && !combat);
     ruban(combat);
     majTitre();

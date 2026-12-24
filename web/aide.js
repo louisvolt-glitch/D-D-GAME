@@ -581,6 +581,10 @@ const AIDE = [
       <li><b>Messages secrets</b> : le Maître du Jeu peut dire quelque chose à un seul joueur. La TV indique qui a reçu un message, sans le montrer.</li>
       <li><b>Donner un objet ou de l'or</b> : onglet Inventaire, « Donner ». En combat, il faut être au contact.</li>
       <li><b>Niveaux et sorts du jour</b> : chacun fait ses choix sur son téléphone, tous en même temps. La TV reste utilisable pour ceux qui n'ont pas de téléphone.</li>
+      <li><b>Il te reste…</b> : en combat, la TV et chaque téléphone montrent toujours ton déplacement, ton action, ton action bonus et ta réaction. Ce qui est barré est déjà utilisé.</li>
+      <li><b>Sorts grisés</b> : un sort que tu ne peux pas lancer maintenant (pas préparé, plus d'emplacement, hors de portée, action déjà prise) est grisé, avec la raison.</li>
+      <li><b>Mauvais chiffre ou mauvaise phrase ?</b> Sur le téléphone, « ↩️ Refaire mon dé » (pour un vrai dé) ou « ↩️ Annuler ma dernière action ». Chacun ne peut annuler que la sienne. Sur la TV, le bouton Annuler fait la même chose.</li>
+      <li><b>Potions de soins</b> : dis « je bois une potion » ou « je fais boire une potion à Brokk ». L'application la retire du sac, lance les dés (ou te les demande) et rend les PV. Cela prend ton action.</li>
       <li><b>À toi de jouer</b> : le téléphone sonne et l'écran s'illumine. Il vibre aussi sur Android ; Safari sur iPhone ne le permet pas aux pages web. Bouton 🔔 pour couper.</li>
       <li><b>Suggestions</b> : des idées d'actions pour le personnage qui a la parole ; elles changent avec lui. OK sur l'une, ou dis « suggestion deux ». Tu restes toujours libre de faire autre chose.</li>
       <li><b>🎯 À toi…</b> : le personnage qui doit agir, et l'ordre de jeu pendant un combat.</li>
