@@ -111,8 +111,8 @@ const Journal = {
       if (res.length) parts.push(res.join(", "));
       const xp = (+f.xp || 0) - a.xp;
       if (xp > 0) parts.push(`+${xp} PX`);
-      const po = (+f.po || 0) - (+a.po || 0);
-      if (po) parts.push(`${po > 0 ? "+" : ""}${po} po`);
+      const po = cuivreDe(f) - cuivreDe(a);
+      if (po) parts.push(`${po > 0 ? "+" : "−"}${texteSomme(po)}`);
       const nouveaux = (f.inventaire || []).filter(o => !a.inventaire.includes(o));
       if (nouveaux.length) parts.push(`objets : ${nouveaux.join(", ")}`);
       const etats = (f.etats || []).filter(e => /^(mort|inconscient|stable|empoisonn|à terre|effray|charm|paralys|étourdi|entrav)/i.test(e) && !a.etats.includes(e));

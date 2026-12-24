@@ -436,9 +436,9 @@ const Telephones = {
     if (etage || d === Infinity) return this.avisDon(k, 0, `${vers.nom} n'est pas au même endroit que toi.`);
     if (Combat.vivants().length && d != null && d > 1.5) return this.avisDon(k, 0, `En combat, il faut être au contact : ${vers.nom} est à ${metresTexte(d)}.`);
     let quoi = "";
-    if (a.or) {
-      const n = Math.floor(+a.or); if (!(n > 0) || n > (Number(f.po) || 0)) return this.avisDon(k, 0, `Tu n'as que ${texteOr(f)}.`);
-      f.po = (cuivreDe(f) - n * 100) / 100; vers.po = (cuivreDe(vers) + n * 100) / 100; quoi = `${n} pièce${n > 1 ? "s" : ""} d'or`;
+    if (a.or || a.argent) {
+      const ent = x => Math.max(0, Math.floor(+x || 0)), n = ent(a.or) * 100 + ent(a.pa) * 10 + ent(a.pc); if (!(n > 0) || n > cuivreDe(f)) return this.avisDon(k, 0, `Tu n'as que ${texteOr(f)}.`);
+      f.po = (cuivreDe(f) - n) / 100; vers.po = (cuivreDe(vers) + n) / 100; quoi = texteSomme(n);
     } else {
       const inv = f.inventaire || [], i = inv[a.i] === a.o ? a.i : inv.indexOf(a.o); if (i < 0) return this.avisDon(k, 0, "Cet objet n'est plus dans ton sac.");
       const m = inv[i].match(/^(\d+)\s+(.+)$/), n = m ? Math.max(1, Math.min(+m[1], Math.floor(+a.n) || +m[1])) : 0;

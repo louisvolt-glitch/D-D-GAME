@@ -62,6 +62,10 @@
   .etiq.non { color:#ff9c8c; border-color:var(--rouge); white-space:normal; }
   .option { display:block; width:100%; text-align:left; margin-top:.5rem; padding:.7rem .85rem; min-height:52px; border-radius:12px; border:1px solid var(--bord); background:#0f0b08; } .option span { display:block; font-size:.88rem; color:var(--doux); margin-top:.15rem; } .option.conseil { border-color:#7c6430; } .option.pris { border-color:var(--or); background:#33280f; }
   .niveau ul { margin:.3rem 0; padding-left:1.2rem; } .niveau li { margin:.35rem 0; } .gain { font:700 2.6rem Georgia, serif; color:var(--or); text-align:center; } .colle { position:sticky; bottom:calc(4.6rem + env(safe-area-inset-bottom)); } .niveau summary { padding:.8rem 0; min-height:48px; cursor:pointer; }
+  .somme { white-space:nowrap; } .piece { display:inline-block; width:1em; height:1em; vertical-align:-.13em; overflow:hidden; text-indent:-9em; white-space:nowrap; border-radius:50%; box-sizing:border-box; border:.09em solid; box-shadow:inset 0 0 0 .1em rgba(255,255,255,.28), 0 .05em .1em rgba(0,0,0,.45); }
+  .piece.po { background:radial-gradient(circle at 34% 28%, #fff3b0 0, #f6c93a 38%, #d99a12 100%); border-color:#8a5c05; } .piece.pa { background:radial-gradient(circle at 34% 28%, #fff 0, #cfd6dc 40%, #929ba4 100%); border-color:#59616a; }
+  .piece.pc { background:radial-gradient(circle at 34% 28%, #f3b48a 0, #b4602c 42%, #7c3a14 100%); border-color:#4c210a; } .piece.pp { background:radial-gradient(circle at 34% 28%, #fff 0, #bfe3e6 40%, #7fb0b8 100%); border-color:#41707a; }
+  .don .monnaie { display:flex; gap:.6rem; } .don .monnaie label { flex:1; display:flex; align-items:center; gap:.4rem; } .don .monnaie input { width:100%; min-width:0; } .don .monnaie .piece { flex:none; font-size:1.5rem; }
   .btn.petit { width:auto; min-height:44px; padding:.4rem .9rem; font-size:.9rem; font-weight:500; } .don input { font:inherit; color:inherit; width:6rem; min-height:44px; background:#0f0b08; border:1px solid var(--bord); border-radius:8px; padding:.3rem .6rem; } .don p { margin:.6rem 0 .4rem; } .don { margin-top:.6rem; }
   .secret { border-color:#8d6bc4; margin-bottom:.8rem; } .bloc-avis { margin:0 0 .8rem; } .niveau { margin-bottom:.8rem; }
   #titreZone { scroll-margin-top:15rem; } .fleches { display:grid; grid-template-columns:repeat(4, 1fr); gap:.5rem; margin-top:.7rem; } .fleches button { min-height:48px; border-radius:10px; border:1px solid var(--bord); background:#0f0b08; font-size:1.2rem; } .plan + .zone { margin-top:.7rem; }
@@ -366,21 +370,28 @@ function htmlZone() {
     <button class="btn p" data-a="zoneok" ${v && !v.pb ? "" : "disabled"}>Lancer le sort ici</button><button class="btn" data-a="zonenon">Annuler</button></div>`;
 }
 
+// « 12 po, 5 pa, 3 pc » → chiffres suivis d'une petite pièce d'or, d'argent ou de cuivre (dessinée : il n'existe pas d'emoji pour l'argent et le cuivre).
+// Reçoit du texte déjà échappé ; ne touche pas à l'intérieur des balises. Le texte « po » reste dans la page (lecteurs d'écran, copier-coller).
+const NOMS_PIECES = { pp: "platine", po: "or", pa: "argent", pc: "cuivre" };
+const icoPieces = html => String(html ?? "").replace(/(<[^>]*>)|(\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)[ \u00a0\u202f](pp|po|pa|pc)(?![\wÀ-ÿ'’])(,(?= \d+ p[aoc](?![\wÀ-ÿ])))?/g, (m, balise, n, p) => balise || `<span class="somme">${n} <span class="piece ${p}" title="${NOMS_PIECES[p] === "or" || NOMS_PIECES[p] === "argent" ? "pièces d'" : "pièces de "}${NOMS_PIECES[p]}">${p}</span></span>`);
+const escP = t => icoPieces(esc(t));
 // ---------- Messages secrets, dons ----------
 let don = null, avisVu = +garder.lire("avis") || 0; const lus = () => (garder.lire("secrets:" + code + ":" + moi) || "").split(",");
 function htmlSecret() {
   const s = (fiche.secrets || []).filter(x => !lus().includes(x.id)).at(-1);
-  return s ? `<div class="appel-bloc secret"><h3>🤫 Toi seul le sais</h3><p class="recit">${esc(s.x)}</p><button class="btn p" data-secret="${esc(s.id)}">J'ai lu</button></div>` : "";
+  return s ? `<div class="appel-bloc secret"><h3>🤫 Toi seul le sais</h3><p class="recit">${escP(s.x)}</p><button class="btn p" data-secret="${esc(s.id)}">J'ai lu</button></div>` : "";
 }
 const secretNeuf = () => (fiche.secrets || []).filter(x => !lus().includes(x.id)).at(-1);
-function htmlAvisDon() { const a = fiche.avis; return a && a.ts > avisVu && Date.now() - a.ts < 600000 ? `<div class="avis ${a.ok ? "oui" : "non"} bloc-avis"><b>${esc(a.t)}</b><button class="btn" data-a="avisvu">OK</button></div>` : ""; }
+function htmlAvisDon() { const a = fiche.avis; return a && a.ts > avisVu && Date.now() - a.ts < 600000 ? `<div class="avis ${a.ok ? "oui" : "non"} bloc-avis"><b>${escP(a.t)}</b><button class="btn" data-a="avisvu">OK</button></div>` : ""; }
 function htmlDon(a) {
   const cle = a.or ? "or" : a.i + ":" + a.o, autres = (etat.persos || []).filter(p => p.cle !== moi); if (!autres.length || a.i < 0) return "";
   if (don?.cle !== cle) return `<button class="btn petit" data-don="${esc(cle)}">🤝 Donner</button>`;
-  const m = !a.or && String(a.o).match(/^(\d+)\s/), max = a.or ? Math.floor(fiche.sac.po) : m ? +m[1] : 0;
-  return `<div class="don">${max ? `<label>Combien ? <input id="nbDon" type="number" inputmode="numeric" min="1" max="${max}" value="${esc(don.n ?? (a.or ? 1 : max))}"></label>` : ""}<p>À qui ?</p><div class="idees">${autres.map(p => `<button data-donner="${esc(p.cle)}">${esc(p.nom)}</button>`).join("")}<button data-a="pasdon">Annuler</button></div></div>`;
+  const m = !a.or && String(a.o).match(/^(\d+)\s/), max = m ? +m[1] : 0;
+  // Argent : or, argent et cuivre, chacun sa case (l'application fait la monnaie)
+  const cases = a.or ? `<p>Combien ? Tu as ${icoPieces(fiche.sac.pt || `${fiche.sac.po} po`)}</p><div class="monnaie">${["po", "pa", "pc"].map(p => `<label aria-label="pièces ${p === "pc" ? "de cuivre" : p === "pa" ? "d'argent" : "d'or"}"><span class="piece ${p}">${p}</span><input id="nb_${p}" type="number" inputmode="numeric" min="0" value="${esc(don[p] ?? "")}" placeholder="0"></label>`).join("")}</div><p id="donPb" class="d"></p>` : "";
+  return `<div class="don">${cases}${max ? `<label>Combien ? <input id="nbDon" type="number" inputmode="numeric" min="1" max="${max}" value="${esc(don.n ?? max)}"></label>` : ""}<p>À qui ?</p><div class="idees">${autres.map(p => `<button data-donner="${esc(p.cle)}">${esc(p.nom)}</button>`).join("")}<button data-a="pasdon">Annuler</button></div></div>`;
 }
-const carteObjet = (n, i, d, e, a) => `<div class="carte"><div class="t"><span>${esc(n)}${e}</span></div>${d ? `<div class="d">${esc(d)}</div>` : ""}${a ? htmlDon(a) : ""}</div>`;
+const carteObjet = (n, i, d, e, a) => `<div class="carte"><div class="t"><span>${escP(n)}${e}</span></div>${d ? `<div class="d">${escP(d)}</div>` : ""}${a ? htmlDon(a) : ""}</div>`;
 
 // ---------- Montée de niveau et sorts préparés ----------
 let choixSorts = null, attenteNv = 0, assistVu = "";
@@ -560,9 +571,9 @@ const pages = {
       else h += `<h2>${amoi ? "Me déplacer" : `La carte (tour de ${esc(m.qui)})`}</h2><div class="plan"><canvas id="plan" role="img" aria-label="Carte du combat"></canvas></div>
         ${amoi ? `<div id="choixCase">${htmlCase()}</div>` : d && m.k === moi ? `<p class="doux">${m.reste ? "Aucune case libre à ta portée." : "Tu n'as plus de déplacement ce tour-ci."}</p>` : ""}`;
     }
-    if ((fiche.secrets || []).length) h += `<h2>🤫 Toi seul le sais</h2>${[...fiche.secrets].reverse().map(s => `<div class="carte recit">${esc(s.x)}</div>`).join("")}`;
+    if ((fiche.secrets || []).length) h += `<h2>🤫 Toi seul le sais</h2>${[...fiche.secrets].reverse().map(s => `<div class="carte recit">${escP(s.x)}</div>`).join("")}`;
     h += htmlAnnuler();
-    if (etat.recit) h += `<h2>Dernier récit</h2><div class="carte recit">${esc(etat.recit)}</div>`;
+    if (etat.recit) h += `<h2>Dernier récit</h2><div class="carte recit">${escP(etat.recit)}</div>`;
     return h;
   },
   combat() {
@@ -579,7 +590,7 @@ const pages = {
   },
   sac() {
     const s = fiche.sac || {}, liste = (l, f) => (l || []).map(f).join(""), carte = (n, i, d, e = "", a) => carteObjet(n, i, d, e, a);
-    return htmlAvisDon() + `<div class="carte"><div class="t"><span>💰 Argent</span><span class="fort">${s.pt || `${s.po ?? 0} po`}</span></div>${s.po >= 1 ? htmlDon({ or: 1, o: "or" }) : ""}${s.charge ? `<div class="d">Il peut porter ${s.charge} kg au maximum.</div>` : ""}</div>
+    return htmlAvisDon() + `<div class="carte"><div class="t"><span>💰 Argent</span><span class="fort">${icoPieces(s.pt || `${s.po ?? 0} po`)}</span></div>${s.po > 0 ? htmlDon({ or: 1, o: "or" }) : ""}${s.charge ? `<div class="d">Il peut porter ${s.charge} kg au maximum.</div>` : ""}</div>
       <h2>Armes</h2>${liste(s.armes, a => carte(a.nom, "", [a.info, a.desc].filter(Boolean).join("\n"), "", a)) || vide("Aucune arme.")}
       <h2>Armures et boucliers</h2>${liste(s.armures, a => carte(a.nom, "", a.desc, `<span class="etiq ${a.porte ? "or" : ""}">${a.porte ? "porté" : "dans le sac"}</span>`, a)) || vide("Aucune armure.")}
       <h2>Objets</h2>${liste(s.objets, a => carte(a.nom, "", a.desc, "", a)) || vide("Le sac est vide.")}`;
@@ -686,11 +697,12 @@ function dessiner(force = false) {
   const sec = secretNeuf(), urgent = appelle() || (sec && { id: "s" + sec.id }), appel = !!urgent || (demande() && !dejaEnvoye());
   $("nav").innerHTML = ONGLETS.map(([id, i, n]) => `<button data-o="${id}" class="${onglet === id ? "actif" : ""} ${id === "aide" && onglet !== "aide" && aideNeuve() ? "neuf" : ""} ${id === "action" && appel && onglet !== "action" ? "appel" : ""}" ${onglet === id ? 'aria-current="page"' : ""}><i>${i}</i>${n}</button>`).join("");
   document.title = appel ? "✍️ À toi !" : `${e.nom} — Table D&D`;
-  const h = pages[onglet](), actif = document.activeElement?.id === "texte";
+  const h = pages[onglet](), actif = document.activeElement?.id === "texte", champDon = /^nb/.test(document.activeElement?.id || "") && document.activeElement.id;
   if (h !== dernierHtml || force) {
     // On ne perd jamais le texte ni le clavier pendant une mise à jour
     const z = $("texte"), sel = actif ? [z.selectionStart, z.selectionEnd] : null;
     page.innerHTML = dernierHtml = h;
+    if (champDon) $(champDon)?.focus();
     if (sel && $("texte")) { $("texte").focus(); $("texte").setSelectionRange(...sel); }
   }
   if (onglet === "action") dessinerPlan();
@@ -711,7 +723,9 @@ document.addEventListener("click", ev => {
   else if (b.dataset.don) { don = { cle: b.dataset.don }; dessiner(true); }
   else if (b.dataset.a === "pasdon") { don = null; dessiner(true); }
   else if (b.dataset.donner) {
-    const n = Math.floor(+$("nbDon")?.value || 0), i = don.cle.indexOf(":"), v = don.cle === "or" ? { or: n } : { i: +don.cle.slice(0, i), o: don.cle.slice(i + 1), ...(n ? { n } : {}) }; don = null; dessiner(true);
+    const lit = p => Math.max(0, Math.floor(+$("nb_" + p)?.value || 0)), somme = { or: lit("po"), pa: lit("pa"), pc: lit("pc") }, pcs = somme.or * 100 + somme.pa * 10 + somme.pc;
+    if (don.cle === "or" && (!pcs || pcs > Math.round(fiche.sac.po * 100))) { $("donPb").innerHTML = pcs ? `C'est trop : tu n'as que ${icoPieces(fiche.sac.pt || `${fiche.sac.po} po`)}.` : "Écris d'abord combien de pièces tu donnes."; return; }
+    const n = Math.floor(+$("nbDon")?.value || 0), i = don.cle.indexOf(":"), v = don.cle === "or" ? { ...somme, argent: 1 } : { i: +don.cle.slice(0, i), o: don.cle.slice(i + 1), ...(n ? { n } : {}) }; don = null; dessiner(true);
     ecrire("actions/dn-" + moi, { ...v, a: b.dataset.donner, ts: Date.now() }).catch(() => { $("bandeau").textContent = "Envoi impossible : vérifie ta connexion et réessaie."; $("bandeau").hidden = false; });
   }
   else if (b.dataset.sort) { const n = b.dataset.sort; if (choixSorts.has(n)) choixSorts.delete(n); else if (choixSorts.size < fiche.assist.nombre) choixSorts.add(n); dessiner(true); }
@@ -744,7 +758,7 @@ document.addEventListener("click", ev => {
   else if (b.dataset.a === "bouger") bouger();
   else if (b.dataset.a === "pasbouger") { choix = null; dessiner(true); }
 });
-document.addEventListener("input", ev => { if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) { b.disabled = !(demande() && brouillon.trim()); b.textContent = libelleEnvoi(); } const av = $("avisSort"), ha = htmlAvis(); if (av && av.innerHTML !== ha) av.innerHTML = ha; const bz = $("boutonZone"), hz = htmlBoutonZone(); if (bz && !!bz.innerHTML !== !!hz) bz.innerHTML = hz; if (onglet === "action") dernierHtml = pages.action(); });
+document.addEventListener("input", ev => { if (don && /^nb_p[oac]$/.test(ev.target.id)) don[ev.target.id.slice(3)] = ev.target.value; if (don && ev.target.id === "nbDon") don.n = ev.target.value; if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) { b.disabled = !(demande() && brouillon.trim()); b.textContent = libelleEnvoi(); } const av = $("avisSort"), ha = htmlAvis(); if (av && av.innerHTML !== ha) av.innerHTML = ha; const bz = $("boutonZone"), hz = htmlBoutonZone(); if (bz && !!bz.innerHTML !== !!hz) bz.innerHTML = hz; if (onglet === "action") dernierHtml = pages.action(); });
 document.addEventListener("toggle", ev => { const k = ev.target.dataset?.cle; if (k) ev.target.open ? ouverts.add(k) : ouverts.delete(k); }, true);
 
 if (valide) {

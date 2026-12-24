@@ -687,7 +687,10 @@ function voixDuRole(role) {
   return id;
 }
 
-function nettoyerPourVoix(t) { return t.replace(/\[\/?[^\]]+\]|[*_«»"]/g, "").trim(); }
+// (« 7 po » se dit « 7 pièces d'or »)
+function nettoyerPourVoix(t) {
+  return t.replace(/\[\/?[^\]]+\]|[*_«»"]/g, "").replace(/(\d+)[ \u00a0\u202f](pp|po|pa|pc)(?![\wÀ-ÿ'’])/g, (m, n, p) => `${n} pièce${+n > 1 ? "s" : ""} ${{ pp: "de platine", po: "d'or", pa: "d'argent", pc: "de cuivre" }[p]}`).trim();
+}
 
 // ---------- Décors de scène (lieux sans carte) ----------
 // Image générique assets/decors/<clé>.jpg (gratuite), ou image créée par Gemini à partir de la description du MJ

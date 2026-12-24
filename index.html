@@ -18,6 +18,9 @@
   .seg .role { display:block; font-size:1vw; color:var(--or); text-transform:uppercase; letter-spacing:.1em; font-style:normal; }
   .seg.narrateur { font-style:italic; }
   .entendu { color:var(--doux); font-size:1.1vw; margin-bottom:1em; }
+  .somme { white-space:nowrap; } .piece { display:inline-block; width:1em; height:1em; vertical-align:-.13em; overflow:hidden; text-indent:-9em; white-space:nowrap; border-radius:50%; box-sizing:border-box; border:.09em solid; box-shadow:inset 0 0 0 .1em rgba(255,255,255,.28), 0 .05em .1em rgba(0,0,0,.45); }
+  .piece.po { background:radial-gradient(circle at 34% 28%, #fff3b0 0, #f6c93a 38%, #d99a12 100%); border-color:#8a5c05; } .piece.pa { background:radial-gradient(circle at 34% 28%, #fff 0, #cfd6dc 40%, #929ba4 100%); border-color:#59616a; }
+  .piece.pc { background:radial-gradient(circle at 34% 28%, #f3b48a 0, #b4602c 42%, #7c3a14 100%); border-color:#4c210a; } .piece.pp { background:radial-gradient(circle at 34% 28%, #fff 0, #bfe3e6 40%, #7fb0b8 100%); border-color:#41707a; }
   .notif { color:#8fd18f; font-size:1.1vw; margin-bottom:.4em; }
   .aide-liste { list-style:none; padding:0; margin:1em 0 0; }
   .aide-liste li { background:#2a221a; border:2px solid var(--bord); border-radius:.6vw; padding:.8vw 1vw; margin:.6vw 0; font-size:1.25vw; }
@@ -544,18 +547,18 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=dcf36f2d"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=269d7091"></script>
+<script src="web/moteur.js?v=49884f70"></script>
 <script src="web/regles.js?v=6708367c"></script>
 <script src="web/combat.js?v=a37ac495"></script>
-<script src="web/journal.js?v=8a9773fb"></script>
+<script src="web/journal.js?v=dab37936"></script>
 <script src="web/grille.js?v=c8b2ca42"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=4fdaafaf"></script>
-<script src="web/aide.js?v=79bd7402"></script>
+<script src="web/telephones.js?v=1d5de81d"></script>
+<script src="web/aide.js?v=762251c7"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -564,8 +567,12 @@ let enPause = false;
 let suiteAuto = null, enchainements = 0, minuterieSuite = null;
 
 const echapper = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const formater = s => echapper(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*/g, "");
-function statut(html) { document.querySelectorAll(".statut, .statut-ecran").forEach(el => el.innerHTML = html || ""); }
+// « 12 po, 5 pa, 3 pc » → chiffres suivis d'une petite pièce d'or, d'argent ou de cuivre (dessinée : il n'existe pas d'emoji pour l'argent et le cuivre).
+// Reçoit du texte déjà échappé ; ne touche pas à l'intérieur des balises. Le texte « po » reste dans la page (lecteurs d'écran, copier-coller).
+const NOMS_PIECES = { pp: "platine", po: "or", pa: "argent", pc: "cuivre" };
+const icoPieces = html => String(html ?? "").replace(/(<[^>]*>)|(\d+(?:[ \u00a0\u202f]\d{3})*(?:[.,]\d+)?)[ \u00a0\u202f](pp|po|pa|pc)(?![\wÀ-ÿ'’])(,(?= \d+ p[aoc](?![\wÀ-ÿ])))?/g, (m, balise, n, p) => balise || `<span class="somme">${n} <span class="piece ${p}" title="${NOMS_PIECES[p] === "or" || NOMS_PIECES[p] === "argent" ? "pièces d'" : "pièces de "}${NOMS_PIECES[p]}">${p}</span></span>`);
+const formater = s => icoPieces(echapper(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/\*/g, ""));
+function statut(html) { document.querySelectorAll(".statut, .statut-ecran").forEach(el => el.innerHTML = icoPieces(html || "")); }
 const attenteHtml = t => `<span class="attente">${echapper(t)}</span>`;
 
 // ================= Affichage du jeu =================
@@ -580,16 +587,16 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
   let html = `<h1>Le Maître du Jeu</h1>`;
   // (les consignes destinées au MJ ne s'affichent pas aux joueurs)
   if (entendu) entendu = String(entendu).replace(/^\[RÉSULTATS LANCÉS PAR L'APPLICATION[^\]]*\][\s\S]*?(?=Résultats des jets\s*:|$)/, "").replace(/\s*Reprends cet ordre dans \[INITIATIVE\]\./, "").replace(/^\[TOUR DE TABLE\]\s*/, "").trim();
-  if (entendu) html += `<div class="entendu"><span class="qui-parle" style="--c:${qui ? couleurJoueur(qui) : "var(--doux)"}">${echapper(qui || "Vous")}</span> : « ${echapper(entendu)} »</div>`;
+  if (entendu) html += `<div class="entendu"><span class="qui-parle" style="--c:${qui ? couleurJoueur(qui) : "var(--doux)"}">${echapper(qui || "Vous")}</span> : « ${icoPieces(echapper(entendu))} »</div>`;
   if (rep.type === "des") {
     html += `<div class="des"><div class="titre">🎲 ${echapper(rep.titre)}</div><div class="total">${rep.total}</div><div class="detail">${echapper(rep.detail)}</div></div>`;
   } else if (rep.type === "erreur") {
     html += `<p class="seg">⚠️ ${echapper(rep.message)}</p>`;
   } else {
-    (rep.notifications || []).forEach(n => html += `<div class="notif">${echapper(n)}</div>`);
+    (rep.notifications || []).forEach(n => html += `<div class="notif">${icoPieces(echapper(n))}</div>`);
     if (Partie.stockagePlein && !Partie.stockageSignale) { Partie.stockageSignale = true; html += `<div class="notif">⚠️ La mémoire de l'appareil est pleine : le début de l'historique a été raccourci. Archive les aventures terminées (Réglages › Sauvegardes).</div>`; }
     if (rep.resultatsCombat?.length) html += `<div class="resultats-combat${!rep.attendJets && pauseNecessaire() ? " tour-ennemi" : ""}"><div class="titre">🎲 ${!rep.attendJets && rep.resultatsCombat.some(l => Combat.ennemis().some(e => String(l).startsWith(e.nom + " ")) || /⟦PROTECTION/.test(l)) ? "Tour des ennemis — dés lancés par la table" : "Dés lancés par la table"}</div><div class="lignes-res">${rep.resultatsCombat.map(htmlLigneDe).join("")}</div></div>`;
-    if (rep.bilanCombat) html += Journal.htmlBilan(rep.bilanCombat, echapper) + `<div class="notif">📜 Le détail du combat est dans le Carnet (onglet « Combats »).</div>`;
+    if (rep.bilanCombat) html += Journal.htmlBilan(rep.bilanCombat, formater) + `<div class="notif">📜 Le détail du combat est dans le Carnet (onglet « Combats »).</div>`;
     if (rep.resultatsCombat?.length && rep.segments?.length) html += `<div class="avant-des${avecVoix ? " attend-voix-bloc" : ""}">📖 Juste avant ces dés</div>`;
     html += htmlSegments(rep.segments, "s", avecVoix);
   }
@@ -770,6 +777,7 @@ function htmlLigneDe(x) {
   // (les consignes au MJ, « [ACTION] Lila | Éteindre le feu », « n'écris ni [JS]… », ne sont pas pour les joueurs)
   const t = (typeof Combat.texteProtections === "function" ? Combat.texteProtections(x, true) : String(x))
     .replace(/\s*\([^()]*\[[A-Z_]{2,}\][^()]*\)/g, "").replace(/\s*:?\s*n'écris (?:ni|pas)[^;]*/g, "").replace(/(^|[.;:])[^.;:]*\[[A-Z_]{2,}\][^.;]*/g, "$1");
+  if (/^\S.* (?:n'a que \d|n'a pas « )/.test(t) && /REFUSÉ/.test(t)) return `<div class="ligne-de">💰 ${icoPieces(echapper(t.replace(/\. Dis-le[\s\S]*$/, "")))}</div>`;
   if (cache) return `<div class="ligne-de cache">${echapper(t)} : 🎲 <b>?</b></div>`;
   if (/^INITIATIVE : /.test(t)) return `<div class="ligne-de">⚡ ${echapper(t.replace(/ Fais-[\s\S]*$/, ""))}</div>`;
   const m = t.match(/^(.*?) a déjà (?:fait \d+ attaques?|utilisé son action) ce tour.*IMPOSSIBLE/);
@@ -2349,7 +2357,7 @@ function dessinerQuestion() {
         </div>
         <div class="colonne-droite">
           <div class="caracs">${CARACS.map(k => `<div class="carac"><div class="n">${NOMS_CARACS[k]}</div><div class="v">${caracs[k]}</div><div class="m">${signe(modificateur(caracs[k]))}</div></div>`).join("")}</div>
-          <div class="equipement"><b>🎒 Équipement de départ</b><ul>${(() => { const eq = equipementPersonnage(c); return [...eq.classe, eq.historique].filter(Boolean).map(t => `<li>${echapper(t.charAt(0).toUpperCase() + t.slice(1))}</li>`).join(""); })()}</ul></div>
+          <div class="equipement"><b>🎒 Équipement de départ</b><ul>${(() => { const eq = equipementPersonnage(c); return [...eq.classe, eq.historique].filter(Boolean).map(t => `<li>${icoPieces(echapper(t.charAt(0).toUpperCase() + t.slice(1)))}</li>`).join(""); })()}</ul></div>
         </div>
       </div>
       <div class="ligne">
@@ -3042,7 +3050,7 @@ function montrerAide(id) {
   const a = AIDE.find(x => x.id === id);
   if (!a) return;
   $("aideSujets").querySelectorAll("[data-aide]").forEach(b => b.classList.toggle("choisi", b.dataset.aide === id));
-  let html = `<h2>${a.titre}</h2>${a.html}`;
+  let html = `<h2>${a.titre}</h2>${icoPieces(a.html)}`;
   // Met en évidence les mots du jet demandé (ex. « Perception », « Dextérité »)
   const mots = sansAccents(aideSurligner).split(" ").filter(m => m.length > 3 && !["avec", "jet", "sauvegarde", "attaque"].includes(m));
   if (mots.length) html = html.replace(/>([^<]+)</g, (tout, texte) => ">" + texte.replace(/[\p{L}-]+/gu, mot => mots.includes(sansAccents(mot)) ? `<mark>${mot}</mark>` : mot) + "<");
@@ -3128,7 +3136,7 @@ function htmlFiche(f) {
       ${f.caracs ? `<div class="bloc"><div class="n">Initiative</div><div class="v">${signe(bonusTestFiche(f, "initiative").bonus)}</div></div>
       <div class="bloc"><div class="n">Vitesse</div><div class="v">${metresTexte(Grille.vitesse(f.nom) ?? 9)}</div></div>` : ""}
       <div class="bloc"><div class="n">Bonus de maîtrise</div><div class="v">+${bonusMaitrise(f.niveau || 1)}</div></div>
-      ${f.po != null ? `<div class="bloc"><div class="n">Argent</div><div class="v">${Number.isInteger(+f.po) ? `${f.po} po` : texteOr(f)}</div></div>` : ""}
+      ${f.po != null ? `<div class="bloc"><div class="n">Argent</div><div class="v">${icoPieces(texteOr(f))}</div></div>` : ""}
     </div>
     ${caracs}
     ${f.caracs ? (() => { const p = penalitesArmure(f);
@@ -3191,11 +3199,11 @@ function ouvrirCarnet(choisir = 0) {
 function htmlCombats() {
   const j = Partie.d.journal, bilans = Partie.d.bilans || [];
   let html = `<h2>⚔️ Journal de combat</h2>`;
-  if (j?.actif) html += `<p class="recap">Combat en cours — round ${Partie.d.round || 1}. Jets, dégâts, soins et effets notés par l'application :</p>` + Journal.htmlRounds(j.rounds, echapper);
+  if (j?.actif) html += `<p class="recap">Combat en cours — round ${Partie.d.round || 1}. Jets, dégâts, soins et effets notés par l'application :</p>` + Journal.htmlRounds(j.rounds, formater);
   else if (!bilans.length) html += `<p class="recap">Aucun combat pour l'instant. Pendant un combat, chaque jet, attaque, dégât et effet est noté ici, round par round.</p>`;
   bilans.forEach((b, i) => {
-    html += `<h2>${i === 0 && !j?.actif ? "🏆 Dernier combat" : "🏆 Combat précédent"} <span class="vide">(${new Date(b.date).toLocaleDateString("fr-CA")})</span></h2>` + Journal.htmlBilan(b, echapper);
-    if (i === 0 && !j?.actif) html += `<p class="recap">Détail, round par round :</p>${Journal.htmlRounds(b.rounds, echapper)}`;
+    html += `<h2>${i === 0 && !j?.actif ? "🏆 Dernier combat" : "🏆 Combat précédent"} <span class="vide">(${new Date(b.date).toLocaleDateString("fr-CA")})</span></h2>` + Journal.htmlBilan(b, formater);
+    if (i === 0 && !j?.actif) html += `<p class="recap">Détail, round par round :</p>${Journal.htmlRounds(b.rounds, formater)}`;
   });
   return html;
 }
@@ -3572,7 +3580,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "24 décembre 2026 à 17 h 26 #04324349";
+const VERSION_TABLE = "24 décembre 2026 à 18 h 04 #29dc09ba";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
