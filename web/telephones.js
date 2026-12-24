@@ -125,9 +125,16 @@ const Telephones = {
     if (f.forme || !/\b(attaqu\w*|frapp\w*|cogne|poignard\w*|tranche|tire)\b/.test(t) || (typeof sortAnnonce === "function" && sortAnnonce(f, t))) return null;
     const vises = Combat.vivants().filter(e => { const n = sansAccentsMJ(e.nom).toLowerCase(); return t.includes(n) || (t.includes(n.replace(/\s*\d+$/, "")) && Combat.vivants().filter(x => sansAccentsMJ(x.nom).toLowerCase().replace(/\s*\d+$/, "") === n.replace(/\s*\d+$/, "")).length === 1); });
     if (!vises.length) return null;
-    const armes = [...(f.inventaire || []), "mains nues"].map(o => calculerAttaque(f, `Attaque à ${o}`)).filter(c => c && !c.sort && c.arme), citees = armes.filter(c => t.includes(sansAccentsMJ(c.arme).toLowerCase())), liste = citees.length ? citees : armes;
+    // (même liste que l'onglet Attaques : « deux hachettes », « quatre javelines » comprises)
+    const armes = (this.vueCombat(f).armes?.armes || []).map(a => calculerAttaque(f, `Attaque à ${a.n}`)).filter(c => c && !c.sort && c.arme), bout = n => sansAccentsMJ(n).toLowerCase().split(/[^a-z]+/).filter(m => m.length >= 4 && !/^(armes?|longue|courte|legere|lourde|deux|mains|guerre)$/.test(m)).map(m => m.replace(/s$/, ""));
+    const citees = armes.filter(c => { const m = bout(c.arme); return m.length ? m.every(x => t.includes(x)) : /\b(mains nues|poings?|coup de pied)\b/.test(t) && /mains nues/i.test(c.arme); }), liste = citees.length ? citees : armes;
     if (!liste.length) return null;
-    const pb = vises.map(e => { const l = liste.map(c => Grille.porteeArme(f.nom, e.nom, c.arme, c.distance || Grille.doitLancer(f.nom, e.nom, c.arme))); return l.every(x => x?.impossible) ? l.sort((a, b) => a.texte.length - b.texte.length)[0].texte.replace(/ : il faut d'abord s'approcher$/, "") : null; });
+    const pb = vises.map(e => { const l = liste.map(c => Grille.porteeArme(f.nom, e.nom, c.arme, c.distance || Grille.doitLancer(f.nom, e.nom, c.arme))); return l.every(x => x?.impossible) ? l.sort((a, b) => a.texte.length - b.texte.length)[0].texte.replace(/ : il faut d'abord s'approcher$/, "").replace(/ — d'où il est,[\s\S]*$/, "") : null; });
+    // Trop loin pour l'arme de mêlée, mais une autre arme peut l'atteindre : on dit laquelle au MJ (il choisissait la masse, puis l'attaque était refusée)
+    if (!citees.length && vises.length === 1) {
+      const e = vises[0], bonnes = liste.filter(c => !Grille.porteeArme(f.nom, e.nom, c.arme, c.distance || Grille.doitLancer(f.nom, e.nom, c.arme))?.impossible).map(c => c.arme);
+      if (bonnes.length && bonnes.length < liste.length) Partie.d.noteMJ = [Partie.d.noteMJ, `${f.nom} est à ${metresTexte(Grille.entre(f.nom, e.nom) ?? 1.5)} de ${e.nom} et ne se déplace pas : d'ici, seulement ${bonnes.join(" ou ")} peut l'atteindre. Utilise cette arme dans [JET].`].filter(Boolean).join(" ");
+    }
     if (pb.some(x => !x)) return null;
     const reste = Grille.resteDeplacement(f.nom) || 0;
     return { k: "bouger", texte: `${pb[0][0].toUpperCase() + pb[0].slice(1)}. ${reste >= 1.5 ? `Touche d'abord une case bleue de la carte (il te reste ${metresTexte(reste)}), puis renvoie ton attaque.` : "Tu n'as plus de déplacement : choisis une autre action, ou finis ton tour."}` };
@@ -404,7 +411,7 @@ const Telephones = {
       this.n++; choisirOrateur(nom); this.zoneLarge = null; delete Partie.d.zoneTel;
       if (a.zone && ph.combat) {
         const z = this.calculerZone(nom, String(a.zone.s || ""), a.zone.c | 0, a.zone.r | 0);
-        if (z && !z.pb) Partie.d.zoneTel = { nom, sort: z.sort, cibles: z.touches, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 };
+        if (z && !z.pb) Partie.d.zoneTel = { nom, sort: z.sort, cibles: z.touches, c: a.zone.c | 0, r: a.zone.r | 0, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 };
       }
       if (a.apres && ph.combat) Partie.d.bougeApres = { nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 }; else if (ph.combat) Partie.d.bougeApres = null;
       envoyer(a.type === "fin" ? `${nom} finit son tour.` : texte, "suggestion");
@@ -571,15 +578,15 @@ const Telephones = {
     for (const x of [...(f.sorts || []), ...(f.sortsPrepares || [])]) {
       const nom = nomSort(x), k = cle(x), s = Combat.sort(nom); if (vus.has(k)) continue; vus.add(k);
       const tour = /toujours prepare|tour de magie/i.test(sansAccentsC(String(x))), v = s ? s.niveau : /tour de magie/i.test(sansAccentsC(String(x))) ? 0 : 1, tps = sansAccentsC(s?.temps || ""), actif = !!s && (f.etats || []).some(y => sansAccentsC(y) === sansAccentsC(`Concentration : ${s.nom}`));
-      const max = s ? Grille.metresSort(s.portee) : null;
+      const max = s ? Grille.metresSort(Combat.porteeDuSort(s)) : null;
       sorts.push({ n: nom, v, t: /reaction/.test(tps) ? "r" : /minute|heure/.test(tps) && !/^1 action/.test(tps) ? "l" : /bonus/.test(tps) ? "b" : "a", ...(max != null ? { p: max } : {}), ...(s && /personnelle/i.test(s.portee) ? { z: 1 } : {}), ...(s && (s.attaque || s.sauvegarde || s.degats) ? { o: 1 } : {}),
         ...(v > 0 && prepares && !tour && !prepares.includes(k) ? { np: 1 } : {}), ...(s?.rituel ? { r: 1 } : {}), ...(s?.concentration ? { c: 1 } : {}), ...(s && s.nom !== nom ? { a: s.nom } : {}), ...(s && this.zoneDe(s) ? { zg: this.zoneDe(s) } : {}),
         // Déjà actif : on le réutilise sans emplacement
-        ...(actif && /^(marque du chasseur|malefice|appel de la foudre|rayon de lune|trait ensorcele)$/.test(sansAccentsC(s.nom)) ? { sans: 1 } : {}) });
+        ...(actif && /^(marque du chasseur|malefice|appel de la foudre|rayon de lune|trait ensorcele|caresse du vampire)$/.test(sansAccentsC(s.nom)) ? { sans: 1 } : {}) });
     }
     return { sorts, combat: Combat.vivants().length > 0, limite, emp: Object.entries(e.niveaux).map(([n, x]) => [+n, x.reste]), pacte: e.pacte ? [e.pacte.niveau, e.pacte.reste] : null,
       bloc: penalitesArmure(f).nonMaitrisee ? "Tu portes une armure que tu ne maîtrises pas : aucun sort possible." : neutre ? `Tu es ${neutre.toLowerCase()} : aucun sort possible.` : "",
-      noAction: !!t && Combat.actionsUtilisees(t) >= (t.actionsMax || 1), noBonus: !!t?.bonus, noReaction: Combat.vivants().length > 0 && Combat.reactionUtilisee(f.nom),
+      noAction: !!t && Combat.actionsUtilisees(t) >= (t.actionsMax || 1), noBonus: !!t?.bonus, ...(t?.sortBonus ? { sb: t.sortBonus } : {}), ...(t?.sortNiveau ? { sn: t.sortNiveau } : {}), noReaction: Combat.vivants().length > 0 && Combat.reactionUtilisee(f.nom),
       conc: ((f.etats || []).find(x => /^concentration/i.test(x)) || "").replace(/^concentration\s*:\s*/i, "") };
   },
   // ---------- Cibles et armes : ce que le personnage peut atteindre d'où il est (mêmes règles que les jets d'attaque) ----------

@@ -329,11 +329,11 @@ const Combat = {
       let mieux = null;
       for (const q of [...cand.values()].sort((a, b) => b.p - a.p).slice(0, z.soi ? 40 : 24)) {
         const v = Telephones.calculerZone(f.nom, s.nom, q.c, q.r); if (!v || v.pb) continue;
-        const t = v.touches.map(n => ({ n })), pt = note(t); if (!mieux || pt > mieux.pt + 1e-6) mieux = { pt, t: v.touches };
+        const t = v.touches.map(n => ({ n })), pt = note(t); if (!mieux || pt > mieux.pt + 1e-6) mieux = { pt, t: v.touches, c: q.c, r: q.r };
       }
       if (!mieux || !mieux.t.some(n => voulus.has(n))) return null;
       const dehors = [...voulus].filter(n => !mieux.t.includes(n)), enPlus = mieux.t.filter(n => !voulus.has(n) && !noms.some(x => sansAccentsC(x) === sansAccentsC(n)));
-      return { cibles: mieux.t, note: `${dehors.length ? ` (hors de la zone, trop loin des autres : ${dehors.join(", ")})` : ""}${enPlus.length ? ` (aussi dans la zone : ${enPlus.join(", ")})` : ""}` };
+      return { centre: { c: mieux.c, r: mieux.r }, cibles: mieux.t, note: `${dehors.length ? ` (hors de la zone, trop loin des autres : ${dehors.join(", ")})` : ""}${enPlus.length ? ` (aussi dans la zone : ${enPlus.join(", ")})` : ""}` };
     } catch (e) { console.warn("Zone :", e); return null; }
   },
   // ---------- Force réduite, maximum de PV réduit, feu et sang : suivis par l'application ----------
@@ -379,11 +379,11 @@ const Combat = {
   },
   // ---------- Zones de sorts qui durent : Esprits gardiens (autour du lanceur), Rayon de lune, Brume mortelle, Nuage incendiaire, Fléau d'insectes, Tentacules noirs ----------
   RAYONS_ZONES: { "esprits gardiens": 4.5, "rayon de lune": 1.5, "brume mortelle": 6, "nuage incendiaire": 6, "fleau d'insectes": 6, "tentacules noirs": 3 },
-  ouvrirZone(f, s, niv, cibles, des, l) {
+  ouvrirZone(f, s, niv, cibles, des, l, centre = null) {
     const cle = sansAccentsC(s.nom).replace(/’/g, "'"), rayon = this.RAYONS_ZONES[cle] || this.RAYONS_ZONES[cle.replace(/d /, "d'")]; if (!rayon || !des) return "";
-    const { nom: carte, positions } = Grille.carte(), aura = cle === "esprits gardiens", c = !aura && cibles.map(x => Grille.pion(x, positions || [])).find(Boolean);
+    const { nom: carte, positions } = Grille.carte(), aura = cle === "esprits gardiens", c = !aura && centre ? Grille.centreDe(centre.c, centre.r, carte) : !aura && cibles.map(x => Grille.pion(x, positions || [])).find(Boolean);
     if (!aura && !c) return "";
-    const z = { lanceur: f.nom, ...((Partie.d.fiches || []).includes(f) ? {} : { ennemi: true }), sort: s.nom, rayon, aura, carte, ...(c ? { x: c.x, y: c.y } : {}), des, type: s.degats.type, moitie: !!s.moitie, carac: NOMS_CARAC_LONGS[sansAccentsC(s.sauvegarde)] || "DEX", dd: l.dd, faits: {}, sautes: aura ? [] : cibles.map(x => sansAccentsC((this.trouver(x) || {}).nom || x)) };
+    const z = { lanceur: f.nom, ...((Partie.d.fiches || []).includes(f) ? {} : { ennemi: true }), sort: s.nom, rayon, aura, carte, ...(c ? { x: c.x, y: c.y } : {}), ...(!aura && centre ? { cc: centre.c, cr: centre.r } : {}), des, type: s.degats.type, moitie: !!s.moitie, carac: NOMS_CARAC_LONGS[sansAccentsC(s.sauvegarde)] || "DEX", dd: l.dd, faits: {}, sautes: aura ? [] : cibles.map(x => sansAccentsC((this.trouver(x) || {}).nom || x)) };
     Partie.d.zonesSort = [...(Partie.d.zonesSort || []).filter(x => !(x.lanceur === f.nom)), z];
     return aura ? `Esprits gardiens : pendant le sort, tout ennemi qui entre à ${metresTexte(rayon)} de ${f.nom} ou y commence son tour fait une sauvegarde de Sagesse DD ${l.dd} (${des} dégâts radiants, la moitié s'il réussit). L'application le fait toute seule, une fois par round et par ennemi : n'écris ni [JS] ni [DEGATS] pour ce sort` : `${s.nom} reste en place : l'application touche aussi les créatures qui y entrent ou y commencent leur tour`;
   },
@@ -400,7 +400,8 @@ const Combat = {
     const pj = (Partie.d.fiches || []).includes(cr);
     for (const z of zones) {
       if (z.carte !== carte || !p || z.faits[k] === marque || (z.aura && pj !== !!z.ennemi)) continue;
-      const d = z.aura ? Grille.entre(z.lanceur, cr.nom) : Grille.distance({ x: z.x, y: z.y }, p, carte);
+      // (même mesure qu'au lancement : la zone reste là où elle a été placée, pas sur la première cible — un allié épargné était touché au tour suivant)
+      const q = z.cc != null && Grille.celluleDe(p, carte), d = z.aura ? Grille.entre(z.lanceur, cr.nom) : q ? Math.max(0, Math.hypot(q.c - z.cc, q.r - z.cr) * 1.5 - 0.15) : Grille.distance({ x: z.x, y: z.y }, p, carte);
       if (d == null || d > z.rayon + 0.01) continue;
       z.faits[k] = marque;
       if (z.sautes.includes(k)) { z.sautes = z.sautes.filter(x => x !== k); continue; }   // déjà touché au lancement
@@ -760,7 +761,7 @@ Object.assign(Combat, {
     const sorte = x => /supreme/.test(x) ? 3 : /excellente|superieure/.test(x) ? 2 : /grande|majeure/.test(x) ? 1 : 0, est = o => /potions? (de |d')(soins?|guerison)/.test(sansAccentsC(o).replace(/’/g, "'"));
     const inv = f.inventaire || [], voulue = sorte(reste), toutes = inv.map((o, i) => ({ o: String(o), i })).filter(x => est(x.o));
     const x = toutes.find(y => sorte(sansAccentsC(y.o)) === voulue) || (voulue ? null : toutes.sort((a, b) => sorte(sansAccentsC(a.o)) - sorte(sansAccentsC(b.o)))[0]);
-    if (!x) return { refus: true, texte: `${f.nom} n'a pas ${voulue ? "cette potion" : "de potion de soins"} dans son sac : il ne boit rien et garde son action. Dis-le et laisse-lui son tour.` };
+    if (!x) return { refus: true, texte: `${f.nom} n'a pas ${voulue ? "cette potion" : "de potion de soins"} dans son sac : rien n'est bu, son action est gardée. Dis-le et laisse-lui son tour.` };
     if ((cible.etats || []).some(e => /^mort$/i.test(e))) return { refus: true, texte: `${cible.nom} est mort : une potion de soins ne suffit pas (potion gardée).` };
     if ((f.pv ?? 1) <= 0) return { refus: true, texte: `${f.nom} est inconscient : il ne peut pas boire seul (un allié peut lui verser une potion).` };
     const d = cible !== f && this.vivants().length ? Grille.entre(f.nom, cible.nom) : null;
@@ -1167,14 +1168,14 @@ Object.assign(Combat, {
     const part = this.sortParticulierMonstre(e, srd, r, cibles, ciblesTxt, S);
     if (part) return { texte: lignes.concat(part).join(" ; ") + ".", jets };
     // La zone du sort est vérifiée sur la carte : tous ceux qui sont dedans, et seulement eux (compagnons du monstre compris)
-    let compagnons = [];
+    let compagnons = [], centreM = null;
     if (srd.sauvegarde && cibles.length) {
       const z = this.placerZone(e, srd, cibles.map(f => f.nom));
-      if (z) { compagnons = z.cibles.map(n => this.trouver(n)).filter(x => x && x.pv > 0); cibles.splice(0, cibles.length, ...z.cibles.map(n => ficheParNom(Partie.d.fiches || [], n)).filter(Boolean)); if (z.note) lignes.push(z.note.trim().replace(/^\(|\)$/g, "").replace(/\) \(/g, " ; ")); }
+      if (z) { centreM = z.centre; compagnons = z.cibles.map(n => this.trouver(n)).filter(x => x && x.pv > 0); cibles.splice(0, cibles.length, ...z.cibles.map(n => ficheParNom(Partie.d.fiches || [], n)).filter(Boolean)); if (z.note) lignes.push(z.note.trim().replace(/^\(|\)$/g, "").replace(/\) \(/g, " ; ")); }
     }
     const des = srd.degats && !/supplementaire/.test(sansAccentsC(srd.degats.type || "")) ? this.desDuSort(srd, r.niv || srd.niveau, { niveau: Math.max(1, Math.round(parseFloat(m.fp) || 1)) }) : null;
     // Zone qui reste en place (Esprits gardiens d'un prêtre, Rayon de lune d'un druide) : suivie comme celles des personnages
-    if (srd.sauvegarde && S.dd && des) { const z = this.ouvrirZone(e, srd, r.niv || srd.niveau, cibles.map(f => f.nom), des, { dd: S.dd }); if (z) { lignes.push(z); if (/^esprits gardiens$/.test(sansAccentsC(srd.nom))) return { texte: lignes.join(" ; "), jets }; } }
+    if (srd.sauvegarde && S.dd && des) { const z = this.ouvrirZone(e, srd, r.niv || srd.niveau, cibles.map(f => f.nom), des, { dd: S.dd }, centreM); if (z) { lignes.push(z); if (/^esprits gardiens$/.test(sansAccentsC(srd.nom))) return { texte: lignes.join(" ; "), jets }; } }
     if (srd.sauvegarde && S.dd) {
       const carac = NOMS_CARAC_LONGS[sansAccentsC(srd.sauvegarde)], total = des ? lancerJetMJ({ nom: "dégâts", expr: des }).total : 0, etat = this.etatDuSort(srd), repete = !!etat && this.repeteDuSort(srd);
       lignes.push(`sauvegarde de ${srd.sauvegarde} DD ${S.dd}${des ? ` ; ${total} dégâts ${srd.degats.type} (${des})${srd.moitie ? ", la moitié en cas de réussite" : ""}` : ""}${etat ? ` ; en cas d'échec : ${etat.toLowerCase()}${repete ? " (nouvelle sauvegarde à la fin de chacun de ses tours)" : ""}` : ""}`);
@@ -1564,6 +1565,56 @@ Object.assign(Combat, {
       nom: `Sauvegarde de Constitution pour garder ${c.replace(/^concentration\s*:\s*/i, "")} (DD ${dd})` };
   },
 
+  // Demandes qu'on sait impossibles avant d'appeler le MJ (il racontait la gorgée, puis l'application la refusait) : { k, texte } ou null
+  refusAvantMJ(nom, texte) {
+    const f = ficheParNom(Partie.d.fiches || [], nom || ""), t = sansAccentsC(texte || "").replace(/’/g, "'").trim(), enCombat = this.vivants().length > 0; if (!f || (enCombat && !this.tourEnCours(f.nom))) return null;
+    if (/\b(boi[st]|avale|prends|utilise|donne|verse|fais boire)\b[^.]*\bpotions?\b/.test(t) && !/\b(ramasse|cherche|vole|poison|achete|sur|table|sol|cadavre|trouve\w*|demande)\b/.test(t) && (enCombat || /^je (bois|avale) (une|ma|la) potion( de (soins?|guerison))?[ .!]*$/.test(t)) && !(f.inventaire || []).some(o => /potion|elixir|philtre/.test(sansAccentsC(o))))
+      return { k: "refus", texte: `${f.nom} n'a aucune potion dans son sac. Rien n'est dépensé : choisis autre chose.` };
+    // Sort à attaque contre un ennemi que le lanceur ne voit pas ou qui est trop loin, quand c'est au joueur de toucher sa carte pour bouger
+    const n = enCombat && Telephones.bougeSeul?.(f.nom) && /\b(lance|incante|utilise)\b/.test(t) && !/\b(parchemin|baguette)\b/.test(t) && typeof sortAnnonce === "function" && sortAnnonce(f, t), s = n && this.sort(n);
+    if (s && (s.attaque || /^projectile magique$/.test(sansAccentsC(s.nom))) && !this.motifTour(f, s, t)) {
+      const base = x => sansAccentsC(x).replace(/\s*\d+$/, ""), V = this.vivants(), vises = V.filter(e => t.includes(sansAccentsC(e.nom)) || (t.includes(base(e.nom)) && V.filter(x => base(x.nom) === base(e.nom)).length === 1));
+      const pb = vises.map(e => Grille.porteeSort(f.nom, e.nom, this.porteeDuSort(s)));
+      if (pb.length && pb.every(Boolean)) {
+        const reste = Grille.resteDeplacement(f.nom) || 0, m = String(pb[0]).replace(/ — d'où il est,[\s\S]*$/, "").replace(/ : il (faut|doit) d'abord[\s\S]*$/, "");
+        return { k: "bouger", texte: `${m[0].toUpperCase() + m.slice(1)}. ${reste >= 1.5 ? `Touche d'abord une case bleue de la carte (il te reste ${metresTexte(reste)}), puis renvoie ton sort.` : "Tu n'as plus de déplacement : choisis une autre action, ou finis ton tour."} Aucun emplacement dépensé.` };
+      }
+    }
+    return null;
+  },
+  // Un bloc du MJ que l'application va refuser sans rien dépenser (potion absente, sort inconnu, plus d'emplacement, cible hors de vue) : le tour du personnage continue
+  blocRefuse(type, champs, nom) {
+    const f = ficheParNom(Partie.d.fiches || [], nom || ""); if (!f || !ficheParNom([f], champs[0] || "")) return false;
+    if (type === "POTION") return !(f.inventaire || []).some(o => /potions? (de |d')(soins?|guerison)/.test(sansAccentsC(o).replace(/’/g, "'")));
+    const s = this.sort(champs[1] || ""); if (!s) return false;
+    const net = x => sansAccentsC(renommerSort(nomSort(x))).replace(/[’']/g, "'"), sus = [...(f.sorts || []), ...(f.sortsPrepares || [])].map(net); if (sus.length && !sus.includes(net(s.nom))) return true;
+    if (this.motifTour(f, s)) return true;
+    if (s.niveau > 0 && !/rituel/i.test(champs[4] || "") && this.motifSort(f, s.nom) === "plus d'emplacement") return true;
+    const c = (champs[3] || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean);
+    return !/^personnelle \(rayon/i.test(s.portee || "") && !Partie.d.zoneTel && c.length > 0 && c.every(x => Grille.porteeSort(f.nom, x, this.porteeDuSort(s)));
+  },
+  // Règles du tour qui interdisent ce sort maintenant (dites au MJ avant qu'il raconte, et vérifiées au lancement)
+  motifTour(f, s, texte = "") {
+    const t = this.tourEnCours(f?.nom), tps = sansAccentsC(s?.temps || ""); if (!t || t.fini || !this.vivants().length || !s) return "";
+    if ((f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`))) return "";
+    if (/^(bouclier|contresort|represailles infernales)$/.test(sansAccentsC(s.nom))) return "c'est une réaction, l'application la proposera au bon moment.";
+    if (/reaction/.test(tps) || /accelere|metamagie|fougue/.test(sansAccentsC(texte))) return "";
+    if (/minute|heure/.test(tps) && !/^1 action/.test(tps)) return `il demande ${s.temps} d'incantation, impossible en plein combat.`;
+    const bonus = /bonus/.test(tps);
+    if (bonus ? t.sortNiveau && !t.bonus : t.sortBonus && s.niveau > 0) return `un sort a déjà été lancé ce tour (${bonus ? t.sortNiveau : t.sortBonus}). Avec un sort en action bonus, l'autre sort du tour ne peut être qu'un tour de magie. ${bonus ? "Son action bonus" : "Son action"} lui reste.`;
+    if (bonus ? t.bonus : this.actionsUtilisees(t) >= (t.actionsMax || 1)) return `il a déjà utilisé son ${bonus ? "action bonus" : "action"} ce tour.`;
+    return "";
+  },
+  // « Au choix » (Orbe chromatique) : le type nommé par le joueur, sinon la foudre
+  typeDuSort(s) {
+    const t = s?.degats?.type || ""; if (!/au choix/i.test(t)) return t;
+    return (String(Partie.d.derniereAction || "").match(/\b(acide|froid|feu|foudre|poison|tonnerre)\b/) || [])[1] || "foudre";
+  },
+  porteeDuSort(s) {
+    if (!s) return ""; const p = s.portee || "", n = sansAccentsC(s.nom);
+    if (!/^personnelle$/i.test(p.trim())) return p;
+    return s.attaque === "contact" ? "contact" : s.attaque === "distance" || n === "flammes" || n === "detection des pensees" ? "9 m" : n === "mauvais oeil" ? "18 m" : p;
+  },
   // [SORT] Lorien | Boule de feu | 3 | Gobelin 1, Gobelin 2 [| rituel] [/SORT]
   lancerSort(texte) {
     let [qui, nomSortDemande, nivTxt, ciblesTxt, option] = texte.split("|").map(x => (x || "").trim());
@@ -1604,8 +1655,11 @@ Object.assign(Combat, {
       return { texte: `${s.nom} est une réaction : ${f.nom} ne peut pas le lancer d'avance à son tour. L'application le proposera ${/contresort/.test(sansAccentsC(s.nom)) ? "quand un ennemi lancera un sort" : "quand une attaque le touchera"}. Aucun emplacement ni action dépensés.` };
     if (enReaction && this.reactionUtilisee(f.nom)) return { texte: `${f.nom} a déjà utilisé sa réaction ce round : ${s.nom} est IMPOSSIBLE. Aucun emplacement dépensé.` };
     // Zone placée du doigt par le joueur : l'application connaît exactement ceux qu'elle touche (portée et murs déjà vérifiés)
+    let centreZone = null;
     const zt = Partie.d.zoneTel, zonePlacee = !!(s && zt && zt.nom === f.nom && zt.sort === s.nom && zt.round === (Partie.d.round || 0) && zt.combat === (Partie.d.combatNo || 0));
-    if (zonePlacee) { ciblesTxt = zt.cibles.filter(c => this.trouver(c)?.pv > 0 || ficheParNom(Partie.d.fiches || [], c)).join(", "); delete Partie.d.zoneTel; }
+    if (zonePlacee) { if (Number.isInteger(zt.c)) centreZone = { c: zt.c, r: zt.r }; ciblesTxt = zt.cibles.filter(c => this.trouver(c)?.pv > 0 || ficheParNom(Partie.d.fiches || [], c)).join(", "); delete Partie.d.zoneTel; }
+    // « Personnelle » avec une attaque de sort : Caresse du vampire et Lame de feu frappent au contact, Flammes se lance à 9 m
+    const porteeS = this.porteeDuSort(s);
     // Aura qui dure autour du lanceur (Esprits gardiens…) : on peut la lancer même si aucun ennemi n'est encore assez près
     if (s && /^personnelle \(rayon/i.test(s.portee || "") && !/instantan/i.test(s.duree || "")) {
       const pres = (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean).filter(c => !Grille.porteeSort(f.nom, c, s.portee));
@@ -1614,7 +1668,7 @@ Object.assign(Combat, {
     // Grille : chaque cible doit être à portée du sort
     if (s && !zonePlacee && typeof Grille !== "undefined") {
       const liste = (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean);
-      const verdicts = liste.map(c => ({ c, pb: Grille.porteeSort(f.nom, c, s.portee) }));
+      const verdicts = liste.map(c => ({ c, pb: Grille.porteeSort(f.nom, c, porteeS) }));
       const horsPortee = verdicts.filter(v => v.pb).map(v => v.pb);
       // Plusieurs cibles (bénédiction, projectile magique…) : on garde celles qu'il voit et qui sont à portée
       if (horsPortee.length && horsPortee.length < liste.length) {
@@ -1625,10 +1679,10 @@ Object.assign(Combat, {
     // Sort de zone visé par le MJ : l'application place la zone au mieux et vérifie qui est vraiment dedans (une boule de feu ne couvre pas tout le champ de bataille)
     if (s?.sauvegarde && !zonePlacee) {
       const z = this.placerZone(f, s, (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean));
-      if (z) { ciblesTxt = z.cibles.join(", "); noteCibles += z.note; }
+      if (z) { ciblesTxt = z.cibles.join(", "); noteCibles += z.note; centreZone = z.centre; }
     }
     // Plus d'emplacement assez haut : refusé AVANT de dépenser l'action (elle était perdue pour rien)
-    const dejaActif = s && s.concentration && /^(appel de la foudre|rayon de lune|trait ensorcele)$/.test(sansAccentsC(s.nom)) && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`));
+    const dejaActif = s && s.concentration && /^(appel de la foudre|rayon de lune|trait ensorcele|caresse du vampire)$/.test(sansAccentsC(s.nom)) && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`));
     if (niveauSort > 0 && !dejaActif && !(/rituel/i.test(option || "") && s?.rituel)) {
       const e = this.lireEmplacements(f), voulu = Math.max(niveauSort, parseInt(nivTxt, 10) || niveauSort);
       if (Object.keys(e.niveaux).length + (e.pacte ? 1 : 0) > 0 && !(e.pacte && e.pacte.reste > 0 && e.pacte.niveau >= niveauSort) && !Object.keys(e.niveaux).some(n => +n >= voulu && e.niveaux[n].reste > 0))
@@ -1651,7 +1705,7 @@ Object.assign(Combat, {
     // Emplacement de sort (rituel : aucun, mais 10 minutes de plus)
     let niv = niveauSort;
     // Sort déjà actif qu'on réutilise à un tour suivant (Appel de la foudre, Rayon de lune, Trait ensorcelé) : une action, sans emplacement
-    const relance = s && s.concentration && /^(appel de la foudre|rayon de lune|trait ensorcele)$/.test(sansAccentsC(s.nom))
+    const relance = s && s.concentration && /^(appel de la foudre|rayon de lune|trait ensorcele|caresse du vampire)$/.test(sansAccentsC(s.nom))
       && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`));
     if (relance) {
       niv = f.niveauConcentration || niveauSort;
@@ -1680,7 +1734,8 @@ Object.assign(Combat, {
     }
     // Un mage ennemi peut contrer le sort (l'emplacement et l'action du joueur sont dépensés, comme dans les règles)
     const contre = !relance && !/rituel/i.test(option || "") && this.contresortEnnemi(f, s, niv);
-    if (contre) { lignes.push(contre.texte); if (contre.annule) return { texte: lignes.join(" ; ") + ".", jets: [] }; }
+    if (contre) { lignes.push(contre.texte); if (s) Partie.d.sortLance = { act: Partie.d.derniereAction || "", nom: s.nom }; if (contre.annule) return { texte: lignes.join(" ; ") + ".", jets: [] }; }
+    if (s) Partie.d.sortLance = { act: Partie.d.derniereAction || "", nom: s.nom };
     // Concentration : un seul sort à la fois
     if (s?.concentration && !relance) {
       f.niveauConcentration = niv;
@@ -1699,7 +1754,7 @@ Object.assign(Combat, {
     const jets = [];
     const des = this.desDuSort(s, niv, f);
     // Sort dont la zone reste en place : dégâts au début du tour ou à l'entrée des créatures, comptés par l'application
-    const enPlace = this.ouvrirZone(f, s, niv, cibles, des, l);
+    const enPlace = this.ouvrirZone(f, s, niv, cibles, des, l, centreZone);
     if (enPlace) lignes.push(enPlace);
     if (enPlace && /^esprits gardiens$/.test(sansAccentsC(s.nom))) { /* rien au lancement : chaque ennemi est touché quand il entre ou commence son tour */ }
     else if (/projectile magique/i.test(sansAccentsC(s.nom))) {
@@ -1712,13 +1767,14 @@ Object.assign(Combat, {
       });
     } else if (s.attaque) {
       // Décharge occulte : un rayon par palier (1, 2, 3 ou 4), sur une même cible ou sur plusieurs
-      const rayons = /decharge occulte/.test(sansAccentsC(s.nom)) ? this.paliersTour(f) : 0;
+      // Rayon ardent : trois rayons (un de plus par niveau au-delà du 2), chacun avec son jet d'attaque
+      const rayons = /decharge occulte/.test(sansAccentsC(s.nom)) ? this.paliersTour(f) : /^rayon ardent$/.test(sansAccentsC(s.nom)) ? 3 + Math.max(0, niv - 2) : 0;
       const liste = rayons ? Array.from({ length: rayons }, (_, k) => cibles[k % Math.max(1, cibles.length)] || cibles[0]) : cibles;
-      liste.forEach((c, k) => jets.push({ perso: f.nom, nom: `Attaque de sort : ${s.nom}${rayons > 1 ? ` (rayon ${k + 1})` : ""}`, expr: signe(l.attaque), cible: c, sortDegats: des ? { expr: des, type: s.degats.type, sort: s.nom } : null }));
-      lignes.push(`${s.nom} : jet d'attaque de sort ${signe(l.attaque)} contre ${cibles.join(", ") || "la cible"}${des ? ` (dégâts ${des} ${s.degats.type} si ça touche)` : ""}`);
+      liste.forEach((c, k) => jets.push({ perso: f.nom, nom: `Attaque de sort : ${s.nom}${rayons > 1 ? ` (rayon ${k + 1})` : ""}`, expr: signe(l.attaque), cible: c, sortDegats: des ? { expr: des, type: this.typeDuSort(s), sort: s.nom } : null }));
+      lignes.push(`${s.nom} : jet d'attaque de sort ${signe(l.attaque)} contre ${cibles.join(", ") || "la cible"}${des ? ` (dégâts ${des} ${this.typeDuSort(s)} si ça touche)` : ""}`);
     } else if (s.sauvegarde) {
       const carac = NOMS_CARAC_LONGS[sansAccentsC(s.sauvegarde)], total = des ? lancerJetMJ({ nom: "dégâts", expr: des }).total : 0;
-      lignes.push(`${s.nom} : sauvegarde de ${s.sauvegarde} DD ${l.dd}${des ? ` ; ${total} dégâts ${s.degats.type} (${des})${s.moitie ? ", la moitié en cas de réussite" : ""}` : ""}`);
+      lignes.push(`${s.nom} : sauvegarde de ${s.sauvegarde} DD ${l.dd}${des ? ` ; ${total} dégâts ${this.typeDuSort(s)} (${des})${s.moitie ? ", la moitié en cas de réussite" : ""}` : ""}`);
       let affecte = false;
       // Façonneur de sorts (magicien évocateur, niveau 2) : jusqu'à 1 + niveau du sort alliés réussissent d'office et n'ont aucun dégât
       let epargnes = this.faconne(f, s) ? 1 + niv : 0;
@@ -1731,7 +1787,7 @@ Object.assign(Combat, {
           if (!r.reussi) affecte = true;
           lignes.push(r.texte);
           const n = r.reussi ? (s.moitie ? Math.floor(total / 2) : 0) : total;
-          if (n) lignes.push(this.degats(e.nom, n, s.degats.type, true).texte);
+          if (n) lignes.push(this.degats(e.nom, n, this.typeDuSort(s), true).texte);
           if (!r.reussi && e.pv > 0 && /^moquerie cruelle$/.test(sansAccentsC(s.nom))) {
             const etatM = "Moquerie cruelle (désavantage à sa prochaine attaque)"; this.poserEtat(e, etatM); this.ajouterEffet({ cible: e.nom, etat: etatM, lanceur: f.nom, sort: s.nom, fin: { quand: "fin", de: e.nom } });
             lignes.push(`${e.nom} aura le désavantage à sa prochaine attaque (compté par l'application)`);
@@ -1757,7 +1813,7 @@ Object.assign(Combat, {
           // Allié pris dans une zone gênante (Enchevêtrement, Toile d'araignée…) : il résiste comme les autres
           const etat = this.etatDuSort(s); jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: null, etat, sort: s.nom, lanceur: f.nom, conc: !!s.concentration, repete: this.repeteDuSort(s) }, s.nom, 0));
         } else if (pj && !s.degats) lignes.push(`${pj.nom} accepte l'effet de ${s.nom} (pas de sauvegarde : ${pj.nom === f.nom ? "c'est son propre sort" : "sort lancé par un allié"})`);
-        else if (pj) jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: s.degats ? { type: s.degats.type } : null, moitie: !!s.moitie, etat: null }, s.nom, total));
+        else if (pj) jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: s.degats ? { type: this.typeDuSort(s) } : null, moitie: !!s.moitie, etat: null }, s.nom, total));
       }
       // Sort de concentration sans effet (toutes les cibles ont réussi, pas de dégâts) : rien à maintenir
       if (s.concentration && !s.degats && cibles.length && !affecte) {
@@ -2006,6 +2062,10 @@ Object.assign(Combat, {
         for (const ef of [...this.effets()]) {
           // « Fin de son prochain tour » : un tour terminé dans la réponse même qui crée l'effet ne compte pas
           if (ef.fin?.quand === "fin" && meme(ef.fin.de, nom) && ef.creeTour !== (Partie.d.tours || 0) && (Partie.d.round || 0) > (ef.apresRound ?? -1)) { textes.push(this.finEffet(ef, `fin du tour de ${nom}`)); continue; }
+          if (ef.acide && meme(ef.cible, nom)) {
+            const n = lancerJetMJ({ nom: "dégâts", expr: ef.acide }).total, r = this.degats(ef.cible, n, "acide", true);
+            this.finEffet(ef, "acide dissipé"); if (r) textes.push(`Fin du tour de ${ef.cible}, l'acide le ronge : ${r.texte}`); continue;
+          }
           if (!ef.sauv || !meme(ef.cible, nom)) continue;
           const e = this.trouver(nom), f = !e && ficheParNom(Partie.d.fiches || [], nom);
           const source = ef.sort || ef.etat.toLowerCase();
@@ -2289,8 +2349,8 @@ Object.assign(Combat, {
   // Bousculer ou empoigner : une des attaques de l'action Attaquer (un guerrier de niveau 5 peut encore frapper ensuite)
   utiliserAttaque(nom) {
     const t = this.tourEnCours(nom); if (!t) return true;
-    if (t.attaques && t.attaques % this.parAction(nom) && this.actionsUtilisees(t) <= (t.actionsMax || 1)) { t.attaques++; return true; }
-    if (this.actionsUtilisees(t) >= (t.actionsMax || 1)) return false;
+    // (le coup en action bonus du moine est compté dans « attaques » : on ne dépasse jamais les attaques de l'action Attaquer)
+    if ((t.attaques || 0) >= this.parAction(nom) * Math.max(0, (t.actionsMax || 1) - (t.autres || 0))) return false;
     t.attaques = (t.attaques || 0) + 1; return true;
   },
   // Attaques permises ce tour : celles de l'action Attaquer (×2 avec Fougue), +1 avec l'action bonus

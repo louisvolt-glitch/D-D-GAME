@@ -544,17 +544,17 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=dcf36f2d"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=c2e75250"></script>
+<script src="web/moteur.js?v=01db3199"></script>
 <script src="web/regles.js?v=dd258691"></script>
-<script src="web/combat.js?v=d06cfb67"></script>
+<script src="web/combat.js?v=a37ac495"></script>
 <script src="web/journal.js?v=8a9773fb"></script>
-<script src="web/grille.js?v=37d0bd5c"></script>
+<script src="web/grille.js?v=8ff07bb5"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=60a63aeb"></script>
+<script src="web/telephones.js?v=aa81fd0a"></script>
 <script src="web/aide.js?v=d906504c"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -714,7 +714,7 @@ async function envoyer(texte, mode = "action") {
   if (!special && !brut && tdt.actif) { collecterTdt(texte); return; }
   const auteur = special || brut ? null : orateur;
   // En combat, celui qui a son téléphone se déplace du doigt : un simple « j'avance » ou une attaque trop lointaine est réglé ici, sans appeler le MJ
-  const consigne = auteur && Telephones.consigneDeplacement(auteur, texte);
+  const consigne = auteur && (Telephones.consigneDeplacement(auteur, texte) || Combat.refusAvantMJ(auteur, texte));
   if (consigne) {
     statut(`📱 ${echapper(consigne.texte)}`); Telephones.evenement(auteur, consigne.k, consigne.texte); Telephones.n++; Partie.sauver();
     const c = Grille.carte(); Carte.dessiner($("canvas"), c.nom, c.positions || []).catch(() => {}); afficherGroupe(); Telephones.publierPhase(); return;
@@ -1739,10 +1739,26 @@ async function lancerJetGuide(i) {
     Combat.coupCritique = doubler;   // un coup critique ignore la « Robustesse de la non-vie »
     let d;
     try { d = Combat.degats(ennemi.nom, res.total, typeDegats, /magique/i.test(j.nom) || magiqueArme); } finally { Combat.coupCritique = false; }
+    // Caresse du vampire : le lanceur récupère la moitié des dégâts infligés
+    if (d && d.n > 0 && fArme && fArme.pv > 0 && /caresse du vampire/.test(sansAccents(j.nom))) { const gain = Math.floor(d.n / 2); if (gain) { d.texte += ` ; ${Combat.soinsPJ(fArme, gain)}`; afficherGroupe(); } }
+    // Effets des tours de magie qui touchent : Rayon de givre (−3 m), Poigne électrique (pas de réaction), Contact glacial (pas de guérison)
+    if (d && ennemi.pv > 0 && fArme) {
+      const nj = sansAccents(j.nom), poser = (etat, txt) => { Combat.poserEtat(ennemi, etat); Combat.ajouterEffet({ cible: ennemi.nom, etat, lanceur: fArme.nom, sort: "sort", fin: { quand: "debut", de: fArme.nom } }); d.texte += ` ; ${txt}`; };
+      if (/rayon de givre/.test(nj)) poser("Ralenti par le givre (−3 m)", `${ennemi.nom} est ralenti de 3 m jusqu'au prochain tour de ${fArme.nom}`);
+      else if (/poigne electrique/.test(nj)) { Combat.utiliserReaction(ennemi.nom); d.texte += ` ; ${ennemi.nom} n'a plus de réaction jusqu'à son prochain tour`; }
+      else if (/contact glacial/.test(nj)) { ennemi.regenBloquee = true; d.texte += ` ; ${ennemi.nom} ne peut pas récupérer de PV jusqu'au prochain tour de ${fArme.nom}`; }
+    }
+    // Flèche acide : 2d4 de plus (1d4 par niveau en plus) à la fin du prochain tour de la cible
+    if (d && /fleche acide/.test(sansAccents(j.nom)) && ennemi.pv > 0) { const nb = Math.max(2, (parseInt(j.expr, 10) || 4) - 2), et = `Rongé par l'acide (${nb}d4 à la fin de son tour)`; Combat.poserEtat(ennemi, et); Combat.ajouterEffet({ cible: ennemi.nom, etat: et, sort: "Flèche acide", acide: `${nb}d4` }); d.texte += ` ; l'acide le rongera encore : ${nb}d4 à la fin de son prochain tour (compté par l'application)`; }
     // Feu grégeois : la cible brûle ; eau bénite : seulement les fiélons et les morts-vivants
     if (d && calcArme?.arme === "Feu grégeois" && ennemi.pv > 0) d.texte += ` ; ${Combat.enflammer(ennemi, "1d4", 10)}`;
     if (d && /immunisé|résistance/.test(d.note || "")) Telephones.evenement(j.perso, "resist", `${d.e.nom}${/immunisé/.test(d.note) ? " est immunisé : aucun dégât" : " résiste : la moitié des dégâts seulement"}${typeDegats ? ` (${typeDegats})` : ""}.`);
     if (d) { res.verdict = { bon: true, texte: d.e.pv > 0 ? `${d.e.nom} est touché${d.note}` : `${d.e.nom} est hors de combat !`, pourMJ: d.texte }; Partie.sauver(); afficherEnnemis(); }
+  }
+  // Flèche acide qui rate : la moitié des dégâts quand même
+  if (type === "attaque" && ennemi && ennemi.pv > 0 && !res.verdict?.bon && !j.horsPortee && /fleche acide/.test(sansAccents(j.nom)) && j.sortDegats) {
+    const n = Math.floor(lancerJetMJ({ nom: "dégâts", expr: j.sortDegats.expr }).total / 2), d = n && Combat.degats(ennemi.nom, n, "acide", true);
+    if (d) { res.verdict = { ...(res.verdict || { bon: false, texte: "Raté" }), pourMJ: `${res.verdict?.pourMJ || "rate"} ; éclaboussures d'acide : ${d.texte}` }; Partie.sauver(); afficherEnnemis(); }
   }
   // DD fixé par le MJ avant le jet : l'application tranche (règle maison : 20 et 1 naturels décisifs)
   if (j.dd && !res.verdict?.pourMJ?.match(/RÉUSSIE|RATÉE/)) {
@@ -3556,7 +3572,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "24 décembre 2026 à 12 h 31 #4ecff62d";
+const VERSION_TABLE = "24 décembre 2026 à 14 h 24 #981051a3";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

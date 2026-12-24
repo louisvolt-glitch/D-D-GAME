@@ -187,6 +187,10 @@ function empecheSort(s, t = "") {
   if (s.t === "r" ? m.noReaction : false) return "Tu as déjà utilisé ta réaction ce round.";
   if (s.t === "b" && m.noBonus) return "Tu as déjà utilisé ton action bonus ce tour.";
   if (s.t === "a" && m.noAction) return "Tu as déjà utilisé ton action ce tour.";
+  if (m.combat && !s.sans && !/\b(accelere|metamagie|fougue)/.test(t)) {
+    if (s.t === "b" && m.sn) return `Tu as déjà lancé ${m.sn} ce tour : pas de sort en action bonus en plus.`;
+    if (s.t === "a" && s.v > 0 && m.sb) return `Tu as déjà lancé ${m.sb} en action bonus : ce tour-ci, seulement un tour de magie.`;
+  }
   return "";
 }
 function empecheCible(s, c) {

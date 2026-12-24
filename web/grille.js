@@ -533,6 +533,7 @@ const Grille = {
     if ((e.etats || []).some(x => /entrav|agripp|paralys|petrifi|etourdi|inconscient|neutralis/.test(sansAccentsG(x)))) return 0;
     const m = Combat.modele(e.modele) || {};
     const vitesses = (String(m.vitesse || "9 m").match(/\d+(?:[.,]\d+)?/g) || ["9"]).map(x => parseFloat(x.replace(",", ".")));
+    if ((e.etats || []).some(x => /^ralenti par le givre/.test(sansAccentsG(x)))) return Math.max(0, Math.max(...vitesses) - 3);
     return Math.max(...vitesses);
   },
   allonge(nom) {

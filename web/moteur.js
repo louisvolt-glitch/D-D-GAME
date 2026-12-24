@@ -202,14 +202,28 @@ async function lireFichierDepot(nom) {
 }
 
 // ---------- IA : Gemini ----------
+const DELAI_GEMINI = 90000;   // au-delà, l'appel est abandonné et refait
 async function demanderIA(prompt) {
   const r = Reglages.lire();
   const modele = r.modele || MJ.GEMINI_MODEL_DEFAUT;
-  const rep = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modele)}:generateContent`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": r.gemini },
-    body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }] }),
-  });
+  // Gemini surchargé, réseau coupé ou réponse qui n'arrive jamais : deux nouveaux essais, puis un message clair (la partie restait figée sur « Le MJ réfléchit… »)
+  let rep, json;
+  for (let essai = 1; ; essai++) {
+    const ctrl = new AbortController(), minuteur = setTimeout(() => ctrl.abort(), DELAI_GEMINI);
+    try {
+      rep = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modele)}:generateContent`, {
+        method: "POST", signal: ctrl.signal,
+        headers: { "Content-Type": "application/json", "x-goog-api-key": r.gemini },
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }] }),
+      });
+      if (rep.ok) { json = await rep.json(); if ((json?.candidates?.[0]?.content?.parts || []).some(p => p.text)) break; if (essai >= 2) break; }
+      else if (![500, 502, 503, 504].includes(rep.status) || essai >= 3) break;
+    } catch (e) {
+      if (essai >= (e.name === "AbortError" ? 2 : 3)) throw new Error(e.name === "AbortError" ? "Gemini ne répond pas. Vérifie la connexion, puis renvoie ton action." : "Connexion à Gemini impossible. Vérifie Internet, puis renvoie ton action.");
+    } finally { clearTimeout(minuteur); }
+    if (typeof statut === "function" && typeof occupe !== "undefined" && occupe) statut("⏳ Gemini tarde à répondre : nouvel essai…");
+    await attendre(1500 * essai);
+  }
   if (!rep.ok) {
     const detail = (await rep.text()).slice(0, 300);
     if ([400, 401, 403].includes(rep.status) && /key|auth|credential/i.test(detail))
@@ -218,7 +232,6 @@ async function demanderIA(prompt) {
     if (rep.status === 429) throw new Error("Quota Gemini dépassé pour le moment. Réessaie dans une minute.");
     throw new Error(`Gemini ${rep.status} : ${detail.slice(0, 150)}`);
   }
-  const json = await rep.json();
   const parts = json?.candidates?.[0]?.content?.parts || [];
   const texte = parts.map(p => p.text || "").join("");
   if (!texte) throw new Error("Réponse vide de Gemini");
@@ -1213,6 +1226,36 @@ function lireJSON(texte) {
 }
 
 // Met à jour fiches, PV, montées de niveau et carnet à partir des blocs cachés du MJ
+// ---------- Objets d'une fiche ----------
+// Une ligne d'inventaire peut contenir plusieurs objets (« une épée longue et un bouclier », « deux dagues ») : donner le bouclier ne fait pas perdre l'épée
+const NOMBRES_OBJET = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10 };
+function lireObjet(x) {
+  const t = sansAccentsMJ(x).replace(/’/g, "'").replace(/\s*\([^)]*\)/g, "").trim(), m = t.match(/^(\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix)\s+(.*)$/);
+  const nom = (m ? m[2] : t).replace(/^(?:les?|la|l'|des|du|ses?|sa|son|mon|ma|mes)\s*(?=\S{3})/, "").split(/\s+/).map(w => w.length > 3 ? w.replace(/[sx]$/, "") : w).join(" ");
+  return { n: m ? NOMBRES_OBJET[m[1]] || +m[1] : 1, compte: !!m, nom };
+}
+// Retire un objet et rend { ligne } (ce qui a été enlevé), ou null si le personnage ne l'a pas
+function retirerObjet(f, objet, essai) {
+  const inv = f.inventaire || [], cle = sansAccentsMJ(objet), voulu = lireObjet(objet), fin = r => ({ ligne: r });
+  let i = inv.findIndex(o => sansAccentsMJ(o) === cle);
+  if (i >= 0) { const r = inv[i]; if (!essai) inv.splice(i, 1); return fin(r); }
+  const parts = o => /\(/.test(o) ? [String(o)] : String(o).split(/,\s*|\s+et\s+(?=(?:une?|des|deux|trois|quatre|cinq|six|dix|\d+)\s)/).map(x => x.trim()).filter(Boolean);
+  for (const exact of [true, false]) for (i = 0; i < inv.length; i++) {
+    const l = parts(inv[i]), k = l.findIndex(p => { const a = lireObjet(p).nom; return exact ? a === voulu.nom : voulu.nom.length > 3 && ` ${a} `.includes(` ${voulu.nom} `); });
+    if (k < 0) continue;
+    if (essai) return fin(l[k]);
+    const a = lireObjet(l[k]), reste = a.compte && a.n > voulu.n ? a.n - voulu.n : 0;
+    if (reste) l[k] = l[k].replace(/^\S+/, String(reste)).replace(/^1 (\S{3,}?)s(?=\s|$)/, "1 $1"); else l.splice(k, 1);
+    if (!reste && !l.length) inv.splice(i, 1); else inv[i] = l.join(", ");
+    return fin(objet);
+  }
+  i = inv.findIndex(o => sansAccentsMJ(o).includes(cle) || cle.includes(sansAccentsMJ(o)));
+  if (i >= 0) { const r = inv[i]; if (!essai) inv.splice(i, 1); return fin(r); }
+  // Rangé dans un sac d'équipement (« corde » du sac d'exploration) : sorti une seule fois
+  const premier = voulu.nom.split(" ")[0], sac = premier.length > 3 && typeof sacDe === "function" && inv.find(o => { const s = sacDe(String(o)); return s && new RegExp(`\\b${premier.replace(/[^a-z-]/g, "")}`).test(sansAccentsMJ(s[2])); });
+  if (sac && !(f.sortiDuSac || []).includes(premier)) { if (!essai) (f.sortiDuSac ||= []).push(premier); return fin(objet); }
+  return null;
+}
 let resultatsCombat = [], jetsCombat = [], fougueCeTour = new Set();
 function extraireSuivi(texte, notifications) {
   const d = Partie.d;
@@ -1241,6 +1284,10 @@ function extraireSuivi(texte, notifications) {
     }
     return "";
   });
+  // Achat trop cher : le personnage n'a pas la somme → rien n'est payé, rien n'est reçu (il recevait l'objet et sa bourse tombait à 0)
+  const tropCher = {};
+  { const comptes = {}; for (const m of texte.matchAll(bloc("PO"))) { const [nom, val] = m[1].split("|").map(x => (x || "").trim()), f = ficheParNom(d.fiches, nom || ""), n = parseInt(String(val).replace(/[−–]/, "-").replace(/\s/g, ""), 10); if (f && Number.isFinite(n)) comptes[f.nom] = (comptes[f.nom] || 0) + n; }
+    for (const [nom, n] of Object.entries(comptes)) { const f = ficheParNom(d.fiches, nom); if (n < 0 && (+f.po || 0) + n < 0) tropCher[nom] = -n; } }
   // [OBJET] Nom | + objet gagné ; - objet perdu [/OBJET]
   texte = potionAncienne(texte, bloc).replace(bloc("POTION"), (_, c) => {
     for (const l of c.split(/[;\n]+/).filter(x => x.trim())) { const r = Combat.potion(l); if (r.texte) (r.refus ? resultatsCombat : notifications).push(r.refus ? r.texte : `🧪 ${r.texte}`); if (r.jet) jetsCombat.push(r.jet); }
@@ -1255,7 +1302,21 @@ function extraireSuivi(texte, notifications) {
       if (m) { f = ficheParNom(d.fiches, m[1].trim()); if (f && m[2].trim()) elements.push([f, m[2].trim()]); }
       else if (f) elements.push([f, morceau]);
     }
-    for (const [f, brut] of elements) {
+    // Un personnage « donne » un objet qu'il n'a pas : rien n'est donné (l'objet apparaissait de nulle part sur l'autre fiche)
+    const signeDe = b => /^[-−–]/.test(b) ? -1 : 1, nu = b => b.replace(/^[+\-−–]\s*/, "").trim(), refuses = new Set();
+    for (const [a, x] of elements) if (signeDe(x) < 0) {
+      const o = lireObjet(nu(x)), dons = elements.filter(([b, y]) => b !== a && signeDe(y) > 0 && lireObjet(nu(y)).nom === o.nom); if (!dons.length || retirerObjet(a, nu(x), true)) continue;
+      // (nom un peu différent de celui de la fiche — « hache naine » pour « une hache » : on laisse faire)
+      const mot = o.nom.split(/[^a-z]+/).find(w => w.length > 3); if (!mot || sansAccentsMJ((a.inventaire || []).join(" ")).includes(mot)) continue;
+      dons.forEach(e => refuses.add(e));
+      const msg = `${a.nom} n'a pas « ${nu(x)} » dans ses affaires${(a.sortiDuSac || []).some(w => o.nom.startsWith(w)) ? " (il l'a déjà donné)" : ""} : ${dons.map(e => e[0].nom).join(", ")} ne reçoit rien. Dis-le simplement`; if (!resultatsCombat.includes(msg)) resultatsCombat.push(msg);
+    }
+    for (const element of elements) {
+      const [f, brut] = element; if (refuses.has(element)) continue;
+      if (tropCher[f.nom] && signeDe(brut) > 0) {
+        const msg = `${f.nom} n'a que ${+f.po || 0} po, il ne peut pas payer ${tropCher[f.nom]} po : achat REFUSÉ, aucune pièce dépensée et aucun objet reçu. Dis-le simplement`;
+        if (!resultatsCombat.includes(msg)) resultatsCombat.push(msg); continue;
+      }
       f.inventaire ||= [];
       const signe = /^[-−–]/.test(brut) ? -1 : 1, objet = brut.replace(/^[+\-−–]\s*/, "").trim();
       if (!objet) continue;
@@ -1265,10 +1326,9 @@ function extraireSuivi(texte, notifications) {
         if (d.objetsRetires) d.objetsRetires = d.objetsRetires.filter(x => !(x.nom === f.nom && (sansAccentsMJ(x.objet) === ca || ca.includes(sansAccentsMJ(x.objet)) || sansAccentsMJ(x.objet).includes(ca))));
         continue;
       }
-      const cle = sansAccentsMJ(objet), i = f.inventaire.findIndex(o => sansAccentsMJ(o) === cle) >= 0 ? f.inventaire.findIndex(o => sansAccentsMJ(o) === cle)
-        : f.inventaire.findIndex(o => sansAccentsMJ(o).includes(cle) || cle.includes(sansAccentsMJ(o)));
-      if (i >= 0) {
-        const retire = f.inventaire.splice(i, 1)[0]; notifications.push(`🎒 ${f.nom} : − ${objet}`);
+      const cle = sansAccentsMJ(objet), enleve = retirerObjet(f, objet);
+      if (enleve) {
+        const retire = enleve.ligne; notifications.push(`🎒 ${f.nom} : − ${objet}`);
         // Objet durable retiré (confisqué, volé, laissé) : on s'en souvient pour le jour où le récit le rend
         if (!/potion|fiole|parchemin|ration|antitoxine|torche|flasque|huile|baie|herbe|piece|munition|bougie|craie|eau benite/.test(cle))
           d.objetsRetires = [...(d.objetsRetires || []).filter(x => !(x.nom === f.nom && x.objet === retire)), { nom: f.nom, objet: retire, tour: d.tours || 0 }].slice(-30);
@@ -1283,6 +1343,7 @@ function extraireSuivi(texte, notifications) {
     if (!Number.isFinite(n) || !n) return "";
     const cibles = /^(groupe|tous|le groupe)$/i.test(nom) ? d.fiches : [ficheParNom(d.fiches, nom)].filter(Boolean);
     if (!cibles.length) return "";
+    if (n < 0 && cibles.length === 1 && tropCher[cibles[0].nom] && resultatsCombat.some(x => x.startsWith(`${cibles[0].nom} n'a que `))) return "";
     // Même récompense déjà versée au groupe il y a peu (le MJ re-raconte la remise de la bourse) : pas de doublon
     const cle = `${cibles.length > 1 ? "groupe" : sansAccentsMJ(cibles[0].nom)}:${n}`, dejaPO = d.dernieresPO || [];
     if (n >= 20 && dejaPO.some(x => x.cle === cle && (d.tours || 0) - x.tour <= 6)) {
@@ -1291,8 +1352,13 @@ function extraireSuivi(texte, notifications) {
     }
     d.dernieresPO = [...dejaPO.filter(x => (d.tours || 0) - x.tour <= 6), { cle, tour: d.tours || 0 }];
     const part = Math.trunc(n / cibles.length);
-    cibles.forEach((f, i) => { f.po = Math.max(0, (+f.po || 0) + part + (i === 0 ? n - part * cibles.length : 0)); });
-    notifications.push(`💰 ${cibles.length > 1 ? "Groupe" : cibles[0].nom} : ${n > 0 ? "+" : "−"}${Math.abs(n)} po${cibles.length > 1 ? ` (${part > 0 ? "+" : ""}${part} chacun)` : ""}`);
+    // Le reste d'un partage va une pièce à la fois à chacun (« Groupe | -2 » faisait tout payer au premier), et une dépense commune est complétée par ceux qui ont encore de l'or
+    if (cibles.length > 1) {
+      cibles.forEach(f => { f.po = +f.po || 0; });
+      if (n > 0) cibles.forEach((f, i) => { f.po += part + (i < n - part * cibles.length ? 1 : 0); });
+      else { let reste = -n; while (reste >= 1) { const l = cibles.filter(f => f.po >= 1).sort((a, b) => b.po - a.po); if (!l.length) break; const q = Math.max(1, Math.min(Math.floor(reste / l.length), Math.floor(l[l.length - 1].po))); for (const f of l) if (reste >= 1) { f.po -= q; reste -= q; } } }
+    } else cibles[0].po = Math.max(0, (+cibles[0].po || 0) + n);
+    notifications.push(`💰 ${cibles.length > 1 ? "Groupe" : cibles[0].nom} : ${n > 0 ? "+" : "−"}${Math.abs(n)} po${cibles.length > 1 ? ` (${Math.abs(n) < cibles.length ? "partagé" : `${part > 0 ? "+" : ""}${part} chacun${n % cibles.length ? " environ" : ""}`})` : ""}`);
     return "";
   });
   texte = texte.replace(bloc("PV"), (_, c) => {
@@ -1781,6 +1847,10 @@ function arbitrerTour(brute, ordre, tourDe) {
     }
     // Il n'a utilisé que son action bonus (Rage, Second souffle, inspiration, sort bonus…) : il lui reste son action
     const blocsDe = type => [...brute.matchAll(new RegExp(`\\[${type}\\]([\\s\\S]*?)\\[\\/${type}\\]`, "gi"))].map(m => m[1].split("|").map(x => x.trim())).filter(b => net(b[0] || "") === net(tp.nom));
+    // Ce que le MJ vient d'écrire pour lui sera refusé par l'application (potion absente, sort inconnu, cible cachée…) : rien n'est dépensé, il garde son tour.
+    // (le MJ passait au suivant, puis « rendait » le tour : le personnage et son voisin étaient sautés)
+    const essais = [...blocsDe("POTION").map(b => ["POTION", b]), ...blocsDe("SORT").map(b => ["SORT", b])];
+    if (essais.length && !siens && !tp.autres && !(tp.attaques || 0) && !blocsDe("ACTION").length && !/\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "") && essais.every(([t, b]) => Combat.blocRefuse(t, b, tp.nom))) return { garde: true, tour: ancien, demande: tourDe, reste: 0 };
     const sorts = blocsDe("SORT"), acts = blocsDe("ACTION"), res = blocsDe("RESSOURCE");
     const bonusSeul = !siens && !tp.autres && !(tp.attaques || 0) && !blocsDe("JET").length && !/\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "")
       && sorts.every(b => /bonus/.test(net(Combat.sort(b[1])?.temps || ""))) && acts.every(b => /forme/.test(net(b[1] || "")))
@@ -1837,6 +1907,15 @@ function retirerCoupsHorsTour(brute, tour, notifications) {
     return "";
   });
 }
+// Enlève les dernières phrases du récit qui donnent la parole à ce personnage (« Nyx, c'est à toi d'agir ! Que fais-tu ? »)
+function sansAppelDuSuivant(brute, nom) {
+  const n = sansAccentsMJ(nom).toLowerCase(), blocs = [...brute.matchAll(/\[narrateur\]([\s\S]*?)\[\/narrateur\]/gi)], b = blocs[blocs.length - 1]; if (!b) return brute;
+  const ph = b[1].trim().split(/(?<=[.!?…])\s+/); let k = ph.length;
+  const appel = p => { const t = sansAccentsMJ(p).toLowerCase().replace(/[’`]/g, "'"); return /\b(a toi|a ton tour|ton tour|que (fais|decides|choisis)-tu|que vas-tu faire)\b/.test(t) || t.startsWith(`${n},`); };
+  while (k > 1 && appel(ph[k - 1])) k--;
+  if (k === ph.length || !ph.slice(k).some(p => sansAccentsMJ(p).toLowerCase().includes(n))) return brute;
+  return brute.slice(0, b.index) + `[narrateur] ${ph.slice(0, k).join(" ")} [/narrateur]` + brute.slice(b.index + b[0].length);
+}
 function analyserReponse(brute) {
   // [FIN_COMBAT] écrit seul, sans [/FIN_COMBAT] (le modèle l'oublie) : le combat se termine quand même
   brute = brute.replace(/\[FIN_COMBAT\](?!\s*\[\/FIN_COMBAT\])/gi, "[FIN_COMBAT] [/FIN_COMBAT]");
@@ -1852,6 +1931,8 @@ function analyserReponse(brute) {
   brute = retirerCoupsHorsTour(brute, tourDe, notifications);
   const ordre = Combat.ordreInitiative(), saut = arbitrerTour(brute, ordre, tourDe);
   if (saut) { tourDe = saut.tour; brute = brute.replace(/\[TOUR\][\s\S]*?\[\/TOUR\]/i, `[TOUR] ${tourDe} [/TOUR]`); }
+  // Tour gardé : le récit ne doit pas appeler déjà le suivant (« Nyx, c'est à toi ! » alors que Brokk peut encore bouger)
+  if (saut?.garde && ficheParNom(Partie.d.fiches || [], saut.demande) && !memeNom(saut.demande, tourDe)) brute = sansAppelDuSuivant(brute, ficheParNom(Partie.d.fiches, saut.demande).nom);
   // Tour gardé pour un déplacement : les ennemis que le MJ faisait déjà attaquer attendent
   if (saut?.bouger) brute = brute.replace(/\[(ATTAQUE|CAPACITE)\]([\s\S]*?)\[\/\1\]/gi, (tout, q, c) => {
     const e = Combat.trouver(c.split("|")[0].trim()); if (!e || /l[ée]gendaire|r[ée]action/i.test(c)) return tout;
@@ -2652,7 +2733,17 @@ function sortAnnonce(f, texte) {
 function sortImpossible() {
   try {
     const a = acteurDe(Partie.d.derniereAction || ""), n = a && sortAnnonce(a.f, a.texte), s = n && Combat.sort(n);
-    if (!s || !s.niveau || /parchemin|baguette/.test(sansAccentsMJ(a.texte))) return "";
+    if (a && !n && !/parchemin|baguette|objet|anneau|baton/.test(sansAccentsMJ(a.texte)) && [...(a.f.sorts || []), ...(a.f.sortsPrepares || [])].length) {
+      // Sort nommé qui n'est pas sur sa fiche : le MJ le sait avant de raconter
+      const q = sansAccentsMJ(a.texte).replace(/’/g, "'").match(/\b(?:je |j')(?:lance|incante) (?:le sort |un sort de |un |une |le |la |l')?(.+)$/), v = q && SORTS_SRD.filter(x => q[1].startsWith(sansAccentsMJ(x.nom).replace(/’/g, "'"))).sort((x, y) => y.nom.length - x.nom.length)[0];
+      if (v && !Combat.connaitSort(a.f, v.nom)) return `\n[SORT IMPOSSIBLE] ${a.f.nom} ne connaît pas ${v.nom} : ce sort n'est pas sur sa fiche. N'écris pas [SORT]. Ne raconte aucun effet : dis-le simplement et laisse-lui son tour pour choisir autre chose.`;
+    }
+    if (!s || /parchemin|baguette/.test(sansAccentsMJ(a.texte))) return "";
+    // Ce sort vient d'être lancé (son emplacement est déjà dépensé) : le MJ raconte le résultat. Il écrivait « tu n'as plus d'emplacement, rien ne s'est produit »
+    const sl = Partie.d.sortLance; if (sl && sl.act === (Partie.d.derniereAction || "") && sl.nom === s.nom) return "";
+    const regle = Combat.motifTour(a.f, s, a.texte);
+    if (regle) { Telephones.evenement?.(a.f.nom, "refus", `${s.nom} : ${regle}`); return `\n[SORT IMPOSSIBLE] ${s.nom} ne peut PAS être lancé maintenant par ${a.f.nom} : ${regle} N'écris pas [SORT]. Ne raconte aucun effet, aucun essai raté : dis-le simplement et laisse-lui son tour pour choisir autre chose.`; }
+    if (!s.niveau) return "";
     const e = Combat.lireEmplacements(a.f), libre = Object.entries(e.niveaux).some(([k, x]) => +k >= s.niveau && x.reste > 0) || e.pacte?.reste > 0 && (e.pacte.niveau ?? 9) >= s.niveau;
     const pourquoi = a.f.forme ? `est en forme sauvage (${a.f.forme.nom})` : Combat.motifSort(a.f, s.nom) === "pas préparé" && !/rituel/.test(sansAccentsMJ(a.texte)) ? `n'a pas préparé ce sort aujourd'hui (préparés : ${(a.f.sortsPrepares || []).join(", ")})` : !libre && !/rituel/.test(sansAccentsMJ(a.texte)) ? `n'a plus d'emplacement de niveau ${s.niveau} ou plus (${a.f.emplacements || "aucun"})` : "";
     if (pourquoi && typeof Telephones !== "undefined") Telephones.evenement(a.f.nom, "refus", `${s.nom} : ${a.f.nom} ${pourquoi.replace(/\s*\([^()]*\)$/, "")}.`);
@@ -2682,7 +2773,28 @@ function actionImposee(brute, action) {
   return null;
 }
 const actionPreparee = t => /\b(j ?'?attends (que|qu|le moment)|je (me tiens|suis|reste) pret|je (me )?prepare a|je prepare (une |mon |ma )?(action|attaque|fleche|sort|tir)|des qu[e' ]|aussitot qu[e' ]|au moment ou|s'?il (s'?approche|bouge|attaque|avance|vient)|si (un|une|l'?|le|la|quelqu'?un)\b.{0,40}\b(approche|bouge|attaque|avance|sort|entre|passe))/.test(t);
+// Le récit contredit les dés : « il s'effondre, terrassé » alors que l'ennemi est encore debout, ou l'inverse
+function recitContredit(brute, action) {
+  if (!/^Résultats des jets|^\[RÉSULTATS/.test(action || "")) return null;
+  const base = n => sansAccentsMJ(n).toLowerCase().replace(/\s*\d+$/, ""), ech = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const recit = sansAccentsMJ((brute.match(/\[narrateur\][\s\S]*?\[\/narrateur\]/gi) || []).join(" ").replace(/\[[^\]]*\]/g, " ")).toLowerCase().replace(/[’`]/g, "'");
+  const phrases = recit.split(/(?<=[.!?])\s+/), res = String(action);
+  const debout = [...res.matchAll(/([^;:.()→]+?) : \d+ dégâts[^;]*?→ (\d+)\/(\d+) PV, ENCORE DEBOUT/g)].map(m => ({ nom: m[1].trim(), pv: m[2], max: m[3] })), tombes = [...res.matchAll(/([^;:.()→]+?) : \d+ dégâts[^;]*?→ 0 PV, hors de combat/g)].map(m => m[1].trim());
+  const CHUTE = /s'(?:effondre|ecroule|affale)\b|avant de s'(?:effondrer|ecrouler)|\bterrassee?\b|\bsuccombe\b|\bsans vie\b|\bmeurt\b|rend (?:son dernier|l'ame)|\btombe (?:raide )?morte?\b|\bcadavre\b/, NIE = /\b(?:sans|manque|faillit?|failli|pres|refuse|menace|presque|ne|n'|pas encore|semble|sur le point|comme s)\b[^.]{0,40}$/;
+  // (seulement quand rien d'autre n'est tombé : « le gnoll s'effondre » pourrait parler d'un autre)
+  if (debout.length && !tombes.length && !/à terre|INCONSCIENT|paralys|endormi|inconscient/i.test(res)) for (const e of debout) {
+    const vivant = Combat.trouver(e.nom); if (!vivant || !(vivant.pv > 0) || /terre/.test(sansAccentsMJ((vivant.etats || []).join()))) continue;
+    for (const ph of phrases) { const m = ph.match(CHUTE), k = ph.search(new RegExp(`\\b${ech(base(e.nom))}`)); if (m && k >= 0 && k < m.index && !NIE.test(ph.slice(0, m.index))) return { texte: `Ton récit fait tomber ${e.nom} (« ${ph.trim().slice(0, 140)} »), mais le résultat des dés dit : ${e.pv}/${e.max} PV, ENCORE DEBOUT. ${e.nom} est blessé, pas vaincu : il reste debout et dangereux.`, manque: false }; }
+  }
+  for (const n of tombes) {
+    if (Combat.vivants().some(e => base(e.nom) === base(n))) continue;
+    const ph = phrases.find(p => new RegExp(`\\b${ech(base(n))}`).test(p) && /\b(?:encore|toujours|reste) debout\b|\btient bon\b|\bse redresse\b/.test(p) && !CHUTE.test(p));
+    if (ph) return { texte: `Ton récit laisse ${n} debout (« ${ph.trim().slice(0, 140)} »), mais le résultat des dés dit : 0 PV, HORS DE COMBAT. ${n} est vaincu : raconte sa chute.`, manque: false };
+  }
+  return null;
+}
 function verifierReponseMJ(brute, action) {
+  const contredit = recitContredit(brute, action); if (contredit) return contredit;
   const imposee = actionImposee(brute, action);
   if (imposee) return { texte: imposee, manque: false };
   // Sort impossible annoncé au MJ : il a raison de ne pas le lancer
