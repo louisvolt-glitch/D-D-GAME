@@ -301,7 +301,7 @@ const Telephones = {
     if (!actif || this.zoneLarge !== this.cleDe(qui)) this.zoneLarge = null;
     if (!positions?.length || !Grille.pion(qui, positions)) return null;
     // Calcul refait seulement quand quelque chose a bougé
-    const cle = JSON.stringify([nom, positions.map(x => [x.nom, x.x, x.y]), qui, actif, large, this.bougeSeul(qui), this.desengage(qui), Grille.resteDeplacement(qui), Combat.vivants().map(e => e.nom), (Partie.d.fiches || []).map(f => f.pv > 0), Grille.aDisposition(nom) ? Grille.terrain(nom).etat.portes : 0]);
+    const cle = JSON.stringify([nom, positions.map(x => [x.nom, x.x, x.y]), qui, actif, large, this.bougeSeul(qui), this.desengage(qui), Grille.resteDeplacement(qui), Combat.vivants().map(e => e.nom), (Partie.d.fiches || []).map(f => f.pv > 0), Grille.aDisposition(nom) ? [Grille.terrain(nom).etat.portes, Grille.terrain(nom).etat.breches] : 0]);
     if (cle === this.cleCarte) return this.carteVue;
     this.cleCarte = cle;
     const v = this.casesPossibles(qui);
@@ -315,7 +315,7 @@ const Telephones = {
       const f = ficheParNom(Partie.d.fiches || [], x.nom), en = !f && Combat.trouver(x.nom);
       return { n: f?.nom || x.nom, t: f ? "pj" : en ? "ennemi" : "pnj", ...Grille.celluleDe(x, nom), ko: f ? !(f.pv > 0) : !!en && en.pv <= 0, ...(en ? { al: Grille.allonge(en.nom) } : {}), ...(f ? { k: this.cleDe(f.nom), coul: couleurJoueur(f.nom) } : {}) };
     }).filter(x => !(x.t === "ennemi" && x.ko));
-    return (this.carteVue = { ...(this.bougeSeul(qui) ? { seul: 1 } : {}), img: `assets/cartes/${nom}`, titre: Grille.titreCarte(nom), cx: e.cx, cy: e.cy, ox: e.pxOx, oy: e.pxOy, w, vue, pions, qui, k: this.cleDe(qui), reste: v.reste, des: this.desengage(qui),
+    return (this.carteVue = { ...(this.bougeSeul(qui) ? { seul: 1 } : {}), img: `assets/cartes/${nom}`, titre: Grille.titreCarte(nom), cx: e.cx, cy: e.cy, ox: e.pxOx, oy: e.pxOy, w, vue, pions, ...((l => l.length ? { br: l } : {})((v.T?.etat.breches || []).filter(b => b.c >= w.c0 && b.c <= w.c1 && b.r >= w.r0 && b.r <= w.r1).map(b => ({ c: b.c, r: b.r, c2: b.c2, r2: b.r2, cases: b.cases || [] })))), qui, k: this.cleDe(qui), reste: v.reste, des: this.desengage(qui),
       cases: actif ? v.cases.filter(q => q.c >= w.c0 && q.c <= w.c1 && q.r >= w.r0 && q.r <= w.r1).map(q => `${q.c},${q.r},${q.m}`).join(";") : "" });
   },
   // Le joueur a touché une case : l'application déplace le pion avec toutes les règles (pièges, attaques d'opportunité…)
@@ -625,7 +625,7 @@ const Telephones = {
   },
   // Refait seulement quand un pion, un état ou l'équipement a changé (les lignes de vue sont longues à calculer)
   vueCombat(f) {
-    const { nom, positions } = Grille.carte(), sig = JSON.stringify([nom, (positions || []).map(p => [p.nom, p.x, p.y]), Partie.d.round, (Partie.d.ennemis || []).map(e => [e.nom, e.pv > 0, e.etats]), (Partie.d.fiches || []).map(g => [g.nom, g.pv > 0, g.etats]), f.inventaire, f.caracs, f.niveau, Combat.tourEnCours(f.nom), Grille.resteDeplacement(f.nom), Grille.aDisposition(nom) ? Grille.terrain(nom).etat.portes : 0]);
+    const { nom, positions } = Grille.carte(), sig = JSON.stringify([nom, (positions || []).map(p => [p.nom, p.x, p.y]), Partie.d.round, (Partie.d.ennemis || []).map(e => [e.nom, e.pv > 0, e.etats]), (Partie.d.fiches || []).map(g => [g.nom, g.pv > 0, g.etats]), f.inventaire, f.caracs, f.niveau, Combat.tourEnCours(f.nom), Grille.resteDeplacement(f.nom), Grille.aDisposition(nom) ? [Grille.terrain(nom).etat.portes, Grille.terrain(nom).etat.breches] : 0]);
     const c = (this.cacheCombat ||= {})[f.nom]; if (c?.sig === sig) return c.vue;
     const cibles = this.vueCibles(f), vue = { cibles, armes: this.vueArmes(f, cibles) };
     this.cacheCombat[f.nom] = { sig, vue }; return vue;

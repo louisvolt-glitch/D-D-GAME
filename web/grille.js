@@ -1116,6 +1116,9 @@ Object.assign(Grille, {
     const etat = ((Partie.d.lieux ||= {})[carte] ||= {});
     T.etat = etat;
     this.synchroniserJumelles(T, carte);
+    // Murs défoncés pendant la partie : les murs sont recalculés seulement quand la liste change
+    const breches = etat.breches?.length ? etat.breches.map(b => [b.c, b.r, b.c2, b.r2].join()).join("|") : "";
+    if (breches !== (T._breches || "")) { T._breches = breches; T._listeBreches = breches ? etat.breches.slice() : null; T._casesBreche = breches ? new Set(etat.breches.flatMap(b => (b.cases || []).map(([c, r]) => r * T.cols + c))) : null; this.preparerMurs(T, def); T._pieces = null; T._marques = null; T._vues = null; }
     T.lumiere = etat.lumiere || T.lumiereDefaut;
     return T;
   },
@@ -1140,6 +1143,8 @@ Object.assign(Grille, {
           if (E2[k]?.includes(i2) && !(T.etat[k] ||= []).includes(o.id)) T.etat[k].push(o.id);
         if (o.type === "porte" && E2.portes?.[i2] && !T.etat.portes?.[o.id]) (T.etat.portes ||= {})[o.id] = E2.portes[i2];
       }
+      if (E2.breches?.length && JSON.stringify(ECHELLES_CARTES[autre]) === JSON.stringify(ECHELLES_CARTES[carte])) for (const b of E2.breches)
+        if (!T.etat.breches?.some(x => x.c === b.c && x.r === b.r && x.c2 === b.c2 && x.r2 === b.r2)) (T.etat.breches ||= []).push({ ...b });
     }
   },
   aDisposition(carte) { const e = ECHELLES_CARTES[carte]; return !!(e && e[2] && ((typeof TERRAINS_CARTES !== "undefined" && TERRAINS_CARTES[carte]) || ZONES_CARTES[carte])); },
@@ -1156,6 +1161,7 @@ Object.assign(Grille, {
       return e === "ouverte" ? "." : e === "verrouillee" ? "L" : "P";
     }
     if (T.etat?.vides?.includes(i)) return "v";      // plancher effondré pendant la partie
+    if (T._casesBreche?.has(i)) return ".";          // mur défoncé pendant la partie
     return T.types[i];
   },
   bloqueVue(t) { return t === "#" || t === "P" || t === "L"; },
@@ -1220,8 +1226,9 @@ Object.assign(Grille, {
         segs.splice(k, 1, ...morceaux);
       }
     }
+    for (const b of T._listeBreches || []) this._trouerMurs(segs, b);
     for (const o of T.objets) if (o.type === "porte" && o.seg) segs.push({ x1: o.seg[0], y1: o.seg[1], x2: o.seg[2], y2: o.seg[3], porte: o });
-    T.segs = segs.length ? segs : null;
+    T.segs = segs.length || (T._listeBreches && def.murs?.length) ? segs : null;
     T.lampes = (def.lampes || []).map(([x, y, r]) => ({ x, y, r }));
     if (!T.segs) return;
     // Index par case : chaque case connaît les segments qui la traversent
@@ -1240,6 +1247,99 @@ Object.assign(Grille, {
         for (let cy = Math.floor(Math.min(ya, yb) - 0.01); cy <= Math.floor(Math.max(ya, yb) + 0.01); cy++) ajouter(cx, cy);
       }
     });
+  },
+  // ---------- Brèches : murs défoncés pendant la partie ----------
+  // { c, r, c2, r2, cases } : passage d'une case de large entre deux cases (cases = cases pleines traversées)
+  // Enlève des murs tout ce qui se trouve entre les centres des deux cases, sur une case de large
+  _trouerMurs(segs, b) {
+    const D = 0.5, h = b.c !== b.c2, x0 = Math.min(b.c, b.c2) - 0.5 - (h ? 0 : D), x1 = Math.max(b.c, b.c2) - 0.5 + (h ? 0 : D), y0 = Math.min(b.r, b.r2) - 0.5 - (h ? D : 0), y1 = Math.max(b.r, b.r2) - 0.5 + (h ? D : 0);
+    for (let k = segs.length - 1; k >= 0; k--) {
+      const w = segs[k], dx = w.x2 - w.x1, dy = w.y2 - w.y1; let t0 = 0, t1 = 1, dedans = true;
+      for (const [p, q] of [[-dx, w.x1 - x0], [dx, x1 - w.x1], [-dy, w.y1 - y0], [dy, y1 - w.y1]]) {
+        if (Math.abs(p) < 1e-9) { if (q < 0) { dedans = false; break; } continue; }
+        const t = q / p; if (p < 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+      }
+      if (!dedans || t1 - t0 < 1e-6) continue;
+      const m = [];
+      if (t0 > 0.001) m.push({ x1: w.x1, y1: w.y1, x2: w.x1 + dx * t0, y2: w.y1 + dy * t0 });
+      if (t1 < 0.999) m.push({ x1: w.x1 + dx * t1, y1: w.y1 + dy * t1, x2: w.x2, y2: w.y2 });
+      segs.splice(k, 1, ...m);
+    }
+  },
+  // Mur qu'un personnage peut défoncer d'où il est : le plus proche, dans la direction ou vers la salle demandée
+  trouverMur(carte, nom, cible = "", pas = 2) {
+    const T = this.aDisposition(carte) && this.terrain(carte), pos = this.pion(nom, (Partie.d.carteCombat?.nom === carte ? Partie.d.carteCombat.positions : null) || Partie.d.dernier?.positions || []); if (!T || !pos) return null;
+    const A = this.celluleDe(pos, carte), t = sansAccentsG(cible).replace(/['’]/g, " "), sol = (c, r) => c >= 1 && r >= 1 && c < T.cols && r < T.rows && !["#", "L", "P", "v"].includes(this.typeCase(T, c, r));
+    if (!sol(A.c, A.r)) return null;
+    const mur = (c, r, c2, r2) => !!T.segs && this._segmentsPres(T, c - 0.5, r - 0.5, c2 - 0.5, r2 - 0.5).some(g => (!g.porte || !this.trouve(T, g.porte)) && this._coupe(c - 0.5, r - 0.5, c2 - 0.5, r2 - 0.5, g));
+    const porteEntre = (c, r, c2, r2) => !!T.segs && this.portesCoupees(T, c - 0.5, r - 0.5, c2 - 0.5, r2 - 0.5).length > 0;
+    const DIR = [[1, 0, /\b(est|droite)\b/], [-1, 0, /\b(ouest|gauche)\b/], [0, 1, /\b(sud|bas)\b/], [0, -1, /\b(nord|haut)\b/]];
+    // (« nord-est » accepte le nord et l'est)
+    const voulues = DIR.filter(d => d[2].test(t.replace(/-/g, " ")));
+    const mots = t.split(/[^a-z0-9]+/).filter(m => m.length >= 4 && !/^(mur|murs|cloison|paroi|nord|ouest|droite|gauche|vers|dans|salle|piece|entre|avec)$/.test(m));
+    const zones = mots.length ? T.objets.filter(o => o.type === "zone" && mots.some(m => sansAccentsG(o.nom).includes(m))) : [], chezLui = this.zoneProche(T, A.c, A.r);
+    const vuesCases = new Map([[A.r * T.cols + A.c, 0]]), file = [[A.c, A.r]], cands = [];
+    while (file.length) {
+      const [c, r] = file.shift(), d = vuesCases.get(r * T.cols + c);
+      for (const [dc, dr] of DIR) {
+        const c1 = c + dc, r1 = r + dr, cases = []; let c2 = c1, r2 = r1;
+        if (T.objets.some(o => o.type === "porte" && !o.seg && o.c === c1 && o.r === r1 && this.trouve(T, o)) || porteEntre(c, r, c1, r1)) continue;
+        const coupe = mur(c, r, c1, r1);
+        // (toits, ponts et récifs : les cases pleines y sont de l'air ou de l'eau, pas des murs)
+        while (!/_toit|_sommet|sharkfin|_reef|gaillards|nid_de_pie/.test(carte) && cases.length < 2 && c2 >= 1 && r2 >= 1 && c2 < T.cols && r2 < T.rows && this.typeCase(T, c2, r2) === "#") { cases.push([c2, r2]); c2 += dc; r2 += dr; }
+        if (!coupe && !cases.length) { if (d < pas && sol(c1, r1) && !vuesCases.has(r1 * T.cols + c1)) { vuesCases.set(r1 * T.cols + c1, d + 1); file.push([c1, r1]); } continue; }
+        if (!sol(c2, r2) || (!T.segs && this.secteur(T, c, r) !== this.secteur(T, c2, r2)) || Math.abs(this.hauteur(T, c, r) - this.hauteur(T, c2, r2)) > 1.5) continue;
+        const z = this.zoneProche(T, c2, r2);
+        let note = d;
+        if (voulues.length && !voulues.some(v => v[0] === dc && v[1] === dr)) note += 50;
+        else if (zones.length && !voulues.length) {
+          if (zones.includes(z)) note -= 3; else if (!zones.includes(chezLui)) note += 50;
+        }
+        // Un pilier ou un bout de mur qu'on contourne en deux pas : on préfère un vrai mur
+        if (this.atteignables(T, { c, r }, 6).has(r2 * T.cols + c2)) note += 4;
+        cands.push({ c, r, c2, r2, cases, note, z: z?.nom || "", d });
+      }
+    }
+    return cands.sort((a, b) => a.note - b.note)[0] || null;
+  },
+  // Le personnage a-t-il vraiment réussi à percer un mur ? (jet réussi, sort qui détruit la pierre, explosifs, ou créature ennemie)
+  droitBreche(nom) {
+    if (Combat.trouver(nom)?.pv > 0) return true;
+    const f = ficheParNom(Partie.d.fiches || [], nom); if (!f) return false;
+    if (String(typeof messageCourant === "string" ? messageCourant : "").replace(/^Résultats des jets\s*:\s*/, "").split(/ ; (?=[^;]{1,40} — )/).some(x => x.includes(`${f.nom} — `) && /RÉUSSI|\btouche\b|critique/i.test(x) && !/initiative|sauvegarde/i.test(x.split(" : ")[0]))) return true;
+    const act = Partie.d.derniereAction || "", sl = Partie.d.sortLance;
+    return act.startsWith(sansAccentsG(f.nom)) && (/\b(poudre|explos\w*|bombe|baril|belier)\b/.test(act) || (sl && sl.act === act && /^(fracassement|desintegration|passe-muraille|faconnage de la pierre)$/.test(sansAccentsG(sl.nom))));
+  },
+  // [BRECHE] Nom | direction ou salle [/BRECHE] : rend { ok, texte }
+  ouvrirBreche(nom, cible, carte) {
+    const f = ficheParNom(Partie.d.fiches || [], nom || ""), e = !f && Combat.trouver(nom || ""), qui = f?.nom || e?.nom; if (!qui || !this.aDisposition(carte)) return null;
+    if (!this.droitBreche(qui)) return { ok: false, texte: `${qui} n'a pas encore réussi à percer ce mur : brèche REFUSÉE. Demande d'abord un [JET] (Athlétisme ou attaque, DD selon la solidité), sans [BRECHE] ; le mur est intact pour l'instant` };
+    const combat = Combat.vivants().length > 0; let b = this.trouverMur(carte, qui, cible, combat ? 1 : 2);
+    // Hors combat, la salle nommée est un peu plus loin : le personnage marche jusqu'au mur
+    if (!combat && (!b || b.note >= 50)) { const b2 = this.trouverMur(carte, qui, cible, 14); if (b2 && b2.note < 40) b = b2; }
+    if (!b || b.note >= 50) return { ok: false, texte: `Pas de brèche possible ici : ${qui} n'a pas de mur à sa portée ${b ? "dans cette direction" : "avec un espace libre derrière"} (mur extérieur de la carte, roche pleine ou mur trop loin). Aucun passage ne s'ouvre : raconte un mur abîmé qui tient bon` };
+    const T = this.terrain(carte);
+    (T.etat.breches ||= []).push({ c: b.c, r: b.r, c2: b.c2, r2: b.r2, ...(b.cases.length ? { cases: b.cases } : {}), par: qui });
+    // Sécurité : si le passage ne mène vraiment nulle part (autre bâtiment, dénivelé…), le mur reste entier
+    const T2 = this.terrain(carte), L = 3 * CASE * (1 + b.cases.length) + 0.1;
+    if (!this.atteignables(T2, { c: b.c, r: b.r }, L).has(b.r2 * T2.cols + b.c2) || !this.vues(T2, b.c, b.r, Infinity).has(b.r2 * T2.cols + b.c2)) {
+      T.etat.breches.pop(); if (!T.etat.breches.length) delete T.etat.breches; this.terrain(carte);
+      return { ok: false, texte: `Pas de brèche possible à cet endroit pour ${qui} : rien d'accessible derrière ce mur. Aucun passage ne s'ouvre : raconte un mur abîmé qui tient bon` };
+    }
+    if (!combat && b.d) for (const l of new Set([Partie.d.carteCombat?.nom === carte && Partie.d.carteCombat.positions, Partie.d.dernier?.nomCarte === carte && Partie.d.dernier.positions])) { const p = l && this.pion(qui, l); if (p) { Object.assign(p, this.centreDe(b.c, b.r, carte)); delete p.decale; } }
+    if (f && Combat.vivants().length && Combat.tourEnCours(f.nom)) { const tp = Combat.tourEnCours(f.nom); if (!tp.autres && !tp.attaques) Combat.utiliserAction(f.nom); }
+    return { ok: true, texte: `${qui} ouvre une brèche dans le mur${b.z ? ` (vers ${b.z})` : ""}` };
+  },
+  // Dessin d'une brèche (TV et téléphones) : sol visible à la place du mur, bords cassés et gravats. X, Y = coordonnées en cases → pixels
+  dessinerBreche(x, b, X, Y, pas) {
+    const h = b.c !== b.c2, n = b.cases?.length || 0, cx = X((b.c + b.c2) / 2 - 0.5), cy = Y((b.r + b.r2) / 2 - 0.5), L = pas * 0.46, E = pas * (n ? n / 2 + 0.12 : 0.17);
+    const P = (u, v) => h ? [cx + v, cy + u] : [cx + u, cy + v], a = k => { const s = Math.sin((b.c * 12.9 + b.r * 78.2 + b.c2 * 3.7 + k) * 43.7) * 1e4; return s - Math.floor(s); };
+    x.save(); x.beginPath();
+    for (let i = 0; i <= 6; i++) x.lineTo(...P(-L + 2 * L * i / 6, -E * (0.75 + 0.5 * a(i))));
+    for (let i = 6; i >= 0; i--) x.lineTo(...P(-L + 2 * L * i / 6, E * (0.75 + 0.5 * a(i + 9))));
+    x.closePath(); x.fillStyle = "#a98f66"; x.fill(); x.strokeStyle = "#3a2c1c"; x.lineWidth = Math.max(1, pas * 0.05); x.stroke();
+    for (let i = 0; i < 9; i++) { const [px, py] = P((a(i + 20) * 2 - 1) * L, (a(i + 40) * 2 - 1) * (E + pas * 0.16)); x.beginPath(); x.arc(px, py, pas * (0.03 + 0.045 * a(i + 60)), 0, 7); x.fillStyle = i % 2 ? "#7d6f5c" : "#5b5044"; x.fill(); }
+    x.restore();
   },
   _segmentsPres(T, x1, y1, x2, y2) {
     const vus = new Set(), n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) * 2));
@@ -1358,7 +1458,7 @@ Object.assign(Grille, {
   // Cases vues depuis une case, dans un rayon en mètres (murs et portes fermées cachent ce qui est derrière)
   // Ce calcul est lourd sur les grandes cartes : son résultat est gardé tant que rien ne change (portes, passages trouvés, trous)
   vues(T, c0, r0, rayon) {
-    const etat = JSON.stringify([T.etat?.portes, T.etat?.trouves, T.etat?.vides]);
+    const etat = JSON.stringify([T.etat?.portes, T.etat?.trouves, T.etat?.vides, T.etat?.breches]);
     if (T._vues?.etat !== etat || T._vues.segs !== T.segs || T._vues.lampes !== T.lampes) {
       const opaque = new Uint8Array(T.cols * T.rows);
       for (let r = 0, i = 0; r < T.rows; r++) for (let c = 0; c < T.cols; c++, i++) opaque[i] = this.bloqueVue(this.typeCase(T, c, r)) ? 1 : 0;
@@ -1655,6 +1755,7 @@ Object.assign(Grille, {
     const A = this.ailleurs(), autres = Object.entries(A).filter(([, l]) => l.length);
     if (autres.length) lignes.push("AUTRES ÉTAGES (pions qui ne sont pas sur cette carte) : " + autres.map(([k, l]) => `${this.titreCarte(k)} (carte ${k}) : ${l.map(p => { const T2 = this.aDisposition(k) && this.terrain(k), c = T2 && this.celluleDe(p, k), z = c && this.zoneProche(T2, c.c, c.r); return `${p.nom} (${z ? `en ${z.nom}` : `x=${Math.round(p.x)}, y=${Math.round(p.y)}`}, type=${p.type || "pnj"})`; }).join(", ")}`).join(" ; ") + ". Ils ne voient pas ce qui se passe ici et ne peuvent pas être attaqués d'ici. Un bloc [CARTE] ne décrit qu'une carte : pour faire agir ou bouger ces pions, écris [CARTE: leur carte] avec leurs positions (l'application garde les autres où ils sont). Le groupe est séparé : raconte seulement ce que perçoit le personnage qui agit, et n'y fais pas apparaître les autres. L'écran affiche l'étage du personnage qui agit ou dont c'est le tour ([TOUR]).");
     const portes = T.objets.filter(o => o.type === "porte" && vu.has(o.r * T.cols + o.c) && this.trouve(T, o));
+    if (T.etat.breches?.length) lignes.push("Brèches ouvertes dans les murs (on y passe et on y voit) : " + T.etat.breches.slice(-6).map(b => ou(b.c, b.r)).join(" ; "));
     if (portes.length) lignes.push("Portes visibles : " + portes.slice(0, 8).map(o => `${o.nom} (${{ fermee: "fermée", verrouillee: "verrouillée", ouverte: "ouverte" }[this.etatPorte(T, o)]}, ${ou(o.c, o.r)})`).join(" ; "));
     const objets = T.objets.filter(o => !["porte", "passage", "zone"].includes(o.type) && vu.has(o.r * T.cols + o.c));
     const montres = objets.filter(o => this.trouve(T, o)), caches = [...objets.filter(o => !this.trouve(T, o)), ...T.objets.filter(o => o.type === "porte" && !this.trouve(T, o) && cellules.some(p => Math.max(Math.abs(p.c - o.c), Math.abs(p.r - o.r)) <= 6))];
@@ -2548,16 +2649,31 @@ Object.assign(Grille, {
   },
   // Blocs du MJ sur les lieux, lus AVANT les déplacements de la même réponse (une porte crochetée laisse passer)
   blocsLieux(texte, carte, notifications) {
-    const re = /\[(PORTE|DECOUVERTE|LUMIERE|DESAMORCE)\]([\s\S]*?)\[\/\1\]/gi;
+    const re = /\[(PORTE|DECOUVERTE|LUMIERE|DESAMORCE|BRECHE)\]([\s\S]*?)\[\/\1\]/gi;
     let m;
     while ((m = re.exec(texte))) {
       const quoi = m[1].toUpperCase(), c = m[2].trim();
       if (quoi === "PORTE") for (const l of c.split(/[;\n]+/)) { const [n, e] = l.split("|").map(x => (x || "").trim()); const r = n && this.porte(n, e || "ouverte", carte); if (r) notifications.push(`🚪 ${r}`); }
       if (quoi === "DECOUVERTE") for (const n of c.split(/[;\n]+/).map(x => x.trim()).filter(Boolean)) { const r = this.decouvrir(n, carte); if (r) notifications.push(`🔎 Découvert : ${r}`); }
       if (quoi === "LUMIERE") this.lumiere(c, carte);
+      if (quoi === "BRECHE") {
+        const [n, ou] = c.split("|").map(x => (x || "").trim()), b = this.ouvrirBreche(n, ou || "", carte); if (!b) continue;
+        if (b.ok) notifications.push(`🧱 ${b.texte}`);
+        // (refus dit une seule fois par demande du joueur, sinon le MJ et l'application se répondraient sans fin)
+        else if (Partie.d.refusBreche !== (Partie.d.noAction || 0)) { Partie.d.refusBreche = Partie.d.noAction || 0; resultatsCombat.push(b.texte); }
+      }
       if (quoi === "DESAMORCE") for (const n of c.split(/[;\n]+/).map(x => x.trim()).filter(Boolean)) {
         const T = this.terrain(carte), o = T && T.objets.find(o => o.type === "piege" && sansAccentsG(o.nom) === sansAccentsG(n));
         if (o) { (T.etat.desamorces ||= []).push(o.id); (T.etat.trouves ||= []).push(o.id); notifications.push(`🛠️ ${o.nom} désamorcé`); }
+      }
+    }
+    // Le récit défonce un mur après un jet réussi, sans bloc [BRECHE] : l'application ouvre la brèche elle-même
+    if (!/\[BRECHE\]/i.test(texte)) {
+      const act = Partie.d.derniereAction || "", f = (Partie.d.fiches || []).find(x => act.startsWith(sansAccentsG(x.nom) + " :")), recit = sansAccentsG((texte.match(/\[narrateur\][\s\S]*?\[\/narrateur\]/gi) || []).join(" "));
+      if (f && /\b(defonc\w*|cass\w*|abat\w*|perc\w*|demoli\w*|detrui\w*|enfonc\w*|bris\w*|fracass\w*|explos\w*|frapp\w*|trou\w*)\b[^.]*\b(murs?|cloisons?|parois?)\b/.test(act) && this.droitBreche(f.nom)
+        && /\b(murs?|cloisons?|parois?|lattes|briques|pierres)\b[^.]{0,90}\b(cedent?|s'ecroulent?|s'effondrent?|vole en eclats|eventree?|se brise|breche|trou beant)\b|\b(breche|trou beant|ouverture beante)\b[^.]{0,80}\b(passer|passage|laiss|large|mur|cloison|paroi|autre cote)/.test(recit)
+        && !/\b(ne cede pas|tient bon|resiste|a peine entame|minuscule|trop etroite?)\b/.test(recit)) {
+        const b = this.ouvrirBreche(f.nom, act.split(" :").slice(1).join(" "), carte); if (b?.ok) notifications.push(`🧱 ${b.texte}`);
       }
     }
     // Le récit ouvre un passage secret sans bloc [PORTE] : on ouvre la porte secrète fermée la plus proche du groupe
@@ -2610,6 +2726,7 @@ Object.assign(Grille, {
     if (!vis) return null;
     const { T, vu, deja } = vis, e = this.echelle(nom), k = canvas.width / e.W, px = e.cx * k, py = e.cy * k;
     const x = col => (e.pxOx + (col - 1) * e.cx) * k, y = row => (e.pxOy + (row - 1) * e.cy) * k;
+    for (const b of T.etat.breches || []) if (deja[b.r * T.cols + b.c] || deja[b.r2 * T.cols + b.c2]) this.dessinerBreche(c, b, v => x(v + 1), v => y(v + 1), Math.min(px, py));
     // Objets visibles et trouvés
     c.save(); c.textAlign = "center"; c.textBaseline = "middle"; c.font = `${Math.max(12, Math.min(px, py) * 0.7)}px sans-serif`;
     for (const o of T.objets) {

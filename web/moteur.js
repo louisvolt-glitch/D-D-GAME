@@ -1256,6 +1256,15 @@ function retirerObjet(f, objet, essai) {
   if (sac && !(f.sortiDuSac || []).includes(premier)) { if (!essai) (f.sortiDuSac ||= []).push(premier); return fin(objet); }
   return null;
 }
+// « Je donne mon bouclier à Mira » : le MJ raconte le don sans [OBJET], l'objet restait sur la fiche de départ → l'application écrit le bloc
+function donOublie(texte) {
+  const m = !/\[(OBJET|JET)\]/i.test(texte) && String(messageCourant || "").match(/^([^:]{1,40}?)\s*:\s*([\s\S]*)$/), d = Partie.d; if (!m) return texte;
+  const f = ficheParNom(d.fiches || [], m[1].trim()), q = f && sansAccentsMJ(m[2]).toLowerCase().replace(/[’`]/g, "'").match(/^(?:je |j')?(?:lui |te )?(?:donne|passe|tends|remets|confie|prete|offre)\s+(?:(?:mon|ma|mes|le|la|les|l')\s*)?(.{3,50}?)\s+a\s+([^,.;!?]{2,30}?)[ .!]*$/); if (!q) return texte;
+  const b = ficheParNom(d.fiches || [], q[2].trim()); if (!b || b === f || !retirerObjet(f, q[1], true)) return texte;
+  const recit = sansAccentsMJ((texte.match(/\[narrateur\][\s\S]*?\[\/narrateur\]/gi) || []).join(" ")).toLowerCase(), o = lireObjet(q[1]).nom.split(" ")[0];
+  if (!recit.includes(o) || !recit.includes(sansAccentsMJ(b.nom).toLowerCase()) || /\b(refuse|hors de portee|trop loin|impossible|ne peut pas|decline|repousse)\b/.test(recit)) return texte;
+  return `${texte}\n[OBJET] ${f.nom} | - ${q[1]} ; ${b.nom} | + ${q[1]} [/OBJET]`;
+}
 let resultatsCombat = [], jetsCombat = [], fougueCeTour = new Set();
 function extraireSuivi(texte, notifications) {
   const d = Partie.d;
@@ -1285,6 +1294,7 @@ function extraireSuivi(texte, notifications) {
     return "";
   });
   // Achat trop cher : le personnage n'a pas la somme → rien n'est payé, rien n'est reçu (il recevait l'objet et sa bourse tombait à 0)
+  texte = donOublie(texte);
   const tropCher = {};
   { const comptes = {}; for (const m of texte.matchAll(bloc("PO"))) { const [nom, val] = m[1].split("|").map(x => (x || "").trim()), f = ficheParNom(d.fiches, nom || ""), n = parseInt(String(val).replace(/[−–]/, "-").replace(/\s/g, ""), 10); if (f && Number.isFinite(n)) comptes[f.nom] = (comptes[f.nom] || 0) + n; }
     for (const [nom, n] of Object.entries(comptes)) { const f = ficheParNom(d.fiches, nom); if (n < 0 && (+f.po || 0) + n < 0) tropCher[nom] = -n; } }
@@ -1330,7 +1340,8 @@ function extraireSuivi(texte, notifications) {
       if (enleve) {
         const retire = enleve.ligne; notifications.push(`🎒 ${f.nom} : − ${objet}`);
         // Objet durable retiré (confisqué, volé, laissé) : on s'en souvient pour le jour où le récit le rend
-        if (!/potion|fiole|parchemin|ration|antitoxine|torche|flasque|huile|baie|herbe|piece|munition|bougie|craie|eau benite/.test(cle))
+        // (donné à un compagnon dans le même message : ce n'est pas une confiscation, le MJ le « rendait » plus tard en double)
+        if (!elements.some(([g, y]) => g !== f && signeDe(y) > 0 && lireObjet(nu(y)).nom === lireObjet(objet).nom) && !/potion|fiole|parchemin|ration|antitoxine|torche|flasque|huile|baie|herbe|piece|munition|bougie|craie|eau benite/.test(cle))
           d.objetsRetires = [...(d.objetsRetires || []).filter(x => !(x.nom === f.nom && x.objet === retire)), { nom: f.nom, objet: retire, tour: d.tours || 0 }].slice(-30);
       }
     }
@@ -1607,7 +1618,7 @@ function extraireSuivi(texte, notifications) {
     }
     return "";
   });
-  texte = texte.replace(/\[(PORTE|DECOUVERTE|LUMIERE|DESAMORCE)\][\s\S]*?\[\/\1\]/gi, "");   // déjà lus par la grille
+  texte = texte.replace(/\[(PORTE|DECOUVERTE|LUMIERE|DESAMORCE|BRECHE)\][\s\S]*?\[\/\1\]/gi, "");   // déjà lus par la grille
   // [MILIEU] sous l'eau [/MILIEU] / [MILIEU] hors de l'eau [/MILIEU] : règles du combat sous-marin
   texte = texte.replace(/\[MILIEU\]([\s\S]*?)\[\/MILIEU\]/gi, (_, c) => {
     const x = sansAccentsMJ(c);
@@ -1754,7 +1765,7 @@ function lirePositions(texte) {
   return { bloc: true, nomCarte, positions, index: bloc.index };
 }
 
-let suiteApplication = false, joueurAgit = true;
+let suiteApplication = false, joueurAgit = true, messageCourant = "";   // messageCourant : ce à quoi le MJ répond (jets réussis…)
 // Le récit dit que le groupe prend des objets ou de l'or, mais sans bloc [OBJET] / [PO] : on le rappelle au MJ pour sa réponse suivante
 function rappelButin(brute) {
   if (/\[(OBJET|PO|FICHES)\]/i.test(brute)) return;
@@ -2445,7 +2456,7 @@ function consignesCombat() {
 - POTION DE SOINS bue ou versée dans la bouche d'un allié : [POTION] Alma [/POTION] pour elle-même, [POTION] Alma | Brokk [/POTION] pour un autre (ajoute « | grande », « | excellente » ou « | suprême » en dernier si c'en est une). L'application vérifie le sac, retire la potion, lance les dés (2d4 + 2…) et rend les PV : n'écris NI [OBJET] NI [SOINS] pour elle et ne donne aucun chiffre.
 - FORME SAUVAGE du druide : [RESSOURCE] Fane | Forme sauvage | Loup [/RESSOURCE] avec le nom de la bête. L'application vérifie la bête, tient ses PV à part (les dégâts et les soins la touchent d'abord), sa classe d'armure, sa vitesse et ses attaques : demande ensuite [JET] Fane | Attaque : Morsure | +4 | cible [/JET]. Pas de sort sous cette forme. Fin volontaire (action bonus) : [ACTION] Fane | Reprendre sa forme [/ACTION].
 - Épuisement : [EPUISEMENT] Varga | 1 [/EPUISEMENT] (−1 pour en retirer).
-- LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour ; « soleil » si la scène est dehors en plein soleil : l'application gêne alors les créatures sensibles). Quand le groupe se retrouve entièrement sous l'eau (plongée, salle inondée), écris [MILIEU] sous l'eau [/MILIEU], et [MILIEU] hors de l'eau [/MILIEU] quand il en ressort : l'application applique alors les règles du combat sous-marin (feu réduit de moitié, armes inadaptées désavantagées ; sans respiration aquatique, compte le souffle). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
+- LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Mur défoncé : si un personnage veut percer un mur ou une cloison, laisse son pion où il est et demande d'abord un [JET] (Athlétisme ou attaque : bois ou plâtre DD 13 à 15, brique DD 20 ; la pierre épaisse et la roche ne cèdent pas à une arme : il faut du temps avec une pioche, des explosifs ou un sort) ; SEULEMENT si le jet est réussi et que le mur s'ouvre, écris [BRECHE] Nom du personnage | direction (nord, sud, est, ouest) ou salle derrière le mur [/BRECHE] : l'application ouvre un passage de 1,5 m sur la carte. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour ; « soleil » si la scène est dehors en plein soleil : l'application gêne alors les créatures sensibles). Quand le groupe se retrouve entièrement sous l'eau (plongée, salle inondée), écris [MILIEU] sous l'eau [/MILIEU], et [MILIEU] hors de l'eau [/MILIEU] quand il en ressort : l'application applique alors les règles du combat sous-marin (feu réduit de moitié, armes inadaptées désavantagées ; sans respiration aquatique, compte le souffle). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
 - CAPACITÉS DE CLASSE appliquées par l'application : Second souffle ([RESSOURCE] Varga | Second souffle) soigne 1d10 + niveau ; Imposition des mains ([RESSOURCE] Lorien | Imposition des mains | 5 | Varga) soigne la cible ; Inspiration bardique ([RESSOURCE] Lorien | Inspiration bardique | Varga) donne le dé à la cible, ajouté à son prochain jet raté ; Fougue ([RESSOURCE] Varga | Fougue) permet une action de plus ; Souffle draconique ([RESSOURCE] Vyrra | Souffle draconique | Cible 1, Cible 2) : l'application fait les sauvegardes des cibles et applique les dégâts, ne demande AUCUN jet. "attaquesParAction" (Attaque supplémentaire) limite les jets d'attaque d'une action Attaquer. Attaque sournoise : ajoutée automatiquement aux dégâts quand le roublard avait l'avantage ; si c'est grâce à un allié au contact de la cible, écris « sournoise » dans le nom du jet de dégâts. Châtiment divin : écris « + châtiment divin niv. 2 » dans le nom du jet de dégâts du paladin ; l'application dépense l'emplacement et ajoute les dés radiants. Critique amélioré du Champion, Critique brutal du barbare, arts martiaux du moine et style Arme à deux mains sont aussi appliqués.
 - Les bonus d'attaque et les dés de dégâts d'armes sont recalculés par l'application d'après la fiche : nomme l'arme dans le jet (« Attaque à la hache à deux mains »).
 - ARMURE PORTÉE : la CA vient de "armurePortee" et "bouclier" de la fiche, pas de tout l'inventaire. Quand un personnage enfile, retire ou change d'armure (1 à 10 minutes selon l'armure, pas en combat) ou prend / range son bouclier (une action) : [EQUIPER] Varga | Cotte de mailles | bouclier [/EQUIPER], ou « aucune armure », « sans bouclier ». Une armure non maîtrisée donne le désavantage aux attaques et aux jets de Force et de Dextérité, et empêche de lancer des sorts ; une armure lourde sans la Force requise réduit la vitesse de 3 m.
@@ -2795,6 +2806,11 @@ function recitContredit(brute, action) {
 }
 function verifierReponseMJ(brute, action) {
   const contredit = recitContredit(brute, action); if (contredit) return contredit;
+  // Potion absente du sac : corrigé avant que le récit de la gorgée s'affiche
+  if (action && !/^\[|^Résultats des jets/.test(action)) {
+    const b = [...brute.matchAll(/\[POTION\]([\s\S]*?)\[\/POTION\]/gi)].map(m => m[1].split("|").map(x => x.trim())), f = b.length && ficheParNom(Partie.d.fiches || [], b[0][0] || "");
+    if (f && b.every(x => Combat.blocRefuse("POTION", x, f.nom))) return { texte: `${f.nom} n'a AUCUNE potion de soins dans son sac : il ne boit rien et ne donne rien à boire. N'écris pas [POTION], dis simplement qu'il n'en trouve pas ; rien n'est dépensé et c'est toujours à lui de jouer ([TOUR] ${f.nom} [/TOUR]).`, manque: false };
+  }
   const imposee = actionImposee(brute, action);
   if (imposee) return { texte: imposee, manque: false };
   // Sort impossible annoncé au MJ : il a raison de ne pas le lancer
@@ -2982,7 +2998,7 @@ async function jouerTour(prompt, action) {
   if (Partie.d.trame && !dejaFinie && !enCombat()) Partie.d.trame.toursEtape = (Partie.d.trame.toursEtape || 0) + 1;
   // Suite automatique (résultats lancés par l'application) : c'est la continuation du même moment du combat
   suiteApplication = /^\[RÉSULTATS LANCÉS PAR L'APPLICATION/.test(action || "");
-  joueurAgit = aJoue(action);
+  joueurAgit = aJoue(action); messageCourant = String(action || "");
   const res = analyserReponse(brute);
   suiteApplication = false; joueurAgit = true;
   annoncerMorts(res.notifications);
@@ -3008,7 +3024,7 @@ async function jouerTour(prompt, action) {
 }
 
 // ---------- Mémoire longue : chronique et « Précédemment dans… » ----------
-const BLOCS_TECHNIQUES = /\[(SECRET|SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|POTION|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
+const BLOCS_TECHNIQUES = /\[(SECRET|SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|POTION|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|BRECHE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
 const lignesHistorique = () => Partie.d.historique.split("\n").filter(Boolean);
 const toursNonResumes = () => lignesHistorique().slice(Partie.d.chroniqueLignes || 0).filter(l => l.startsWith("MJ:")).length;
 let chroniqueEnCours = null;

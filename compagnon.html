@@ -616,6 +616,17 @@ function htmlCase() {
   const ici = m.pions.find(x => x.k === moi), loin = (x, q) => 1.5 * Math.max(Math.abs(x.c - q.c), Math.abs(x.r - q.r)), quitte = m.des || !ici ? [] : m.pions.filter(x => x.t === "ennemi" && loin(x, ici) <= (x.al || 1.5) && loin(x, choix) > (x.al || 1.5)).map(x => x.n);
   return `${quitte.length ? `<p class="risque">⚠️ Tu t'éloignes de ${esc(quitte.join(", "))} : attaque d'opportunité possible. Pour l'éviter, écris d'abord « je me désengage » (cela prend ton action).</p>` : ""}<div class="legende">${pres.map(x => `<span>${esc(x.n)} : ${x.d <= 1.5 ? "au contact" : metres(x.d)}</span>`).join("")}</div><button class="btn p" data-a="bouger">Aller ici (${metres(choix.m)})</button><button class="btn" data-a="pasbouger">Choisir une autre case</button>`;
 }
+// (même dessin que Grille.dessinerBreche sur la TV)
+function dessinerBreche(x, b, X, Y, pas) {
+    const h = b.c !== b.c2, n = b.cases?.length || 0, cx = X((b.c + b.c2) / 2 - 0.5), cy = Y((b.r + b.r2) / 2 - 0.5), L = pas * 0.46, E = pas * (n ? n / 2 + 0.12 : 0.17);
+    const P = (u, v) => h ? [cx + v, cy + u] : [cx + u, cy + v], a = k => { const s = Math.sin((b.c * 12.9 + b.r * 78.2 + b.c2 * 3.7 + k) * 43.7) * 1e4; return s - Math.floor(s); };
+    x.save(); x.beginPath();
+    for (let i = 0; i <= 6; i++) x.lineTo(...P(-L + 2 * L * i / 6, -E * (0.75 + 0.5 * a(i))));
+    for (let i = 6; i >= 0; i--) x.lineTo(...P(-L + 2 * L * i / 6, E * (0.75 + 0.5 * a(i + 9))));
+    x.closePath(); x.fillStyle = "#a98f66"; x.fill(); x.strokeStyle = "#3a2c1c"; x.lineWidth = Math.max(1, pas * 0.05); x.stroke();
+    for (let i = 0; i < 9; i++) { const [px, py] = P((a(i + 20) * 2 - 1) * L, (a(i + 40) * 2 - 1) * (E + pas * 0.16)); x.beginPath(); x.arc(px, py, pas * (0.03 + 0.045 * a(i + 60)), 0, 7); x.fillStyle = i % 2 ? "#7d6f5c" : "#5b5044"; x.fill(); }
+    x.restore();
+}
 function dessinerPlan() {
   const cv = $("plan"), m = etat.carte; if (!cv || !m) return;
   if (image?.src0 !== m.img) { if (!/^assets\/cartes\/[\w-]+\.(jpg|png|webp)$/.test(m.img)) return; image = new Image(); image.src0 = m.img; image.onload = dessinerPlan; image.src = m.img; }
@@ -623,6 +634,7 @@ function dessinerPlan() {
   cv.width = Math.round(L); cv.height = Math.round(pas * nr); x.fillStyle = "#0b0806"; x.fillRect(0, 0, cv.width, cv.height);
   const X = c => (c - w.c0) * pas, Y = r => (r - w.r0) * pas;
   if (image.complete && image.naturalWidth) x.drawImage(image, m.ox + (w.c0 - 1) * m.cx, m.oy + (w.r0 - 1) * m.cy, nc * m.cx, nr * m.cy, 0, 0, cv.width, cv.height);
+  for (const b of m.br || []) dessinerBreche(x, b, v => X(v + 1), v => Y(v + 1), pas);
   if (m.vue) for (let i = 0; i < m.vue.length; i++) if (m.vue[i] !== "2") { x.fillStyle = m.vue[i] === "1" ? "rgba(8,5,3,.5)" : "#0b0806"; x.fillRect(X(w.c0 + i % nc) - .5, Y(w.r0 + (i / nc | 0)) - .5, pas + 1, pas + 1); }
   const cases = m.k === moi && demande() && !zone ? lireCases() : new Map(), zv = zoneVue();
   if (zv && !zv.pb) for (const t of (zv.cases || "").split(";").filter(Boolean)) { const [c, r] = t.split(",").map(Number); x.fillStyle = "rgba(255,120,30,.42)"; x.fillRect(X(c), Y(r), pas, pas); }
