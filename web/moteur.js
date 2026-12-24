@@ -1336,6 +1336,7 @@ function extraireSuivi(texte, notifications) {
       if (!long) { if (classesDeFiche(f).some(x => x.id === "occultiste")) { const p = f.emplacements; f.emplacements = String(p || "").replace(/pacte[^·]*$/i, ""); normaliserEmplacements(f); } continue; }
       // Repos long : il faut au moins 1 PV au début du repos
       if ((f.pv ?? 0) <= 0) { notifications.push(`🌙 ${f.nom} n'avait pas 1 PV : pas de bénéfice du repos long`); continue; }
+      if (f.forme) notifications.push(`🐾 ${Combat.finForme(f)}`);
       f.pv = f.pvMax; f.pvTemp = 0;
       const dv = String(f.desVie || "").match(/(\d+)\s*\/\s*(\d+)/);
       if (dv) f.desVie = f.desVie.replace(/^(\s*)\d+/, `$1${Math.min(+dv[2], +dv[1] + Math.max(1, Math.floor(+dv[2] / 2)))}`);
@@ -1493,11 +1494,20 @@ function extraireSuivi(texte, notifications) {
       const r = Combat.utiliserRessource(pj, nom, nombre, qui2);
       if (r.ok && soigne) { soigne.pv = pvAvant; soinsFaits.splice(dejaSoigne, 1); r.texte = r.texte.replace(/ ; [^;]*$/, ` ; soin déjà compté par [SOINS] (${soigne.nom} : ${soigne.pv} PV)`); }
       if (r.ok && /fougue/i.test(nom)) { fougueCeTour.add(sansAccentsMJ(pj.nom)); const tp = Combat.tourEnCours(pj.nom); if (tp) tp.actionsMax = 2; }
-      if (r.ok && /second souffle|^rage|ruse/i.test(sansAccentsMJ(nom))) Combat.utiliserAction(pj.nom, "bonus");
+      if (r.ok && /\bki\b/i.test(nom)) {
+        Combat.ki = pj.nom;
+        // Déluge de coups : deux attaques à mains nues en action bonus (la quatrième attaque du tour était refusée)
+        const tk = Combat.tourEnCours(pj.nom);
+        if (tk && /deluge/.test(sansAccentsMJ(`${Partie.d.derniereAction || ""} ${texte}`))) { tk.bonus = true; tk.deluge = true; }
+      }
+      // Métamagie « Sort accéléré » : le sort prend l'action bonus, pas l'action
+      if (r.ok && /sorcellerie/i.test(nom) && /acceler/.test(sansAccentsMJ(`${Partie.d.derniereAction || ""} ${texte}`))) Combat.accelere = pj.nom;
+      if (r.ok && /forme (sauvage|animale)/i.test(nom)) { if (pj.forme) Combat.utiliserAction(pj.nom, Combat.aCapacite(pj, /cercle de la lune|combat sauvage/) ? "bonus" : "action"); resultatsCombat.push(r.texte); }
+      if (r.ok && /second souffle|^rage|ruse|inspiration bardique/i.test(sansAccentsMJ(nom))) Combat.utiliserAction(pj.nom, "bonus");
       // Souffle draconique : c'est l'action du tour, et le MJ doit raconter les sauvegardes et les dégâts calculés
       if (r.ok && /souffle draconique/i.test(nom)) { Combat.utiliserAction(pj.nom, "action"); resultatsCombat.push(r.texte); }
       // Imposition des mains, Conduit divin : ils prennent l'action du tour (pas d'attaque ensuite)
-      else if (r.ok && /imposition des mains|canalisation divine|conduit divin/i.test(nom)) Combat.utiliserAction(pj.nom, "action");
+      else if (r.ok && /imposition des mains|canalisation divine|conduit divin/i.test(nom)) { Combat.utiliserAction(pj.nom, "action"); if (!/imposition/i.test(nom)) Combat.canalisation = pj.nom; }
       if (r.ok) notifications.push(`🔋 ${r.texte}`); else resultatsCombat.push(r.texte + ". Raconte que ce n'est pas possible et laisse le joueur choisir une autre action.");
     }
     return "";
@@ -1543,7 +1553,7 @@ function extraireSuivi(texte, notifications) {
 
   texte = texte.replace(/\[(JS|ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi, (_, quoi, c) => {
     const q = quoi.toUpperCase();
-    if (q === "ACTION") { for (const l of c.split(/[;\n]+/).filter(x => x.trim())) { const r = Combat.actionSpeciale(l); resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); } return ""; }
+    if (q === "ACTION") { for (const l of c.split(/[;\n]+/).filter(x => x.trim())) { const r = Combat.actionSpeciale(l); if (r.texte) resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); } return ""; }
     if (q === "BOUSCULER") { const r = Combat.bousculer(c); resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); return ""; }
     if (q === "SORT") { const r = Combat.lancerSort(c); resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); return ""; }
     if (q === "JS") { Combat.sauvegardes(c).forEach(x => resultatsCombat.push(x.texte)); return ""; }
@@ -1732,13 +1742,31 @@ function decorDevine(texte) {
 // Le MJ écrit souvent [TOUR] Brokk alors que trois gobelins devaient encore jouer. Le croire sur parole décalait tout :
 // round, fins de tour, et le message suivant annonçait le mauvais personnage. Le tour reste donc au dernier ennemi qui a agi.
 const peutJouer = n => {
-  const horsJeu = t => /inconscient|paralys|etourdi|neutralis|petrifi|endormi|rendu|surpris|stable|mort|prisonnier/i.test(sansAccentsMJ(t));
+  const horsJeu = t => /inconscient|paralys|etourdi|neutralis|petrifi|endormi|rendu|surpris|stable|mort|prisonnier|renvoye/i.test(sansAccentsMJ(t));
   const c = Combat.trouver(n) || ficheParNom(Partie.d.fiches || [], n);
   return !!c && (c.pv ?? 1) > 0 && !(c.etats || []).some(horsJeu);
 };
 function arbitrerTour(brute, ordre, tourDe) {
   const ancien = Partie.d.dernier?.aides?.tour || "", net = sansAccentsMJ;
   if (!ordre || !tourDe || !ancien || net(tourDe) === net(ancien)) return null;
+  // Le personnage qui joue a encore une attaque et un ennemi à sa portée : son tour n'est pas fini, même si le MJ passe au suivant
+  const tp = Partie.d.tourPJ;
+  if (tp && !tp.fini && net(tp.nom) === net(ancien) && peutJouer(tp.nom)) {
+    const siens = [...brute.matchAll(/\[(JET|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi)].filter(m => net(m[2].split("|")[0].trim()) === net(tp.nom) && (m[1] === "BOUSCULER" || /empoign/.test(net(m[2])) || m[1] === "JET" && /attaque/.test(net(m[2])) && !/opportunit/.test(net(m[2])))).length;
+    const par = Combat.parAction(tp.nom), n = (tp.attaques || 0) + siens, reste = n % par ? par - n % par : 0;
+    const proche = Math.min(99, ...Combat.vivants().map(e => Grille.entre(tp.nom, e.nom) ?? 1.5));
+    if (reste && !tp.autres && proche <= 1.6 + (Grille.resteDeplacement(tp.nom) || 0)) return { garde: true, tour: ancien, demande: tourDe, reste };
+    // Son dé d'attaque est demandé dans ce même message : son tour continue au moins jusqu'au résultat (l'attaque était perdue)
+    if (siens) return { garde: true, tour: ancien, demande: tourDe, reste: -1 };
+    // Il n'a utilisé que son action bonus (Rage, Second souffle, inspiration, sort bonus…) : il lui reste son action
+    const blocsDe = type => [...brute.matchAll(new RegExp(`\\[${type}\\]([\\s\\S]*?)\\[\\/${type}\\]`, "gi"))].map(m => m[1].split("|").map(x => x.trim())).filter(b => net(b[0] || "") === net(tp.nom));
+    const sorts = blocsDe("SORT"), acts = blocsDe("ACTION"), res = blocsDe("RESSOURCE");
+    const bonusSeul = !siens && !tp.autres && !(tp.attaques || 0) && !blocsDe("JET").length && !/\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "")
+      && sorts.every(b => /bonus/.test(net(Combat.sort(b[1])?.temps || ""))) && acts.every(b => /forme/.test(net(b[1] || "")))
+      && (sorts.length || acts.length || res.some(b => /^rage|second souffle|inspiration/.test(net(b[1] || ""))))
+      && res.every(b => /^rage|second souffle|inspiration/.test(net(b[1] || "")));
+    if (bonusSeul) return { garde: true, tour: ancien, demande: tourDe, reste: 0 };
+  }
   const noms = ordre.map(x => x.nom), i = noms.findIndex(n => net(n) === net(ancien)), j = noms.findIndex(n => net(n) === net(tourDe));
   if (i < 0 || j < 0) return null;
   const passes = []; for (let k = (i + 1) % noms.length; k !== j; k = (k + 1) % noms.length) passes.push(noms[k]);
@@ -1763,7 +1791,7 @@ function analyserReponse(brute) {
   brute = brute.replace(/\[SECRET\]([\s\S]*?)\[\/SECRET\]/gi, (_, c) => { const [n, ...t] = c.split("|"), x = Telephones.secret(n.trim(), t.join("|").trim()); if (x) notifications.push(x); return ""; }).replace(/\[SECRET\][^\n]*/gi, "");
   rappelButin(brute); rappelConfisques(brute); rappelRepos(brute); rappelCarte(brute);
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
-  resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set(); if (typeof Combat.viderCoups === "function") Combat.viderCoups();
+  Combat.canalisation = null; Combat.ki = null; Combat.accelere = null; resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set(); if (typeof Combat.viderCoups === "function") Combat.viderCoups();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
   let tourDe = (brute.match(/\[TOUR\]([\s\S]*?)\[\/TOUR\]/i) || [])[1]?.trim() || "";
   const ordre = Combat.ordreInitiative(), saut = arbitrerTour(brute, ordre, tourDe);
@@ -1913,7 +1941,11 @@ function analyserReponse(brute) {
     }
   }
   // Tours sautés (voir arbitrerTour) : on demande au MJ de les faire jouer, dans l'ordre. Ceux que ce message a mis hors de combat ne comptent plus.
-  if (saut) {
+  if (saut?.garde && saut.reste < 0) { /* attend simplement le dé */ }
+  else if (saut?.garde) {
+    notifications.push(saut.reste ? `⚔️ ${tourDe} peut encore faire ${saut.reste} attaque${saut.reste > 1 ? "s" : ""} (sinon : « Finir mon tour »)` : `⚔️ ${tourDe} a encore son action (sinon : « Finir mon tour »)`);
+    Partie.d.noteMJ = [Partie.d.noteMJ, `${tourDe} avait encore ${saut.reste ? `${saut.reste} attaque(s)` : "son action"} : l'application lui a laissé son tour. Attends sa décision.`].filter(Boolean).join(" ");
+  } else if (saut) {
     const reste = saut.sautes.filter(peutJouer);
     if (!reste.length) { tourDe = saut.demande; aides.tour = tourDe; }
     else if (ordreFin) { Partie.d.dernierSaut = saut.cle; resultatsCombat.push(consigneSaut(reste, saut)); }
@@ -2218,6 +2250,7 @@ function consignesCombat() {
 - CAPACITÉS LIMITÉES : les capacités « (N/Day) » ou « (N/jour) » et les sorts des monstres sont comptés par l'application. Pour un sort de monstre : [CAPACITE] Prêtresse sahuagin 1 | Hold Person | Varga [/CAPACITE] (nom du sort tel que dans son profil, ou en français) ; l'application refuse un sort épuisé ou inconnu, décompte ses emplacements et applique elle-même l'effet des sorts du SRD (sauvegardes des personnages ciblés, attaque de sort, état, concentration) : mets toujours les cibles en 3e champ. Pour un sort hors du SRD, applique l'effet toi-même ([JS], [DEGATS], [ETAT]).
 - RÉACTIONS : chaque créature n'a qu'UNE réaction par round (attaque d'opportunité, Bouclier, Contresort, Parade…). L'application la décompte pour les personnages et les monstres et refuse une seconde réaction.
 - BOUSCULER : pour jeter une créature à terre ou la repousser de 1,5 m, n'invente pas le résultat : [BOUSCULER] Attaquant | Cible | à terre (ou repousser) [/BOUSCULER]. L'application fait l'opposition Athlétisme contre Athlétisme ou Acrobaties et applique le résultat (un personnage qui bouscule lance son dé).
+- SE DÉSENGAGER, FONCER : [ACTION] Varga | Se désengager [/ACTION], [ACTION] Varga | Foncer [/ACTION] (l'application prend l'action bonus pour la Ruse d'un roublard). SE CACHER : [JET] Varga | Discrétion | +bonus | DD [/JET], puis, si c'est réussi, [ETAT] Varga | +Caché [/ETAT] (avantage à sa prochaine attaque ; l'application retire l'état après). ACTION PRÉPARÉE (« j'attends que l'ogre approche et je le frappe », « dès qu'il bouge, je tire ») : [ACTION] Varga | Préparer | frapper l'ogre s'il approche [/ACTION], aucun jet tout de suite, puis passe au combattant suivant ; quand cela arrive, il agit avec sa réaction.
 - EMPOIGNER, ESQUIVER, AIDER, SE LIBÉRER : [ACTION] Varga | Esquiver [/ACTION] ; [ACTION] Varga | Aider | Lorien [/ACTION] ; [ACTION] Varga | Empoigner | Gobelin 1 [/ACTION] ; [ACTION] Varga | Se libérer [/ACTION] (les monstres aussi). L'application fait les oppositions, applique Esquive (désavantage aux attaques contre lui, avantage aux sauvegardes de Dextérité, jusqu'au début de son prochain tour), Aidé (avantage à la prochaine attaque) et Agrippé (vitesse 0, prend fin si celui qui agrippe est neutralisé).
 - DURÉES ET CONCENTRATION : l'application suit la concentration des personnages ET des monstres (sauvegarde de Constitution quand ils sont blessés), met fin aux effets d'un sort quand la concentration est rompue, et lance les sauvegardes répétées « à la fin de chacun de ses tours » (boutons 🎲 pour les personnages). Pour un état qui dure, écris sa durée entre parenthèses, sans virgule : [ETAT] Varga | +Effrayé (fin du prochain tour de Gobelin 1) [/ETAT], +Paralysé (sauvegarde Sagesse DD 13), +Empoisonné (1 minute). Ne retire pas toi-même ces états : regarde [EFFETS EN COURS].
 - OBSCURITÉ : dans une zone sombre de la carte, au-delà de la lumière du groupe (12 m autour des personnages), une créature n'est visible que dans le rayon de vision dans le noir de celui qui regarde ; l'application en tire le désavantage (cible dans le noir) ou l'avantage (attaquant caché dans le noir).
@@ -2225,6 +2258,9 @@ function consignesCombat() {
 - Autres dégâts (sort à sauvegarde, chute, piège…), aux ennemis comme aux personnages joueurs : [DEGATS] Gobelin 1 | 8 | feu ; Varga | 5 | contondants [/DEGATS]. Soins : [SOINS] Lorien | 7 [/SOINS]. PV temporaires : [PVTEMP] Varga | 8 [/PVTEMP]. N'utilise plus [PV] que pour corriger une erreur : l'application gère les PV temporaires, les résistances, l'inconscience et les jets contre la mort.
 - États (à terre, aveuglé, empoisonné, entravé, paralysé, étourdi, inconscient, invisible, effrayé, agrippé, charmé…) : [ETAT] Varga | +À terre ; Gobelin 2 | -Aveuglé [/ETAT]. L'application en tire l'avantage, le désavantage, les échecs automatiques et les coups critiques automatiques : n'écris pas toi-même « avec avantage » quand il vient d'un état.
 - Ressources de classe (Rage, Second souffle, Fougue, points de ki, Imposition des mains, Inspiration bardique, Canalisation divine, Forme sauvage, points de sorcellerie, Souffle draconique…) : à chaque utilisation, [RESSOURCE] Varga | Rage [/RESSOURCE] (avec « | 5 » pour 5 points). L'application refuse si la ressource est épuisée ; les restants sont dans "ressources" des fiches.
+- KI du moine : Défense patiente = [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis [ACTION] Shen | Esquiver [/ACTION] ; Pas du vent = la même chose avec Se désengager ou Foncer (action bonus : il garde son action). Déluge de coups (après l'action Attaquer) = [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis deux [JET] Shen | Attaque à mains nues (déluge de coups) | +bonus | cible [/JET].
+- FRAPPE ÉTOURDISSANTE du moine : seulement après un coup qui a touché, [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis [JS] cible | Constitution | DD [/JS] ; l'application calcule le DD et pose l'état Étourdi.
+- FORME SAUVAGE du druide : [RESSOURCE] Fane | Forme sauvage | Loup [/RESSOURCE] avec le nom de la bête. L'application vérifie la bête, tient ses PV à part (les dégâts et les soins la touchent d'abord), sa classe d'armure, sa vitesse et ses attaques : demande ensuite [JET] Fane | Attaque : Morsure | +4 | cible [/JET]. Pas de sort sous cette forme. Fin volontaire (action bonus) : [ACTION] Fane | Reprendre sa forme [/ACTION].
 - Épuisement : [EPUISEMENT] Varga | 1 [/EPUISEMENT] (−1 pour en retirer).
 - LIEUX (cartes dont l'application connaît la disposition) : le bloc [LIEUX] te dit ce que le groupe voit (portes, objets, terrain) et ce qui est CACHÉ. Les murs, les portes verrouillées, le vide et les dénivelés bloquent les déplacements ; l'application fait contourner les obstacles, compte le terrain difficile double, ouvre les portes non verrouillées au passage, déclenche les pièges et applique les chutes. Une porte change d'état avec [PORTE] Porte 2 | ouverte [/PORTE] (ou fermée, verrouillée ; écris-le AVANT de déplacer le pion qui passe). Les joueurs ne voient sur la carte que ce que ton récit leur fait découvrir : quand un personnage trouve ou remarque un objet de la carte (indice, coffre, trésor, piège repéré, porte secrète), même s'il n'était pas caché, écris [DECOUVERTE] Coffre piégé [/DECOUVERTE] avec son nom exact ; sinon il n'apparaît pas. Une porte qu'un personnage essaie et trouve verrouillée : [PORTE] Porte 2 | verrouillée [/PORTE]. Un piège désamorcé : [DESAMORCE] Fosse [/DESAMORCE]. Pour la nuit ou une torche éteinte : [LUMIERE] sombre [/LUMIERE] (ou jour). Quand le groupe se retrouve entièrement sous l'eau (plongée, salle inondée), écris [MILIEU] sous l'eau [/MILIEU], et [MILIEU] hors de l'eau [/MILIEU] quand il en ressort : l'application applique alors les règles du combat sous-marin (feu réduit de moitié, armes inadaptées désavantagées ; sans respiration aquatique, compte le souffle). Un combattant hors de vue du groupe n'est pas visible : ne le décris pas. Les attaques et les sorts exigent une ligne de vue ; un obstacle bas entre l'attaquant et la cible donne un demi-abri (+2 CA).
 - CAPACITÉS DE CLASSE appliquées par l'application : Second souffle ([RESSOURCE] Varga | Second souffle) soigne 1d10 + niveau ; Imposition des mains ([RESSOURCE] Lorien | Imposition des mains | 5 | Varga) soigne la cible ; Inspiration bardique ([RESSOURCE] Lorien | Inspiration bardique | Varga) donne le dé à la cible, ajouté à son prochain jet raté ; Fougue ([RESSOURCE] Varga | Fougue) permet une action de plus ; Souffle draconique ([RESSOURCE] Vyrra | Souffle draconique | Cible 1, Cible 2) : l'application fait les sauvegardes des cibles et applique les dégâts, ne demande AUCUN jet. "attaquesParAction" (Attaque supplémentaire) limite les jets d'attaque d'une action Attaquer. Attaque sournoise : ajoutée automatiquement aux dégâts quand le roublard avait l'avantage ; si c'est grâce à un allié au contact de la cible, écris « sournoise » dans le nom du jet de dégâts. Châtiment divin : écris « + châtiment divin niv. 2 » dans le nom du jet de dégâts du paladin ; l'application dépense l'emplacement et ajoute les dés radiants. Critique amélioré du Champion, Critique brutal du barbare, arts martiaux du moine et style Arme à deux mains sont aussi appliqués.
@@ -2422,7 +2458,7 @@ function avecEtat(prompt) {
   const chute = aTerre.length && !groupeATerre ? `\n[À TERRE MAIS VIVANTS] ${aTerre.map(f => `${f.nom} (0 PV, ${(f.etats || []).some(e => /stable/i.test(e)) ? "stable" : `inconscient, ${f.jetsMort?.succes || 0} succès et ${f.jetsMort?.echecs || 0} échecs contre la mort`})`).join(", ")} : pas mort. L'application s'occupe des jets contre la mort.` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
   const milieu = Partie.d.sousLEau ? "\nMILIEU : le groupe est SOUS L'EAU (règles du combat sous-marin appliquées par l'application). Écris [MILIEU] hors de l'eau [/MILIEU] dès qu'il en sort." : "";
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depTel}${zoneTel}${secretsMJ}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depTel}${zoneTel}${sortImpossible()}${secretsMJ}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Relecture : mots anglais glissés dans le récit ----------
@@ -2503,7 +2539,19 @@ function sortAnnonce(f, texte) {
   const noms = [...(f.sorts || []), ...(f.sortsPrepares || [])].map(nomSort).filter(Boolean), droit = x => sansAccentsMJ(x).replace(/’/g, "'"), td = droit(t);
   // Nom d'un seul mot (Amis, Lumière, Bouclier, Soins…) : il faut aussi que le joueur parle de lancer un sort
   const incante = /\b(lanc\w*|incant\w*|jett?e\w*|sorts?|utilis\w*|invoqu\w*|canalis\w*)\b/.test(td);
+  // (« Pas brumeux » dit par le joueur, « Foulée brumeuse » sur sa fiche : c'est le même sort)
+  for (const n of [...noms]) for (const a of aliasDuSort(n)) if (td.includes(droit(a)) && (/[ ']/.test(droit(a)) || incante)) return n;
   return noms.sort((a, b) => b.length - a.length).find(n => { const d = droit(n); return td.includes(d) && (/[ ']/.test(d) || incante || td.startsWith(d)); }) || null;
+}
+// Sort annoncé par le joueur alors qu'il n'a plus d'emplacement : le MJ le sait AVANT de raconter (il décrivait la détonation, puis l'application refusait le sort)
+function sortImpossible() {
+  try {
+    const a = acteurDe(Partie.d.derniereAction || ""), n = a && sortAnnonce(a.f, a.texte), s = n && Combat.sort(n);
+    if (!s || !s.niveau) return "";
+    const e = Combat.lireEmplacements(a.f), libre = Object.entries(e.niveaux).some(([k, x]) => +k >= s.niveau && x.reste > 0) || e.pacte?.reste > 0 && (e.pacte.niveau ?? 9) >= s.niveau;
+    const pourquoi = a.f.forme ? `est en forme sauvage (${a.f.forme.nom})` : !libre && !/rituel/.test(sansAccentsMJ(a.texte)) ? `n'a plus d'emplacement de niveau ${s.niveau} ou plus (${a.f.emplacements || "aucun"})` : "";
+    return pourquoi ? `\n[SORT IMPOSSIBLE] ${a.f.nom} ${pourquoi} : ${s.nom} ne peut PAS être lancé. Ne raconte aucun effet, aucun essai raté : dis-le simplement et laisse-lui son tour pour choisir autre chose.` : "";
+  } catch { return ""; }
 }
 // Un personnage joueur attaque ou lance un sort alors que son joueur ne l'a pas demandé (« Rosie observe » → le MJ la fait tirer)
 function actionImposee(brute, action) {
@@ -2517,14 +2565,22 @@ function actionImposee(brute, action) {
     const libelle = sansAccentsMJ(b.slice(1).join(" "));
     const offensif = type === "SORT" ? !reactif.test(sansAccentsMJ(b[1] || "")) : /\b(attaque|tir|frappe)\b/.test(libelle) && !reactif.test(libelle);
     if (!offensif) continue;
-    const demande = MOTS_ATTAQUE.test(t) || !!sortAnnonce(pj, action) || /\b(lance|incante|jette un sort|sort)\b/.test(t) || /combat continue|on se bat|au combat/.test(t);
+    // « Je bénis le groupe », « je stabilise Brokk » : le verbe dit déjà quel sort est lancé
+    const verbe = type === "SORT" && (sansAccentsMJ(b[1] || "").match(/[a-z]{4,}/g) || []).some(m => new RegExp(`\\b${m.slice(0, 4)}`).test(t))
+      || type === "SORT" && /\b(soign|gueri|beni|stabilis|invoqu|proteg|maudi|enchant|teleport|enflamm|brul|charm|endor|illumin|detect|identifi|envol|magie|magique|pri[es]\b|repouss|ranim|ressuscit)/.test(t);
+    const demande = verbe || MOTS_ATTAQUE.test(t) || !!sortAnnonce(pj, action) || /\b(lance|incante|jette un sort|sort)\b/.test(t) || /combat continue|on se bat|au combat/.test(t)
+      // « Je jette le gobelin sur l'ogre », « je mords », « je balance ma chaise »
+      || type === "JET" && /\b(jet(te|er|ons)|projet\w*|balanc\w*|envoi\w*|mord\w*|griff\w*|charg\w*|fonce\w*|bond\w*|saute\w* sur|ecras\w*|egorg\w*|tranch\w*|coup\w*|plant\w*|enfonc\w*|achev\w*|tu[ee]r?|elimin\w*|massacr\w*|lache\w*|pique\w*|harponn\w*|etrangl\w*|opportunite)\b/.test(t);
     if (!demande) return `${pj.nom} ${type === "SORT" ? "lance un sort" : "attaque"} alors que son joueur ne l'a pas demandé (« ${action.slice(0, 140)} »). Ne fais JAMAIS agir un personnage joueur de toi-même : raconte ce qui arrive et ce que font les ennemis (ils peuvent l'attaquer, donner l'alerte…), puis demande au joueur ce que fait ${pj.nom}.`;
   }
   return null;
 }
+const actionPreparee = t => /\b(j ?'?attends (que|qu|le moment)|je (me tiens|suis|reste) pret|je (me )?prepare a|je prepare (une |mon |ma )?(action|attaque|fleche|sort|tir)|des qu[e' ]|aussitot qu[e' ]|au moment ou|s'?il (s'?approche|bouge|attaque|avance|vient)|si (un|une|l'?|le|la|quelqu'?un)\b.{0,40}\b(approche|bouge|attaque|avance|sort|entre|passe))/.test(t);
 function verifierReponseMJ(brute, action) {
   const imposee = actionImposee(brute, action);
   if (imposee) return { texte: imposee, manque: false };
+  // Sort impossible annoncé au MJ : il a raison de ne pas le lancer
+  if (sortImpossible()) return null;
   if (!Combat.vivants().length || !action || /^\[|^Résultats des jets/.test(action)) return null;
   const a = acteurDe(action);
   if (!a || (a.f.pv ?? 1) <= 0) return null;
@@ -2548,6 +2604,8 @@ function verifierReponseMJ(brute, action) {
   // 2. Attaque ou sort annoncé sans le bloc qui le résout
   const t = sansAccentsMJ(a.texte), sort = sortAnnonce(a.f, a.texte);
   const attaque = !sort && MOTS_ATTAQUE.test(t) && !/\b(sans attaquer|n.attaque pas|ne (le |la )?frappe pas)\b/.test(t);
+  // « J'attends que l'ogre approche et je le frappe », « dès qu'il bouge, je tire » : action préparée, rien à résoudre maintenant
+  if (actionPreparee(t)) return problemes.length ? { texte: problemes.join(" "), acteur: a, sort, attaque: false, manque: false } : null;
   const refus = /impossible|hors de (portee|vue)|trop loin|ne (le |la |les )?voit pas|pas de ligne de vue|n.a plus d.emplacement|deja utilise/.test(recit);
   const tp = Combat.tourEnCours(nom), plusDAction = tp && Combat.actionsUtilisees(tp) >= (tp.actionsMax || 1) && (tp.bonus || !Combat.attaqueBonusPossible(nom));
   if ((attaque || sort) && !refus && !plusDAction && !deLui(jets) && !deLui(sorts) && !deLui(actions) && !deLui(capas))
@@ -2688,6 +2746,8 @@ async function jouerTour(prompt, action) {
   if (controle) {
     try {
       const b2 = await demanderIA(avecEtat(prompt) + `\n[CORRECTION DEMANDÉE PAR L'APPLICATION] Ta première réponse à ce message avait une erreur : ${controle.texte} Réécris ENTIÈREMENT ta réponse, corrigée, avec le même format et tous les blocs nécessaires.`);
+      // Correction vide ou coupée (réseau, filtre de Gemini) : on garde la première réponse au lieu d'un écran vide
+      if (String(b2 || "").replace(/\s/g, "").length < 20) throw new Error("correction vide");
       const c2 = verifierReponseMJ(b2, action);
       brute = b2;
       if (c2?.manque) brute += jetAjoute(c2);

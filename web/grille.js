@@ -515,6 +515,9 @@ const Grille = {
   vitesse(nom) {
     const f = ficheParNom(Partie.d.fiches || [], nom);
     if (f) {
+      const bete = beteDe(f);
+      if (bete) return (f.epuisement || 0) >= 5 || (f.etats || []).some(e => /entrav|agripp|paralys|petrifi|etourdi|inconscient|neutralis/.test(sansAccentsG(e))) ? 0
+        : Math.max(0, ...[...String(bete.vitesse || "9 m").matchAll(/(\d+(?:,\d+)?)\s*m/g)].slice(0, /vol/.test(bete.vitesse || "") ? 9 : 1).map(x => parseFloat(x[1].replace(",", ".")))) || 9;
       let v = parseFloat(String(f.vitesse || "").replace(",", ".")) || (estPetitPeuple(f.peuple) ? 7.5 : /elfe (des bois|sylvestre)/.test(sansAccentsG(f.peuple || "")) ? 10.5 : 9);
       if ((f.capacites || []).some(c => /^don\s*[—:-]\s*mobile\b/i.test(c))) v += 3;
       const barbare = classesDeFiche(f).find(c => c.id === "barbare"), moine = classesDeFiche(f).find(c => c.id === "moine");
@@ -703,7 +706,7 @@ const Grille = {
       const v = enCombat ? this.vitesse(p.nom) : null;
       if (v != null) {
         // Foncer (action) double le déplacement
-        const fonce = /\b(fonce|foncer|se rue|court|sprint|cours)/.test(phrase);
+        const fonce = /\b(fonce|foncer|se rue|court|sprint|cours)/.test(phrase) || this.aFonce(p.nom);
         const max = v * (fonce ? 2 : 1), deja = budgets[k] || 0;
         if (deja + d > max + 0.01) {
           const reste = Math.max(0, max - deja);
@@ -794,7 +797,7 @@ const Grille = {
       }
       if (!enCombat) continue;
       // Attaque d'opportunité : il quitte l'allonge d'un ennemi qui a encore sa réaction (sauf s'il se désengage)
-      if (!parcouru || new RegExp(`${prenom}[^.]{0,80}desengag`).test(t)) continue;
+      if (!parcouru || new RegExp(`${prenom}[^.]{0,80}desengag`).test(t) || Telephones.desengage(p.nom)) continue;
       for (const h of this.hostiles(p.nom, avant.positions)) {
         const hp = this.pion(h.nom, positions) || h;
         const allonge = this.allonge(h.nom);
@@ -806,8 +809,8 @@ const Grille = {
         if (f && ((f.pv ?? 1) <= 0 || (f.etats || []).some(e => /inconscient|paralys|etourdi|neutralis|petrifi|^mort/.test(sansAccentsG(e))))) { delete reactions[kh]; continue; }
         if (f) {
           // Le joueur lance son attaque d'opportunité
-          const arme = (f.inventaire || []).map(o => calculerAttaque(f, `Attaque à ${o}`)).find(c => c && !c.distance && !c.sort);
-          if (arme) res.jets.push({ perso: f.nom, nom: `Attaque d'opportunité (réaction) à ${arme.arme}`, expr: signe(arme.attaque), cible: p.nom });
+          const arme = (f.inventaire || []).concat("mains nues").map(o => calculerAttaque(f, `Attaque à ${o}`)).find(c => c && !c.distance && !c.sort);
+          if (arme) res.jets.push({ perso: f.nom, nom: `Attaque d'opportunité (réaction) : ${arme.arme}`, expr: signe(arme.attaque), cible: p.nom });
           notes.push(`${p.nom} quitte l'allonge de ${f.nom} : attaque d'opportunité`);
         } else {
           const e = Combat.trouver(h.nom), m = Combat.modele(e.modele) || {};
@@ -1337,8 +1340,10 @@ Object.assign(Grille, {
   // ---------- Tour d'un personnage : déplacement restant et portées, en surbrillance sur la carte ----------
   surbrillanceActive() { return !window.masquerTourPJ && (typeof Reglages === "undefined" || Reglages.lire().portees !== false); },
   // Mètres de déplacement qui restent ce round (vitesse moins ce qui a déjà été parcouru)
+  // Action Foncer déjà prise ce tour-ci : déplacement doublé
+  aFonce(nom) { const d = Partie.d.fonce; return !!d && d.nom === nom && d.round === (Partie.d.round || 0) && d.combat === (Partie.d.combatNo || 0) && !!Combat.vivants().length; },
   resteDeplacement(nom) {
-    const v = this.vitesse(nom);
+    const v0 = this.vitesse(nom), v = v0 == null ? null : v0 * (this.aFonce(nom) ? 2 : 1);
     if (v == null) return 0;
     const deja = Partie.d.mouvementsRound === (Partie.d.round || 0) ? (Partie.d.mouvements || {})[sansAccentsG(nom)] || 0 : 0;
     return Math.max(0, v - deja);

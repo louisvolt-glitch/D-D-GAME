@@ -540,20 +540,20 @@
 <script src="web/constantes.js?v=85a732aa"></script>
 <script src="web/monstres.js?v=705437c9"></script>
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
-<script src="web/sorts.js?v=c99860fd"></script>
+<script src="web/sorts.js?v=f9362335"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=480168af"></script>
-<script src="web/regles.js?v=c1c51cd3"></script>
-<script src="web/combat.js?v=040430bd"></script>
+<script src="web/moteur.js?v=16c93f91"></script>
+<script src="web/regles.js?v=21121cd1"></script>
+<script src="web/combat.js?v=c74aa6df"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=2733294f"></script>
+<script src="web/grille.js?v=331b307c"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
 <script src="web/telephones.js?v=9df7c407"></script>
-<script src="web/aide.js?v=6d34da88"></script>
+<script src="web/aide.js?v=b7b372b1"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -1427,10 +1427,12 @@ async function lancerJetGuide(i) {
     // Hachette, dague, lance… contre une cible trop loin pour la toucher : elle est forcément lancée
     if (!distance && f && ennemi && Grille.doitLancer(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom)) distance = true;
     const m = Combat.modificateursAttaque(f, ennemi, distance, (f && typeof calculerAttaque === "function" && calculerAttaque(f, j.nom)?.arme) || j.nom);
+    if (f?.forme && ennemi && Combat.trait(beteDe(f), /^tactique de meute/) && allieAuContact(f, ennemi)) { m.av = Math.min(1, m.av + 1); m.raisons.push("tactique de meute"); }
     av = m.av; critAuto = m.critAuto; if (m.raisons.length) notes.push(m.raisons.join(", "));
     if (m.aide && f) Combat.consommerAide(f);   // l'aide d'un allié ne sert qu'une fois
     // Grille : allonge et portée (sorts : vérifiés au lancement)
-    const portee = f && ennemi && !/sort/i.test(j.nom) && !j.sortDegats ? Grille.porteeArme(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom, distance) : null;
+    // (attaque d'opportunité : l'ennemi vient de quitter son allonge, son pion est déjà plus loin ; elle était refusée à tort)
+    const portee = f && ennemi && !/sort|opportunit/i.test(j.nom) && !j.sortDegats ? Grille.porteeArme(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom, distance) : null;
     j.abri = portee?.abri || 0; if (j.abri) notes.push("demi-abri : +2 à la CA de la cible");
     if (portee?.impossible) { j.horsPortee = portee.texte; }
     else if (portee?.desavantage) { av = av > 0 ? 0 : -1; notes.push(portee.texte); }
@@ -1585,6 +1587,11 @@ async function lancerJetGuide(i) {
     f.etats = f.etats.filter(e => e !== inspi);
     notes.push(`inspiration bardique +${bonus}`);
   }
+  // L'attaque révèle celui qui était caché ; une action préparée se joue avec la réaction
+  if (type === "attaque" && f) {
+    f.etats = (f.etats || []).filter(e => !/^cache\b/.test(sansAccents(e)));
+    if (f.etats.some(e => /^action preparee/.test(sansAccents(e))) && !memeNom(Partie.d.dernier?.aides?.tour || "", f.nom)) { f.etats = f.etats.filter(e => !/^action preparee/.test(sansAccents(e))); Combat.utiliserReaction(f.nom); }
+  }
   if (type === "attaque") { (Partie.d.dernieresAttaques ||= {})[cle] = { av: av > 0 || /avec avantage/i.test(j.nom), desav: av < 0 || /d[ée]savantage/i.test(j.nom), touche: null, critique: false }; }
   if (type === "attaque" && ennemi && j.horsPortee) {
     delete critiques[cle];
@@ -1601,6 +1608,7 @@ async function lancerJetGuide(i) {
     if (critique) critiques[cle] = true; else delete critiques[cle];
     const t = touche ? `${critique ? (res.naturel === 20 ? "Coup critique : " : "Critique automatique (cible neutralisée) : ") : ""}touche ${ennemi.nom} !` : `rate ${ennemi.nom}`;
     res.verdict = { bon: touche, texte: t.charAt(0).toUpperCase() + t.slice(1), pourMJ: `${t} (CA ${ennemi.ca})` };
+    if (touche && f?.forme) { res.verdict.pourMJ += Combat.effetMorsure(f, ennemi, calculerAttaque(f, j.nom)?.bete); afficherEnnemis(); }
     // Sort qui touche : le jet de dégâts du sort s'ajoute tout de suite
     if (touche && j.sortDegats) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${j.sortDegats.sort}`, expr: j.sortDegats.expr, cible: j.cible, typeDegats: j.sortDegats.type });
   } else if (type === "mort" && f) {
@@ -1630,7 +1638,9 @@ async function lancerJetGuide(i) {
     const calcArme = !j.typeDegats && fArme && !Combat.sort(j.nom.replace(/^d[ée]g[âa]ts\s*(de|d'|—|-)?\s*/i, "").trim()) ? calculerAttaque(fArme, j.nom) : null;
     const typeDegats = j.typeDegats || (j.nom.match(/\b(feu|froid|foudre|tonnerre|acide|poison|nécrotiques?|radiants?|force|psychiques?|contondants?|perforants?|tranchants?)\b/i) || [])[1] || calcArme?.type || "";
     const magiqueArme = calcArme && /\+\s*\d/.test((fArme.inventaire || []).find(o => sansAccents(o).includes(sansAccents(calcArme.arme || "#"))) || "");
-    const d = Combat.degats(ennemi.nom, res.total, typeDegats, /magique/i.test(j.nom) || magiqueArme);
+    Combat.coupCritique = doubler;   // un coup critique ignore la « Robustesse de la non-vie »
+    let d;
+    try { d = Combat.degats(ennemi.nom, res.total, typeDegats, /magique/i.test(j.nom) || magiqueArme); } finally { Combat.coupCritique = false; }
     if (d) { res.verdict = { bon: true, texte: d.e.pv > 0 ? `${d.e.nom} est touché${d.note}` : `${d.e.nom} est hors de combat !`, pourMJ: d.texte }; Partie.sauver(); afficherEnnemis(); }
   }
   // DD fixé par le MJ avant le jet : l'application tranche (règle maison : 20 et 1 naturels décisifs)
@@ -3434,7 +3444,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 19 h 12 #6249b639";
+const VERSION_TABLE = "23 décembre 2026 à 20 h 52 #7ce4d56d";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

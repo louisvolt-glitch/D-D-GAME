@@ -783,8 +783,15 @@ function penalitesArmure(f) {
   return { armure: a, bouclier: b, nonMaitrisee: !!nonMaitrisee, discretion: !!(a && ARMURES_BRUYANTES.test(sansAccentsRegles(a.nom))),
     forceManquante: !!(a && FORCE_ARMURE[a.nom] && (f.caracs?.FOR ?? 10) < FORCE_ARMURE[a.nom]) };
 }
+// Druide en forme sauvage : f.forme = { nom, pv, pvMax } → profil de la bête (classe d'armure, attaques, caractéristiques physiques)
+const beteDe = f => f?.forme && typeof Combat !== "undefined" ? Combat.modele(f.forme.nom) : null;
+function attaquesBete(m) {
+  return (m?.actions || []).filter(a => a.attaque?.degats?.length).map(a => ({ nom: a.nom, attaque: a.attaque.bonus, distance: !/corps a corps/.test(sansAccentsRegles(a.attaque.type || "")),
+    degats: a.attaque.degats.map(d => String(d.des || d.moyenne).replace(/\s/g, "").replace("−", "-")).join("+"), type: a.attaque.degats[0].type || "", texte: a.texte || "" }));
+}
 function caDepuisFiche(f) {
   if (!f.caracs) return null;
+  const bete = beteDe(f); if (bete) return bete.ca;
   const dex = modificateur(f.caracs.DEX ?? 10);
   const etats = (f.etats || []).map(sansAccentsRegles), classes = classesDeFiche(f).map(c => c.id);
   const armure = armurePortee(f), bouclier = bouclierPorte(f);
@@ -865,6 +872,7 @@ function maitriseArme(f, arme) {
 }
 // Attaques de la fiche : une ligne par arme transportée (et mains nues), bonus et dégâts calculés comme au combat
 function attaquesFiche(f) {
+  const bete = beteDe(f); if (bete) return attaquesBete(bete).map(a => ({ nom: a.nom, attaque: a.attaque, degats: a.degats, deuxMains: "", type: a.type, maitrisee: true }));
   const vues = new Set(), lignes = [], singulier = x => x.replace(/([a-zà-ÿ]{3,})s\b/gi, "$1");
   const trouver1 = x => armeDans(x) || ARMES.find(a => sansAccentsRegles(singulier(x)).includes(sansAccentsRegles(singulier(a.nom)))) || null;
   for (const o of f.inventaire || []) for (const part of String(o).split(/,|;|\bet\b|\+(?!\s*\d)/)) {
@@ -906,6 +914,13 @@ const bonusRage = n => n >= 16 ? 4 : n >= 9 ? 3 : 2;
 function calculerAttaque(f, nomJet, deuxMains = false) {
   const mod = c => modificateur(f.caracs?.[c] ?? 10), maitrise = bonusMaitrise(f.niveau || 1);
   const t = sansAccentsRegles(nomJet), capa = sansAccentsRegles((f.capacites || []).join(" "));
+  // Forme sauvage : les attaques sont celles de la bête (morsure, griffes…), pas celles des armes, qui ont fusionné avec elle
+  const bete = beteDe(f);
+  if (bete) {
+    const l = attaquesBete(bete), a = l.find(x => t.includes(sansAccentsRegles(x.nom).replace(/s$/, ""))) || l[0];
+    return a ? { arme: a.nom, bete: a.texte, type: a.type, distance: a.distance, de: (a.degats.match(/\d+d\d+/) || ["1d4"])[0], attaque: a.attaque, degats: a.degats,
+      detail: `${a.nom} (${bete.nom})`, detailDegats: `${a.nom} (${bete.nom})` } : null;
+  }
   // Arme : dans le nom du jet, sinon une seule arme de ce genre dans l'inventaire
   let arme = armeDans(nomJet);
   const objet = (f.inventaire || []).find(o => arme && sansAccentsRegles(o).includes(sansAccentsRegles(arme.nom)));
@@ -1029,6 +1044,14 @@ function bonusTestFiche(f, nomJet) {
     return { bonus: mod("DEX") + touche + vigilant, detail: `initiative : Dextérité ${signe(mod("DEX"))}${touche ? `, Touche-à-tout +${touche}` : ""}${vigilant ? ", Vigilant +5" : ""}` };
   }
   const comps = Object.keys(COMP_CARAC).filter(c => new RegExp(`\\b${sansAccentsRegles(c)}\\b`).test(t));
+  // Forme sauvage : Force, Dextérité et Constitution de la bête (l'esprit reste celui du druide)
+  const bete = beteDe(f);
+  if (bete && comps.length === 1) {
+    const c = COMP_CARAC[comps[0]], x = (bete.competences || "").match(new RegExp(`${comps[0]}\\s*([+\\-−]\\s*\\d+)`, "i")), b = x ? +x[1].replace(/\s/g, "").replace("−", "-") : null;
+    const maitrise = (f.competences || []).some(l => sansAccentsRegles(l).startsWith(sansAccentsRegles(comps[0]))) ? bonusMaitrise(f.niveau || 1) : 0;
+    if (/FOR|DEX|CON/.test(c)) return { bonus: Math.max(b ?? -9, modificateur(bete.caracs?.[c] ?? 10) + maitrise), detail: `${comps[0]} (${bete.nom})` };
+    if (b != null && b > mod(c) + maitrise) return { bonus: b, detail: `${comps[0]} (${bete.nom})` };
+  }
   if (comps.length !== 1 || /outils|instrument|vehicule/.test(t)) return null;
   const ligne = (f.competences || []).find(x => sansAccentsRegles(x).startsWith(sansAccentsRegles(comps[0])));
   const n = ligne && String(ligne).match(/([+\-−])\s*(\d+)/);
@@ -1047,6 +1070,17 @@ const EFFETS_EPUISEMENT = ["", "désavantage aux tests de caractéristique", "vi
 const RENOMMAGES_SORTS = { "Passer sans trace": "Passage sans trace", "Fouet d'épines": "Fouet épineux", "Fouet d’épines": "Fouet épineux", "Épargner les mourants": "Stabilisation", "Éclair traçant": "Rayon traçant", "Fou rire de Tasha": "Fou rire",
   "Disque flottant de Tenser": "Disque flottant", "Sphère résiliente d'Otiluke": "Sphère résiliente", "Sphère résiliente d’Otiluke": "Sphère résiliente", "Sphère enflammée": "Sphère de feu", "Création ou destruction d'eau": "Création ou destruction d’eau",
   "Purification de nourriture et d'eau": "Purification de la nourriture et de l’eau" };
+// Même sort, autre traduction (Manuel des joueurs, AideDD, anciennes éditions) : « Pas brumeux » = « Foulée brumeuse »
+const ALIAS_SORTS = { "Foulée brumeuse": ["Pas brumeux"], "Aspersion acide": ["Aspersion d'acide"], "Flammes": ["Produire une flamme", "Produire des flammes"], "Moquerie cruelle": ["Moquerie vicieuse"],
+  "Décharge occulte": ["Explosion occulte"], "Soins": ["Soin des blessures", "Soigner les blessures"], "Mot de guérison": ["Mots de guérison", "Parole de guérison"], "Rayon traçant": ["Trait guidé", "Éclair guidé"], "Blessure": ["Infliger des blessures"],
+  "Charme-personne": ["Charme personne", "Charmer une personne"], "Couleurs dansantes": ["Éventail de couleurs"], "Armure du mage": ["Armure de mage"], "Projectile magique": ["Missile magique", "Projectiles magiques", "Trait magique"], "Nappe de brouillard": ["Brouillard"],
+  "Simulacre de vie": ["Fausse vie"], "Feuille morte": ["Chute de plume", "Léger comme une plume"], "Appel de familier": ["Trouver un familier"], "Repli expéditif": ["Retraite expéditive"], "Fou rire": ["Rire hideux"], "Lueurs féeriques": ["Lueur féerique"],
+  "Maléfice": ["Hex"], "Restauration partielle": ["Restauration inférieure"], "Immobilisation de personne": ["Immobiliser un humanoïde", "Immobiliser une personne"], "Ténèbres": ["Obscurité"], "Localisation d’objet": ["Localiser un objet"],
+  "Rayon ardent": ["Rayons ardents"], "Fracassement": ["Brisement"], "Métal brûlant": ["Chauffer le métal"], "Éclair": ["Foudre"], "Contresort": ["Contre-sort"], "Dissipation de la magie": ["Dissiper la magie"], "Terreur": ["Peur"],
+  "Caresse du vampire": ["Toucher vampirique"], "Respiration aquatique": ["Respiration subaquatique"], "Marche sur l’onde": ["Marche sur l'eau"], "Esprits gardiens": ["Gardiens spirituels"], "Retour à la vie": ["Revigorer", "Réanimation"],
+  "Délivrance des malédictions": ["Lever une malédiction"], "Don des langues": ["Langues"], "Communication à distance": ["Envoi de message"], "Domination de personne": ["Dominer un humanoïde"], "Brume mortelle": ["Nuage létal"], "Colonne de flamme": ["Frappe de flamme"],
+  "Assistance": ["Guidance"], "Main arcanique": ["Main de Bigby"], "Poigne électrique": ["Poigne foudroyante"] };
+const aliasDuSort = nom => ALIAS_SORTS[Object.keys(ALIAS_SORTS).find(k => sansAccentsRegles(k).replace(/[’']/g, "'") === sansAccentsRegles(nom || "").replace(/[’']/g, "'"))] || [];
 // Nom de sort écrit par le MJ → nom de la liste de l'application : alias connus, puis sans le nom du mage
 // qui l'a créé (« Sphère résiliente d'Otiluke » → « Sphère résiliente », « Main de Bigby » → « Main »… si ce sort existe)
 let INDEX_NOMS_SORTS = null;
@@ -1054,7 +1088,7 @@ const renommerSort = n => {
   const r = RENOMMAGES_SORTS[n] || n;
   if (typeof SORTS_SRD === "undefined" || !r) return r;
   const cle = t => sansAccentsRegles(String(t)).replace(/[’']/g, "'").replace(/\s+/g, " ").trim();
-  INDEX_NOMS_SORTS ||= new Map(SORTS_SRD.map(s => [cle(s.nom), s.nom]));
+  INDEX_NOMS_SORTS ||= new Map([...Object.entries(ALIAS_SORTS).flatMap(([nom, l]) => l.map(a => [cle(a), (SORTS_SRD.find(s => cle(s.nom) === cle(nom)) || { nom }).nom])), ...SORTS_SRD.map(s => [cle(s.nom), s.nom])]);
   const k = cle(r);
   if (INDEX_NOMS_SORTS.has(k)) return INDEX_NOMS_SORTS.get(k);
   const sans = k.replace(/\s+(?:de |d')\s*[a-z-]+$/, "");
@@ -1120,6 +1154,7 @@ function completerVoie(f) {
 // Attaques par action Attaquer (Attaque supplémentaire ; ne s'additionnent pas en multiclasse)
 function attaquesParAction(f) {
   let n = 1;
+  if (beteDe(f)?.actions?.some(a => /attaques multiples/i.test(a.nom) && /deux attaques/i.test(a.texte))) n = 2;
   for (const c of classesDeFiche(f)) {
     if (c.id === "guerrier") n = Math.max(n, c.niveau >= 20 ? 4 : c.niveau >= 11 ? 3 : c.niveau >= 5 ? 2 : 1);
     if (["barbare", "paladin", "rodeur", "moine"].includes(c.id) && c.niveau >= 5) n = Math.max(n, 2);

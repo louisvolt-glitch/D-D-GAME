@@ -394,7 +394,7 @@ const AIDE = [
     <p class="table-fait"><i>Ce que fait la table :</i> bouton 📖 « sorts préparés » après un repos long, ou quand une montée de niveau permet d'en préparer plus. Seuls les sorts préparés peuvent être lancés.</p>
     <h3>🌿 Druide</h3>
     <p><b>Magie</b> : <b>sorts préparés</b>, avec la Sagesse, exactement comme le clerc : modificateur de Sagesse + niveau de druide, choisis dans toute la liste du druide après un repos long.</p>
-    <p><b>Forme sauvage</b> : (dès le niveau 2) 2 fois par repos court, se transformer en animal : FP ¼ sans vol ni nage au niveau 2, FP ½ sans vol au niveau 4, FP 1 au niveau 8.</p>
+    <p><b>Forme sauvage</b> : (dès le niveau 2) 2 fois par repos court, se transformer en animal : FP ¼ sans vol ni nage au niveau 2, FP ½ sans vol au niveau 4, FP 1 au niveau 8. Dis « je me transforme en loup » : l'application prend les PV, la classe d'armure, la vitesse et les attaques de la bête. Les coups touchent d'abord la bête ; à 0 PV tu reprends ta forme et le surplus de dégâts passe sur toi. Pas de sort sous cette forme ; « je reprends ma forme » coûte l'action bonus.</p>
     <p><b>Armure</b> : pas d'armure ni de bouclier en métal.</p>
     <p><b>Cercle de la Terre</b> : au niveau 3, il choisit un terrain (arctique, littoral, désert, forêt, plaine, montagne, marais). Les <b>sorts de cercle</b> de ce terrain (aux niveaux 3, 5, 7 et 9) sont toujours préparés, en plus des autres.</p>
     <p><b>Récupération naturelle</b> : une fois par jour, il récupère des emplacements pendant un repos court.</p>
