@@ -319,7 +319,7 @@ const Combat = {
       const cel = n => Grille.celluleDe(Grille.pion(n, positions), carte), moi = cel(f.nom), voulus = new Set(vus.map(e => e.nom)), epargne = this.faconne(f, s) ? 1 + s.niveau : 0;
       const prudent = !mechant && /sans (toucher|blesser|bruler)|evit\w+ (mes|nos|les) (ami|alli|compagnon)/.test(Partie.d.derniereAction || "") ? 6 : 1.6;
       const gens = [...this.vivants().map(e => ({ n: e.nom, e: 1 })), ...(Partie.d.fiches || []).filter(x => !(x.etats || []).some(y => /^mort$/i.test(y))).map(x => ({ n: x.nom }))].filter(x => Grille.pion(x.n, positions)).map(x => ({ ...x, ...cel(x.n) }));
-      const note = (t) => { const en = t.filter(x => cote(x.n)), a = t.filter(x => !cote(x.n) && x.n !== f.nom).length, moiDedans = t.some(x => x.n === f.nom); return en.reduce((k, x) => k + (voulus.has(x.n) ? 1 : 0.3), 0) - Math.max(0, a - epargne) * prudent - (moiDedans ? 4 : 0); };
+      const note = (t) => { const en = t.filter(x => cote(x.n)), a = t.filter(x => !cote(x.n) && x.n !== f.nom).length, moiDedans = t.some(x => x.n === f.nom); return en.reduce((k, x) => k + (voulus.has(x.n) ? 1 : mechant ? -0.05 /* le MJ a choisi ses cibles : l'application n'en rajoute que si la zone l'impose */ : 0.3), 0) - Math.max(0, a - epargne) * prudent - (moiDedans ? 4 : 0); };
       const R = z.t / 1.5, cand = new Map();
       if (z.soi) for (const g of gens.filter(x => voulus.has(x.n))) for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) cand.set(`${g.c + a},${g.r + b}`, { c: g.c + a, r: g.r + b, p: 0 });
       else for (const g of gens.filter(x => voulus.has(x.n))) for (let y = Math.ceil(g.r - R); y <= g.r + R; y++) for (let x = Math.ceil(g.c - R); x <= g.c + R; x++) {
@@ -565,6 +565,9 @@ Object.assign(Combat, {
     if (aEtat(c, "paralyse") || aEtat(c, "inconscient") || aEtat(c, "etourdi") || aEtat(c, "petrifie")) plus.push("cible neutralisée");
     if (aEtat(c, "aterre")) (distance ? moins : plus).push(distance ? "cible à terre, à distance" : "cible à terre");
     if (aEtat(c, "invisible")) moins.push("cible invisible");
+    // Rayon traçant : la prochaine attaque contre la cible a l'avantage ; Moquerie cruelle : la prochaine attaque de la cible a le désavantage
+    if ((c || []).some(x => /rayon tracant/.test(sansAccentsC(x)))) plus.push("Rayon traçant");
+    if ((a || []).some(x => /^moquerie cruelle/.test(sansAccentsC(x)))) moins.push("Moquerie cruelle");
     if ((c || []).some(x => /^flou\b/.test(sansAccentsC(x)))) moins.push("cible floue (sort Flou)");
     // Esquiver : désavantage contre la cible (si elle n'est pas neutralisée) ; Aider : avantage à la prochaine attaque
     if (aEtat(c, "esquive") && !["paralyse", "etourdi", "inconscient", "petrifie", "neutralise", "entrave"].some(k => aEtat(c, k))) moins.push("cible qui esquive");
@@ -1161,7 +1164,7 @@ Object.assign(Combat, {
     let compagnons = [];
     if (srd.sauvegarde && cibles.length) {
       const z = this.placerZone(e, srd, cibles.map(f => f.nom));
-      if (z) { compagnons = z.cibles.map(n => this.trouver(n)).filter(x => x && x.pv > 0); cibles.splice(0, cibles.length, ...z.cibles.map(n => ficheParNom(Partie.d.fiches || [], n)).filter(Boolean)); if (z.note) lignes.push(z.note.trim().replace(/^\(|\)$/g, "")); }
+      if (z) { compagnons = z.cibles.map(n => this.trouver(n)).filter(x => x && x.pv > 0); cibles.splice(0, cibles.length, ...z.cibles.map(n => ficheParNom(Partie.d.fiches || [], n)).filter(Boolean)); if (z.note) lignes.push(z.note.trim().replace(/^\(|\)$/g, "").replace(/\) \(/g, " ; ")); }
     }
     const des = srd.degats && !/supplementaire/.test(sansAccentsC(srd.degats.type || "")) ? this.desDuSort(srd, r.niv || srd.niveau, { niveau: Math.max(1, Math.round(parseFloat(m.fp) || 1)) }) : null;
     // Zone qui reste en place (Esprits gardiens d'un prêtre, Rayon de lune d'un druide) : suivie comme celles des personnages
@@ -1412,6 +1415,7 @@ Combat.attaque = function (texte) {
     r.texte += ef.texte; jets.push(...ef.jets); }
   if (mods.raisons.length) r.texte += ` (${mods.raisons.join(", ")})`;
   if (mods.aide) this.consommerAide(e);
+  this.consommerSuivante(e, f);
   if (r.touche && f && r.degats) { const jc = this.jetConcentration(f, r.degats); if (jc) jets.push(jc); }
   if (this.jetsBrulure?.length) { jets.push(...this.jetsBrulure); this.jetsBrulure = []; }
   return { ...r, texte: [...lignes, r.texte].join(" ; "), jets };
@@ -1590,6 +1594,11 @@ Object.assign(Combat, {
     // Zone placée du doigt par le joueur : l'application connaît exactement ceux qu'elle touche (portée et murs déjà vérifiés)
     const zt = Partie.d.zoneTel, zonePlacee = !!(s && zt && zt.nom === f.nom && zt.sort === s.nom && zt.round === (Partie.d.round || 0) && zt.combat === (Partie.d.combatNo || 0));
     if (zonePlacee) { ciblesTxt = zt.cibles.filter(c => this.trouver(c)?.pv > 0 || ficheParNom(Partie.d.fiches || [], c)).join(", "); delete Partie.d.zoneTel; }
+    // Aura qui dure autour du lanceur (Esprits gardiens…) : on peut la lancer même si aucun ennemi n'est encore assez près
+    if (s && /^personnelle \(rayon/i.test(s.portee || "") && !/instantan/i.test(s.duree || "")) {
+      const pres = (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean).filter(c => !Grille.porteeSort(f.nom, c, s.portee));
+      ciblesTxt = pres.join(", ");
+    }
     // Grille : chaque cible doit être à portée du sort
     if (s && !zonePlacee && typeof Grille !== "undefined") {
       const liste = (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean);
@@ -1696,6 +1705,10 @@ Object.assign(Combat, {
           lignes.push(r.texte);
           const n = r.reussi ? (s.moitie ? Math.floor(total / 2) : 0) : total;
           if (n) lignes.push(this.degats(e.nom, n, s.degats.type, true).texte);
+          if (!r.reussi && e.pv > 0 && /^moquerie cruelle$/.test(sansAccentsC(s.nom))) {
+            const etatM = "Moquerie cruelle (désavantage à sa prochaine attaque)"; this.poserEtat(e, etatM); this.ajouterEffet({ cible: e.nom, etat: etatM, lanceur: f.nom, sort: s.nom, fin: { quand: "fin", de: e.nom } });
+            lignes.push(`${e.nom} aura le désavantage à sa prochaine attaque (compté par l'application)`);
+          }
           const etat = !r.reussi && this.etatDuSort(s);
           if (etat && this.immuniseEtat(e, etat)) lignes.push(`${e.nom} est immunisé contre cet état (${etat.toLowerCase()}) : aucun effet`);
           else if (etat) {
@@ -2004,6 +2017,14 @@ Object.assign(Combat, {
       const d = Grille.entre(a.nom, b.nom);
       return d != null && d <= this.visionNoir(a);
     } catch (e) { return null; }
+  },
+  // Effets qui ne valent que pour la prochaine attaque : retirés dès qu'elle est lancée
+  consommerSuivante(attaquant, cible) {
+    let fait = false;
+    for (const [cr, re] of [[cible, /rayon tracant/], [attaquant, /^moquerie cruelle/]]) if (cr && (cr.etats || []).some(x => re.test(sansAccentsC(x)))) {
+      Partie.d.effets = this.effets().filter(x => !(sansAccentsC(x.cible) === sansAccentsC(cr.nom) && re.test(sansAccentsC(x.etat)))); cr.etats = cr.etats.filter(x => !re.test(sansAccentsC(x))); fait = true;
+    }
+    return fait;
   },
   consommerAide(cr) { for (const ef of this.effets().filter(e => sansAccentsC(e.cible) === sansAccentsC(cr.nom) && /^aide/i.test(e.etat))) this.finEffet(ef, "aide utilisée"); this.oterEtat(cr, "Aidé"); },
 

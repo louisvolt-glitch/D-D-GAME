@@ -546,7 +546,7 @@
 <script src="web/capacites.js?v=6123647f"></script>
 <script src="web/moteur.js?v=121a5d23"></script>
 <script src="web/regles.js?v=dd258691"></script>
-<script src="web/combat.js?v=fac3a742"></script>
+<script src="web/combat.js?v=a0886aa4"></script>
 <script src="web/journal.js?v=191d9398"></script>
 <script src="web/grille.js?v=0d43d83b"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
@@ -1484,6 +1484,8 @@ async function lancerJetGuide(i) {
     const m = Combat.modificateursAttaque(f, ennemi, distance, (f && typeof calculerAttaque === "function" && calculerAttaque(f, j.nom)?.arme) || j.nom);
     if (f?.forme && ennemi && Combat.trait(beteDe(f), /^tactique de meute/) && allieAuContact(f, ennemi)) { m.av = Math.min(1, m.av + 1); m.raisons.push("tactique de meute"); }
     av = m.av; critAuto = m.critAuto; if (m.raisons.length) notes.push(m.raisons.join(", "));
+    // (l'avantage était pour une seule attaque : la suivante de « deux fois » ne le garde pas dans son nom)
+    if ((Combat.consommerSuivante(f, ennemi) || m.aide) && j.encore > 0) j.attaqueDe = { nom: j.nom.replace(/\s*avec (un )?(d[ée]s)?avantage/i, ""), expr: j.exprMJ || j.expr };
     if (m.aide && f) Combat.consommerAide(f);   // l'aide d'un allié ne sert qu'une fois
     // Grille : allonge et portée (sorts : vérifiés au lancement)
     // (attaque d'opportunité : l'ennemi vient de quitter son allonge, son pion est déjà plus loin ; elle était refusée à tort)
@@ -1680,6 +1682,10 @@ async function lancerJetGuide(i) {
     if (touche && f?.forme) { res.verdict.pourMJ += Combat.effetMorsure(f, ennemi, calculerAttaque(f, j.nom)?.bete); afficherEnnemis(); }
     // Sort qui touche : le jet de dégâts du sort s'ajoute tout de suite
     if (touche && j.sortDegats) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${j.sortDegats.sort}`, expr: j.sortDegats.expr, cible: j.cible, typeDegats: j.sortDegats.type, critDe: !!critiques[cle] });
+    if (touche && f && /^rayon tracant$/.test(sansAccents(j.sortDegats?.sort || ""))) {
+      const etat = "Rayon traçant (avantage à la prochaine attaque contre lui)"; Combat.poserEtat(ennemi, etat); Combat.ajouterEffet({ cible: ennemi.nom, etat, lanceur: f.nom, sort: "Rayon traçant", fin: { quand: "fin", de: f.nom }, apresRound: Partie.d.round || 0 });
+      res.verdict.pourMJ += ` ; la prochaine attaque contre ${ennemi.nom} aura l'avantage (déjà compté par l'application)`; afficherEnnemis();
+    }
   } else if (type === "mort" && f) {
     res.verdict = Combat.jetMort(f, res); afficherGroupe();
   } else if (type === "soins" && f && j.potion) {
@@ -3535,7 +3541,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 23 h 06 #8be9b941";
+const VERSION_TABLE = "24 décembre 2026 à 0 h 26 #0eb96c85";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
