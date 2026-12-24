@@ -2044,10 +2044,30 @@ Object.assign(Grille, {
     }
     return mieux && { c: mieux.c, r: mieux.r };
   },
+  // Ce que le joueur a dit de son déplacement l'emporte sur l'ordre du MJ : « sans bouger » le laisse sur place,
+  // « je m'éloigne de l'ogre » le fait reculer (le MJ écrivait « vers=Mage » : il avançait au lieu de reculer)
+  intentionDeplacement(positions, ancien, notes) {
+    const act = Partie.d.derniereAction || "", f = (Partie.d.fiches || []).find(x => act.startsWith(sansAccentsG(x.nom) + " :")), p = f && this.pion(f.nom, positions), a = f && ancien(f.nom);
+    if (!p || !a || !Number.isFinite(a.x) || p.nom !== f.nom || (typeof joueurAgit !== "undefined" && !joueurAgit)) return;
+    if (/\b(sans (bouger|me deplacer|avancer)|je reste (ici|la|sur place|ou je suis)|je ne bouge pas)\b/.test(act)) { delete p.x; delete p.y; p.ordre = { reste: true }; return; }
+    const m = act.match(/(?:\bm.eloigne|\b(?:je|et|puis|ensuite) recule|\ben reculant|\bbats? en retraite|prends? (?:mes|de la|des|un peu de) distances?)\b([^.;]*)/);
+    if (!m || (Partie.d.mouvements || {})[sansAccentsG(f.nom)] > 0 || p.ordre?.loin) return;
+    // Il dit où il va (« je recule vers Lila », « derrière le rocher ») : c'est au MJ de le placer
+    if (/\b(vers|derriere|jusqu\w*|pres d\w*|a cote|aupres|a l.abri|dans|sous|sur|contre|hors)\b/.test(m[1].replace(/\bpuis\b.*|\bet (je|tire|lance|attaque)\b.*/, ""))) return;
+    // Un endroit précis (salle, porte, à côté d'un allié) : le MJ a compris où il va
+    const o = p.ordre || {}, vise = o.contact || o.vers; if (o.zone || o.salle || o.porte || o.escalier || o.passage || o.objet || (vise && !Combat.trouver(vise))) return;
+    const cite = Combat.vivants().filter(e => m[1].includes(sansAccentsG(e.nom)) || m[1].includes(sansAccentsG(e.nom).replace(/\s*\d+$/, ""))), proche = l => l.map(e => ({ e, d: this.entre(f.nom, e.nom) ?? 999 })).sort((x, y) => x.d - y.d)[0]?.e;
+    const de = proche(cite) || proche(Combat.vivants()); if (!de) return;
+    // Le MJ donne lui-même une place plus loin de cette créature : on la garde
+    if (!vise && !o.reste && Number.isFinite(p.x) && Number.isFinite(p.y)) { const z = ancien(de.nom), carte = this.carte().nom; if (z && (this.distance(p, z, carte) ?? 0) > (this.distance(a, z, carte) ?? 0)) return; }
+    const n = parseFloat((m[1].match(/(\d+(?:[.,]\d+)?)\s*(?:m\b|metres?)/) || [])[1]?.replace(",", "."));
+    delete p.x; delete p.y; p.ordre = { loin: de.nom, ...(n > 0 ? { m: String(n) } : {}) };
+  },
   resoudrePositions(nomCarte, positions, texte, avant, notes) {
     const T = this.tactique(nomCarte) && this.aDisposition(nomCarte) ? this.terrain(nomCarte) : null;
     const anciens = avant.nom === nomCarte ? (avant.positions || []) : [];
     const ancien = nom => this.pion(nom, anciens);
+    if (T && Combat.vivants().length) this.intentionDeplacement(positions, ancien, notes);
     for (const p of positions) if (!p.type) p.type = ficheParNom(Partie.d.fiches || [], p.nom) ? "pj" : Combat.trouver(p.nom) ? "ennemi" : (ancien(p.nom)?.type || "pnj");
     const aXY = p => Number.isFinite(p.x) && Number.isFinite(p.y);
     // « reste » : là où il était
@@ -2122,6 +2142,19 @@ Object.assign(Grille, {
         const ob = this.trouverObjet(T, o.porte || o.objet, o.porte ? ["porte"] : null);
         if (ob) x = this.caseAuContact(T, nomCarte, ob, occ, depuis, false);
         quoi = ob ? "" : `${o.porte ? "porte" : "objet"} « ${o.porte || o.objet} » introuvable`;
+      } else if (o.loin) {
+        // Recul : la case libre à sa portée la plus éloignée de cette créature, sans finir au contact d'un autre ennemi
+        const cible = cellDe(o.loin), v = this.vitesse(p.nom) ?? 9, dit = parseFloat(String(o.m || "").replace(",", ".")), m = Math.min(dit > 0 ? dit : 6 /* « je recule », sans distance : quelques pas */, Math.max(0, v * (this.aFonce(p.nom) ? 2 : 1) - ((Partie.d.mouvements || {})[sansAccentsG(p.nom)] || 0)));
+        if (!cible || !depuis) quoi = `pion « ${o.loin} » introuvable`;
+        else {
+          const ennemis = this.hostiles(p.nom, anciens).map(h => cellDe(h.nom)).filter(Boolean), dist = (q, z) => Math.max(Math.abs(q.c - z.c), Math.abs(q.r - z.r));
+          let mieux = { c: depuis.c, r: depuis.r, s: -1 };
+          for (const [k, cout] of this.accessibles(T, depuis, m, new Set(ennemis.map(z => z.r * T.cols + z.c)))) {
+            const q = { c: k % T.cols, r: (k / T.cols) | 0 }; if (occ.has(k) || !this.caseLibre(T, nomCarte, q.c, q.r)) continue;
+            const s = dist(q, cible) + Math.min(4, ...ennemis.map(z => dist(q, z))) * 1.5 - cout / 100; if (s > mieux.s) mieux = { ...q, s };
+          }
+          x = { c: mieux.c, r: mieux.r };
+        }
       } else if (o.contact || o.vers) {
         // La cible peut être un pion, mais aussi une salle ou un objet (« vers=Chevaux morts, m=9 »)
         const nomCible = o.contact || o.vers, zc = !cellDe(nomCible) && (this.trouverZone(T, nomCible) || this.trouverObjet(T, nomCible));
@@ -2136,7 +2169,11 @@ Object.assign(Grille, {
             const ch = this.chemin(T, depuis, cible, texte);
             const cases = ch ? ch.cases.filter(q => q.cout <= m + 0.01 && !(q.c === cible.c && q.r === cible.r)) : [];
             for (let i = cases.length - 1; i >= 0 && !x; i--) if (!occ.has(cases[i].r * T.cols + cases[i].c) && this.caseLibre(T, nomCarte, cases[i].c, cases[i].r)) x = { c: cases[i].c, r: cases[i].r };
-            if (x && Math.max(Math.abs(x.c - cible.c), Math.abs(x.r - cible.r)) <= 1) { /* déjà au contact */ }
+            // La dernière case du chemin est prise : une autre case au contact est peut-être à portée (il s'arrêtait un pas trop loin)
+            if ((!x || Math.max(Math.abs(x.c - cible.c), Math.abs(x.r - cible.r)) > 1) && Combat.vivants().length && !zc) {
+              const y = this.contactAccessible(T, nomCarte, cible, occ, depuis), cy = y && this.chemin(T, depuis, y, texte);
+              if (cy?.atteint && cy.cases[cy.cases.length - 1].cout <= m + 0.01) x = y;
+            }
           }
           if (!x && o.contact && Combat.vivants().length) x = this.contactAccessible(T, nomCarte, cible, occ, depuis);
           if (!x) x = this.caseAuContact(T, nomCarte, cible, occ, depuis, false);

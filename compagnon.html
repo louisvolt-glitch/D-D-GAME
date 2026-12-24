@@ -508,9 +508,11 @@ function aideDuMoment() {
     l.push({ k: "eco", t: "⏳ Ton tour", s: reste.length ? "oui" : "attention", x: [reste.length ? `Tu peux encore : ${reste.join(", ")}.` : "Tu as tout utilisé : appuie sur « Finir mon tour ».", ...(eco.m === 0 ? ["Tu n'as plus de déplacement ce tour-ci."] : []), ...(eco.r ? [] : ["Ta réaction est déjà utilisée : elle revient au début de ton prochain tour."])] });
   } else if (eco && !eco.r) l.push({ k: "eco", t: "⚡ Réaction déjà utilisée", s: "attention", x: ["Elle revient au début de ton prochain tour."] });
   // Contre chaque ennemi : pourquoi mes attaques sont plus faciles ou plus difficiles d'ici
-  const vus = new Map();
+  // (même raison contre plusieurs ennemis : une seule carte)
+  const vus = new Map(), ligne = new Map();
   for (const a of A?.armes || []) for (const v of a.v || []) { const c = (fiche.cibles || [])[v.i]; if (!c || !(v.a || v.b)) continue; const k = `${c.n}|${v.a || 0}|${v.t || ""}|${v.b || ""}`; vus.has(k) ? vus.get(k).w.push(a.n) : vus.set(k, { c, v, w: [a.n] }); }
-  for (const { c, v, w } of [...vus.values()].sort((a, b) => a.c.d - b.c.d).slice(0, 5)) l.push({ k: `ci:${c.n}${v.a}${v.t}`, t: `🎯 ${c.n} : ${v.a ? v.a > 0 ? "avantage" : "désavantage" : "à demi à l'abri"}`, s: v.a > 0 ? "oui" : "attention", x: [`Avec : ${w.join(", ").toLowerCase()}.`, ...raisons([v.t, v.b && "demi-abri"].filter(Boolean).join(", "))] });
+  for (const { c, v, w } of [...vus.values()].sort((a, b) => a.c.d - b.c.d)) { const k = `${v.a || 0}|${v.t || ""}|${v.b || ""}`, g = ligne.get(k); g ? (g.n.includes(c.n) || g.n.push(c.n), g.w = [...new Set([...g.w, ...w])]) : ligne.set(k, { n: [c.n], v, w }); }
+  for (const { n, v, w } of [...ligne.values()].slice(0, 5)) l.push({ k: `ci:${n.join()}${v.a}${v.t}`, t: `🎯 ${n.slice(0, 4).join(", ")}${n.length > 4 ? "…" : ""} : ${v.a ? v.a > 0 ? "avantage" : "désavantage" : "à demi à l'abri"}`, s: v.a > 0 ? "oui" : "attention", x: [`Avec : ${w.join(", ").toLowerCase()}.`, ...raisons([v.t, v.b && "demi-abri"].filter(Boolean).join(", "))] });
   return l;
 }
 const vuesAide = () => (garder.lire("aide:" + code + ":" + moi) || "").split("|");

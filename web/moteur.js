@@ -1656,7 +1656,7 @@ function lirePositions(texte) {
   let nomCarte = bloc[1].trim();
   if (/^aucune/i.test(nomCarte)) return { bloc: true, nomCarte: "aucune", positions, index: bloc.index };
   if (!MJ.CARTES_DISPONIBLES.includes(nomCarte)) nomCarte = MJ.CARTES_DISPONIBLES.includes(Partie.d?.dernier?.nomCarte) ? Partie.d.dernier.nomCarte : "aucune";
-  const CLES = ["zone", "salle", "contact", "vers", "m", "porte", "escalier", "passage", "objet"];
+  const CLES = ["zone", "salle", "contact", "vers", "loin", "m", "porte", "escalier", "passage", "objet"];
   // Un second bloc [CARTE: autre.jpg] (pion resté à un autre étage) : ses lignes ne concernent pas cette carte ;
   // ces pions restent où ils sont (sinon un personnage tombé à l'étage du dessous réapparaissait ici)
   const fin = bloc[2].search(/\[CARTE\]?\s*[:\s]|\n[ \t]*CARTE\s*:/i);
@@ -2594,6 +2594,7 @@ function sortImpossible() {
     if (!s || !s.niveau || /parchemin|baguette/.test(sansAccentsMJ(a.texte))) return "";
     const e = Combat.lireEmplacements(a.f), libre = Object.entries(e.niveaux).some(([k, x]) => +k >= s.niveau && x.reste > 0) || e.pacte?.reste > 0 && (e.pacte.niveau ?? 9) >= s.niveau;
     const pourquoi = a.f.forme ? `est en forme sauvage (${a.f.forme.nom})` : Combat.motifSort(a.f, s.nom) === "pas préparé" && !/rituel/.test(sansAccentsMJ(a.texte)) ? `n'a pas préparé ce sort aujourd'hui (préparés : ${(a.f.sortsPrepares || []).join(", ")})` : !libre && !/rituel/.test(sansAccentsMJ(a.texte)) ? `n'a plus d'emplacement de niveau ${s.niveau} ou plus (${a.f.emplacements || "aucun"})` : "";
+    if (pourquoi && typeof Telephones !== "undefined") Telephones.evenement(a.f.nom, "refus", `${s.nom} : ${a.f.nom} ${pourquoi.replace(/\s*\([^()]*\)$/, "")}.`);
     return pourquoi ? `\n[SORT IMPOSSIBLE] ${a.f.nom} ${pourquoi} : ${s.nom} ne peut PAS être lancé. Ne raconte aucun effet, aucun essai raté : dis-le simplement et laisse-lui son tour pour choisir autre chose.` : "";
   } catch { return ""; }
 }

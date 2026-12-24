@@ -626,7 +626,7 @@ const Telephones = {
       ...(f.caracs ? this.vueCombat(f) : { cibles: null, armes: null }),
       assist: this.vueAssistant(f),
       secrets: Partie.d.secrets?.[f.nom] || null,
-      aide: (Partie.d.aideTel?.[f.nom] || []).filter(x => (Partie.d.tours || 0) - x.n < 8).map(({ id, k, t }) => ({ id, k, t })),
+      aide: (Partie.d.aideTel?.[f.nom] || []).filter(x => (Partie.d.tours || 0) - x.n < 5).map(({ id, k, t }) => ({ id, k, t })),
       eco: f.caracs ? Combat.economie(f) : null, annule: annulablePar(f.nom),
       prepare: !!(f.caracs && infoPreparation(f)),
       magie: f.caracs ? this.vueMagie(f) : null,
