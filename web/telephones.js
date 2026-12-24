@@ -112,7 +112,7 @@ const Telephones = {
     // Réactions encore affichées sur la TV
     if ($("recit").querySelector(".reactions-pj button")) {
       for (const c of protectionsEnAttente()) l.push({ id: `p${tours}-${c.id}`, k: this.cleDe(c.protecteur), g: "reac", t: "Protéger un allié ?", x: `${c.attaquant} attaque ${c.cible}. Avec ton bouclier, tu peux lui donner un désavantage. Le dé est encore caché.`, oui: "🛡️ Je m'interpose", non: "Je laisse passer" });
-      for (const o of Combat.reactionsPossibles()) { const c = Combat.coups.find(x => x.id === o.coup); l.push({ id: `r${tours}-${o.coup}-${o.type}`, k: this.cleDe(o.perso), g: "reac", t: "Une réaction ?", x: `${c ? `${c.attaquant} t'attaque (${c.arme}) : ${c.total}${c.ca != null ? ` contre ta CA de ${c.ca}` : ""}.` : ""} Une seule réaction par round.`, oui: o.libelle.replace(new RegExp(`${o.perso.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} : `), ""), non: "Je la garde" }); }
+      for (const o of Combat.reactionsPossibles()) { const c = Combat.coups.find(x => x.id === o.coup); l.push({ id: `r${tours}-${o.coup}-${o.type}`, k: this.cleDe(o.perso), g: "reac", t: "Une réaction ?", x: o.type === "contresort" ? `${c.attaquant} lance ${c.sort} (niveau ${c.niv}). Contresort dépense un emplacement de niveau 3 ou plus. Une seule réaction par round.` : `${c ? `${c.attaquant} t'attaque (${c.arme}) : ${c.total}${c.ca != null ? ` contre ta CA de ${c.ca}` : ""}.` : ""} Une seule réaction par round.`, oui: o.libelle.replace(new RegExp(`${o.perso.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} : `), ""), non: "Je la garde" }); }
     }
     return l;
   },

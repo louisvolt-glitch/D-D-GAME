@@ -576,7 +576,7 @@ const AIDE = [
       <li><b>Boutons 🎲 rouges</b> : le MJ attend un jet de dé. Appuie sur OK pour le lancer avec le bon bonus, ou dis « lance le dé ». Quand tous les jets demandés sont faits, les résultats partent tout seuls au MJ. Le bouton <b>❓</b> à côté explique ce type de jet.</li>
       <li><b>Téléphones</b> : Menu, puis « 📱 Connecter les téléphones ». Chacun scanne le code, voit sa fiche et écrit son action en secret ; la TV montre seulement qui est prêt. En combat, à ton tour, touche une case bleue sur la carte du téléphone pour déplacer ton pion toi-même. Quand tu écris un sort ou une attaque, le téléphone te dit si c'est possible : emplacements, portée, murs.</li>
       <li><b>Dés sur le téléphone</b> : appuie sur « 🎲 Lancer », ou ouvre « J'ai lancé un vrai dé » et touche ton chiffre. Le résultat s'affiche sur la TV. Tu peux couper cette option dans ⚙️ Réglages.</li>
-      <li><b>Réactions</b> : Bouclier, Esquive instinctive ou Protection sont proposées sur le téléphone du personnage concerné.</li>
+      <li><b>Réactions</b> : Bouclier, Contresort, Esquive instinctive ou Protection sont proposées sur le téléphone du personnage concerné. Attention : un mage ennemi peut lui aussi lancer Bouclier ou Contresort.</li>
       <li><b>Zone d'un sort</b> : écris « Je lance Boule de feu », puis touche « 🎯 Placer la zone sur la carte ». Touche ensuite la case visée : le téléphone montre qui est touché, alliés compris, avant de lancer.</li>
       <li><b>Messages secrets</b> : le Maître du Jeu peut dire quelque chose à un seul joueur. La TV indique qui a reçu un message, sans le montrer.</li>
       <li><b>Donner un objet ou de l'or</b> : onglet Inventaire, « Donner ». En combat, il faut être au contact.</li>

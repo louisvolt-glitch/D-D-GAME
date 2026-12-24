@@ -1708,11 +1708,12 @@ Object.assign(Grille, {
     if (!p || !q) return null;
     // S'il quittait l'allonge d'un autre personnage, il y aurait une attaque d'opportunité : on laisse le MJ décider
     const A = this.celluleDe(p, carte), occ = new Set(positions.filter(x => x !== p).map(x => { const c = this.celluleDe(x, carte); return c.r * T.cols + c.c; }));
-    const but = this.caseAuContact(T, carte, this.celluleDe(q, carte), occ, A, false);
+    const but = this.contactAccessible(T, carte, this.celluleDe(q, carte), occ, A) || this.caseAuContact(T, carte, this.celluleDe(q, carte), occ, A, false);
     const ch = but && this.chemin(T, A, but, "");
     if (!ch?.atteint) return null;
     const contact = (c, x) => { const z = this.celluleDe(x, carte); return Math.max(Math.abs(z.c - c.c), Math.abs(z.r - c.r)) <= 1; };
-    if (positions.some(x => ficheParNom(Partie.d.fiches || [], x.nom)?.pv > 0 && contact(A, x) && !contact(but, x))) return null;
+    const pjA = !!ficheParNom(Partie.d.fiches || [], nomE);
+    if (positions.some(x => (pjA ? Combat.trouver(x.nom)?.pv > 0 && x.nom !== nomF : ficheParNom(Partie.d.fiches || [], x.nom)?.pv > 0) && contact(A, x) && !contact(but, x))) return null;
     const cout = ch.cases[ch.cases.length - 1].cout, k = sansAccentsG(p.nom), budgets = (Partie.d.mouvements ||= {});
     if ((budgets[k] || 0) + cout > (this.vitesse(nomE) || 0) + 0.01) return null;
     budgets[k] = (budgets[k] || 0) + cout;
@@ -2029,6 +2030,20 @@ Object.assign(Grille, {
     }
     return null;
   },
+  // Case au contact la moins longue à REJOINDRE (à vol d'oiseau, la plus proche peut être derrière un mur ou un détour)
+  contactAccessible(T, carte, cible, occ, depuis) {
+    if (!depuis || Math.max(Math.abs(depuis.c - cible.c), Math.abs(depuis.r - cible.r)) > 14) return null;
+    let mieux = null;
+    for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
+      const c = cible.c + dc, r = cible.r + dr;
+      if ((!dc && !dr) || c < 1 || r < 1 || c >= T.cols || r >= T.rows || !this.caseLibre(T, carte, c, r) || occ.has(r * T.cols + c) || this.secteur(T, c, r) !== this.secteur(T, cible.c, cible.r)) continue;
+      if (T.segs && this.bloqueSeg(T, cible.c - 0.5, cible.r - 0.5, c - 0.5, r - 0.5, "marche")) continue;
+      if (c === depuis.c && r === depuis.r) return { c, r };
+      const ch = this.chemin(T, depuis, { c, r }, ""); if (!ch?.atteint) continue;
+      const p = ch.cases[ch.cases.length - 1].cout + Math.hypot(c - depuis.c, r - depuis.r) / 100; if (!mieux || p < mieux.p) mieux = { c, r, p };
+    }
+    return mieux && { c: mieux.c, r: mieux.r };
+  },
   resoudrePositions(nomCarte, positions, texte, avant, notes) {
     const T = this.tactique(nomCarte) && this.aDisposition(nomCarte) ? this.terrain(nomCarte) : null;
     const anciens = avant.nom === nomCarte ? (avant.positions || []) : [];
@@ -2123,6 +2138,7 @@ Object.assign(Grille, {
             for (let i = cases.length - 1; i >= 0 && !x; i--) if (!occ.has(cases[i].r * T.cols + cases[i].c) && this.caseLibre(T, nomCarte, cases[i].c, cases[i].r)) x = { c: cases[i].c, r: cases[i].r };
             if (x && Math.max(Math.abs(x.c - cible.c), Math.abs(x.r - cible.r)) <= 1) { /* déjà au contact */ }
           }
+          if (!x && o.contact && Combat.vivants().length) x = this.contactAccessible(T, nomCarte, cible, occ, depuis);
           if (!x) x = this.caseAuContact(T, nomCarte, cible, occ, depuis, false);
         }
       }

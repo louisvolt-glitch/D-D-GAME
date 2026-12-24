@@ -542,20 +542,20 @@
 <script src="web/constantes.js?v=85a732aa"></script>
 <script src="web/monstres.js?v=705437c9"></script>
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
-<script src="web/sorts.js?v=f9362335"></script>
+<script src="web/sorts.js?v=dcf36f2d"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=f7500e63"></script>
+<script src="web/moteur.js?v=121a5d23"></script>
 <script src="web/regles.js?v=dd258691"></script>
-<script src="web/combat.js?v=d336bf0d"></script>
+<script src="web/combat.js?v=fac3a742"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=8754057b"></script>
+<script src="web/grille.js?v=0d43d83b"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=5264b0e0"></script>
-<script src="web/aide.js?v=c17f891b"></script>
+<script src="web/telephones.js?v=8000474f"></script>
+<script src="web/aide.js?v=cf39c709"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -840,7 +840,8 @@ function decider(id, protege, silencieux = false) {
 }
 function utiliserReaction(o) {
   if (occupe || !o) return;
-  const res = Combat.appliquerReaction(o.coup, o.type);
+  if (o.type === "contresort" && !Combat.reactionsPossibles().some(x => x.type === o.type && x.perso === o.perso && x.coup === o.coup)) { statut("🚫 Trop tard pour le Contresort : les dés sont déjà lancés."); afficherReactions(); return; }
+  const res = Combat.appliquerReaction(o.coup, o.type, o.perso);
   if (!res) return;
   const panneau = [...$("recit").querySelectorAll(".resultats-combat")].find(e => !e.closest(".precedent"));
   panneau?.querySelector(".reactions-pj")?.insertAdjacentHTML("beforebegin", `<div class="ligne-de reaction">⚡ ${echapper(res.texte)}</div>`);
@@ -856,6 +857,8 @@ function integrerJets(res, pourMJ) {
   // Jets à refaire pour ce personnage : concentration recalculée ; plus aucun coup reçu → plus de sauvegarde contre ces attaques
   const aides = Partie.d.dernier?.aides;
   const garder = j => j.resultat || !memeNom(j.perso, res.cible || "") || (!res.rejoue) || (!/garder/.test(j.nom) && !res.toutRate);
+  // Contresort réussi : plus de sauvegarde contre ce sort
+  if (res.annule) { const reste = j => j.resultat || !(j.effet?.lanceur === res.annule.lanceur && (j.effet.sort === res.annule.sort || j.effet.source === res.annule.sort)); guide.jets = guide.jets.filter(reste); if (aides?.jets) aides.jets = aides.jets.filter(reste); }
   if (res.rejoue || res.jets?.length) {
     guide.jets = guide.jets.filter(garder);
     if (aides?.jets) aides.jets = aides.jets.filter(garder);
@@ -1445,6 +1448,8 @@ async function lancerJetGuide(i) {
   const nAvant = guide.jets.length;
   const critiques = Partie.d.critiques || (Partie.d.critiques = {});
   const cle = sansAccents(j.perso);
+  // Deux attaques lancées d'affilée : chaque jet de dégâts garde le critique de SA propre attaque
+  if (j.critDe != null && typeJet(j.nom) === "degats") { if (j.critDe) critiques[cle] = true; else delete critiques[cle]; }
   const f = ficheParNom(Partie.d.fiches || [], j.perso);
   const ennemi = j.cible && Combat.trouver(j.cible);
   const notes = [];
@@ -1482,7 +1487,12 @@ async function lancerJetGuide(i) {
     if (m.aide && f) Combat.consommerAide(f);   // l'aide d'un allié ne sert qu'une fois
     // Grille : allonge et portée (sorts : vérifiés au lancement)
     // (attaque d'opportunité : l'ennemi vient de quitter son allonge, son pion est déjà plus loin ; elle était refusée à tort)
-    const portee = f && ennemi && !/sort|opportunit/i.test(j.nom) && !j.sortDegats ? Grille.porteeArme(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom, distance) : null;
+    let portee = f && ennemi && !/sort|opportunit/i.test(j.nom) && !j.sortDegats ? Grille.porteeArme(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom, distance) : null;
+    // Un pas ou deux de trop loin : le personnage s'approche d'abord, s'il lui reste assez de déplacement et sans quitter un autre ennemi
+    if (portee?.impossible && !distance && !/sans bouger|sans me deplacer|reste (ou|sur place)/.test(sansAccents(Partie.d.derniereAction || ""))) {
+      const m2 = Grille.approcher(f.nom, ennemi.nom);
+      if (m2) { notes.push(`s'est d'abord approché de ${metresTexte(m2)}`); portee = Grille.porteeArme(f.nom, ennemi.nom, calculerAttaque(f, j.nom)?.arme || j.nom, distance); { const c = Grille.carte(); Carte.dessiner($("canvas"), c.nom, c.positions || []).catch(() => {}); } }
+    }
     j.abri = portee?.abri || 0; if (j.abri) notes.push("demi-abri : +2 à la CA de la cible");
     if (portee?.impossible) { j.horsPortee = portee.texte; }
     else if (portee?.desavantage) { av = av > 0 ? 0 : -1; notes.push(portee.texte); }
@@ -1629,7 +1639,7 @@ async function lancerJetGuide(i) {
   if (type === "attaque" && res.naturel >= seuilCrit && seuilCrit < 20) { critiques[cle] = true; notes.push(`critique sur ${seuilCrit}-20 (Champion)`); }
   // Inspiration bardique : ajoutée au jet s'il est raté et qu'elle peut le sauver
   const inspi = f && (f.etats || []).find(e => /^inspiration bardique/i.test(e));
-  const seuil = type === "attaque" && ennemi ? ennemi.ca : j.dd || (j.effet ? j.effet.dd : null);
+  const seuil = type === "attaque" && ennemi ? Combat.caDe(ennemi) : j.dd || (j.effet ? j.effet.dd : null);
   const deInspi = inspi ? (inspi.match(/\d+d(\d+)/) || [0, "6"]) : null;
   // (seulement si le maximum du dé peut combler l'écart : sinon on la garde pour plus tard)
   if (inspi && seuil && !res.echecAuto && res.total < seuil && res.naturel !== 1 && seuil - res.total <= +deInspi[1]) {
@@ -1651,17 +1661,25 @@ async function lancerJetGuide(i) {
     (Partie.d.touchesEnAttente ||= {})[cle] = Partie.d.touchesEnAttente[cle] || 0;
     res.verdict = { bon: false, texte: "Hors de portée", pourMJ: `attaque IMPOSSIBLE : ${j.horsPortee} (jet sans effet ; son action n'est pas dépensée, il peut d'abord se rapprocher)` };
   } else if (type === "attaque" && ennemi) {
-    const touche = res.naturel >= seuilCrit || (res.naturel !== 1 && res.total >= ennemi.ca + (j.abri || 0));
-    const critique = touche && (res.naturel >= seuilCrit || critAuto);
+    let touche = res.naturel >= seuilCrit || (res.naturel !== 1 && res.total >= Combat.caDe(ennemi) + (j.abri || 0));
+    let critique = touche && (res.naturel >= seuilCrit || critAuto);
+    const parade = touche && !critique ? Combat.bouclierEnnemi(ennemi, res.total - (j.abri || 0)) : "";
+    if (parade) touche = false;
+    // Image miroir d'un ennemi : un double peut prendre le coup
+    const im = touche ? Combat.imageMiroir(ennemi, f) : null, double = !!im?.vise;
+    if (double) { touche = false; if (res.total >= 10 + modificateur(Combat.modele(ennemi.modele)?.caracs?.DEX ?? 10)) Combat.majImages(ennemi, im.n - 1); }
+    if (!touche) critique = false;
     Partie.d.dernieresAttaques[cle].touche = touche;
     // Attaques qui ont touché et attendent leur jet de dégâts
     (Partie.d.touchesEnAttente ||= {})[cle] = (Partie.d.touchesEnAttente[cle] || 0) + (touche ? 1 : 0);
     if (critique) critiques[cle] = true; else delete critiques[cle];
     const t = touche ? `${critique ? (res.naturel === 20 ? "Coup critique : " : "Critique automatique (cible neutralisée) : ") : ""}touche ${ennemi.nom} !` : `rate ${ennemi.nom}`;
-    res.verdict = { bon: touche, texte: t.charAt(0).toUpperCase() + t.slice(1), pourMJ: `${t} (CA ${ennemi.ca})` };
+    res.verdict = { bon: touche, texte: t.charAt(0).toUpperCase() + t.slice(1), pourMJ: `${t} (CA ${Combat.caDe(ennemi)})${parade ? ` ; ${parade}` : ""}${double ? ` ; ${im.texte} : un DOUBLE prend le coup, il en reste ${Combat.imagesDe(ennemi)}` : ""}` };
+    if (double) { res.verdict.texte += " — un double prend le coup"; afficherEnnemis(); }
+    if (parade) { res.verdict.texte += " — Bouclier !"; montrerCoup(parade); afficherEnnemis(); }
     if (touche && f?.forme) { res.verdict.pourMJ += Combat.effetMorsure(f, ennemi, calculerAttaque(f, j.nom)?.bete); afficherEnnemis(); }
     // Sort qui touche : le jet de dégâts du sort s'ajoute tout de suite
-    if (touche && j.sortDegats) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${j.sortDegats.sort}`, expr: j.sortDegats.expr, cible: j.cible, typeDegats: j.sortDegats.type });
+    if (touche && j.sortDegats) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${j.sortDegats.sort}`, expr: j.sortDegats.expr, cible: j.cible, typeDegats: j.sortDegats.type, critDe: !!critiques[cle] });
   } else if (type === "mort" && f) {
     res.verdict = Combat.jetMort(f, res); afficherGroupe();
   } else if (type === "soins" && f && j.potion) {
@@ -1678,6 +1696,8 @@ async function lancerJetGuide(i) {
     // Concentration perdue : les effets de ses sorts prennent fin
     const fins = Combat.nettoyer(); if (fins.length) res.verdict.pourMJ += " ; " + fins.join(" ; ");
     afficherGroupe(); afficherEnnemis();
+    // Concentration déjà perdue : les autres sauvegardes demandées pour la même concentration ne servent plus
+    if (j.effet.concentration && !(f.etats || []).some(e => /^concentration/i.test(e))) guide.jets = guide.jets.filter(x => x === j || x.resultat || !(x.effet?.concentration && memeNom(x.perso, j.perso)));
     // Dégâts subis pendant une concentration : la sauvegarde de Constitution s'ajoute tout de suite
     if (res.verdict.degatsSubis) { const jc = Combat.jetConcentration(f, res.verdict.degatsSubis); if (jc) guide.jets.push(jc); }
     // Jeté à terre par une charge ou un bond : l'attaque bonus du monstre part toute seule
@@ -1718,15 +1738,16 @@ async function lancerJetGuide(i) {
   // Pas pour un paladin (châtiment divin à décider) ni si le MJ a déjà demandé ces dégâts.
   if (type === "attaque" && res.verdict?.bon && f && ennemi && !j.horsPortee && !res.echecAuto) {
     const calc = calculerAttaque(f, j.nom);
-    const deja = guide.jets.some(x => x !== j && memeNom(x.perso, j.perso) && typeJet(x.nom) === "degats" && !x.resultat);
+    // (deux attaques qui touchent = deux jets de dégâts : on compte ceux qui attendent déjà)
+    const deja = guide.jets.filter(x => x !== j && memeNom(x.perso, j.perso) && typeJet(x.nom) === "degats" && !x.resultat).length >= Math.max(1, Partie.d.touchesEnAttente?.[cle] || 0);
     const smite = /chatiment divin/.test(sansAccents((f.capacites || []).join(" ")));
     if (calc && !calc.sort && calc.degats && calc.arme !== "mains nues" && !deja && !smite)
-      guide.jets.push({ perso: j.perso, nom: `Dégâts — ${calc.arme}${calc.seconde ? " (seconde arme)" : ""}`, expr: calc.degats, cible: j.cible, auto: true });
+      guide.jets.push({ perso: j.perso, nom: `Dégâts — ${calc.arme}${calc.seconde ? " (seconde arme)" : ""}`, expr: calc.degats, cible: j.cible, auto: true, critDe: !!critiques[cle] });
     // Sort à jet d'attaque demandé directement par le MJ (« Trait de feu ») : ses dés de dégâts sont connus
     else if (!deja && !j.sortDegats) {
       const sort = Combat.sort(j.nom.replace(/^(attaque de sort|jet d'attaque|attaque)\s*(:|de|du|avec)?\s*/i, "").trim());
       const des = sort?.attaque && sort.degats && Combat.desDuSort(sort, sort.niveau, f);
-      if (des) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${sort.nom}`, expr: des, cible: j.cible, typeDegats: sort.degats.type, auto: true });
+      if (des) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${sort.nom}`, expr: des, cible: j.cible, typeDegats: sort.degats.type, auto: true, critDe: !!critiques[cle] });
     }
   }
   // Attaque suivante de « je l'attaque deux fois » : après un coup raté, ou après les dégâts si la cible est encore debout
@@ -3514,7 +3535,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 22 h 32 #3c4dd314";
+const VERSION_TABLE = "23 décembre 2026 à 23 h 06 #8be9b941";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
