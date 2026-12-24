@@ -377,7 +377,7 @@ function htmlAvisDon() { const a = fiche.avis; return a && a.ts > avisVu && Date
 function htmlDon(a) {
   const cle = a.or ? "or" : a.i + ":" + a.o, autres = (etat.persos || []).filter(p => p.cle !== moi); if (!autres.length || a.i < 0) return "";
   if (don?.cle !== cle) return `<button class="btn petit" data-don="${esc(cle)}">🤝 Donner</button>`;
-  const m = !a.or && String(a.o).match(/^(\d+)\s/), max = a.or ? fiche.sac.po : m ? +m[1] : 0;
+  const m = !a.or && String(a.o).match(/^(\d+)\s/), max = a.or ? Math.floor(fiche.sac.po) : m ? +m[1] : 0;
   return `<div class="don">${max ? `<label>Combien ? <input id="nbDon" type="number" inputmode="numeric" min="1" max="${max}" value="${esc(don.n ?? (a.or ? 1 : max))}"></label>` : ""}<p>À qui ?</p><div class="idees">${autres.map(p => `<button data-donner="${esc(p.cle)}">${esc(p.nom)}</button>`).join("")}<button data-a="pasdon">Annuler</button></div></div>`;
 }
 const carteObjet = (n, i, d, e, a) => `<div class="carte"><div class="t"><span>${esc(n)}${e}</span></div>${d ? `<div class="d">${esc(d)}</div>` : ""}${a ? htmlDon(a) : ""}</div>`;
@@ -579,7 +579,7 @@ const pages = {
   },
   sac() {
     const s = fiche.sac || {}, liste = (l, f) => (l || []).map(f).join(""), carte = (n, i, d, e = "", a) => carteObjet(n, i, d, e, a);
-    return htmlAvisDon() + `<div class="carte"><div class="t"><span>💰 Pièces d'or</span><span class="fort">${s.po ?? 0}</span></div>${s.po > 0 ? htmlDon({ or: 1, o: "or" }) : ""}${s.charge ? `<div class="d">Il peut porter ${s.charge} kg au maximum.</div>` : ""}</div>
+    return htmlAvisDon() + `<div class="carte"><div class="t"><span>💰 Argent</span><span class="fort">${s.pt || `${s.po ?? 0} po`}</span></div>${s.po >= 1 ? htmlDon({ or: 1, o: "or" }) : ""}${s.charge ? `<div class="d">Il peut porter ${s.charge} kg au maximum.</div>` : ""}</div>
       <h2>Armes</h2>${liste(s.armes, a => carte(a.nom, "", [a.info, a.desc].filter(Boolean).join("\n"), "", a)) || vide("Aucune arme.")}
       <h2>Armures et boucliers</h2>${liste(s.armures, a => carte(a.nom, "", a.desc, `<span class="etiq ${a.porte ? "or" : ""}">${a.porte ? "porté" : "dans le sac"}</span>`, a)) || vide("Aucune armure.")}
       <h2>Objets</h2>${liste(s.objets, a => carte(a.nom, "", a.desc, "", a)) || vide("Le sac est vide.")}`;

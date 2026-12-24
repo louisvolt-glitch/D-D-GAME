@@ -1251,10 +1251,55 @@ function retirerObjet(f, objet, essai) {
   }
   i = inv.findIndex(o => sansAccentsMJ(o).includes(cle) || cle.includes(sansAccentsMJ(o)));
   if (i >= 0) { const r = inv[i]; if (!essai) inv.splice(i, 1); return fin(r); }
+  // Faute de frappe du MJ (« deux épépies courtes ») : le seul objet au nom presque identique
+  if (voulu.nom.length >= 10 && !/\d/.test(voulu.nom)) {
+    const ecart = (a, b) => { let l = Array.from({ length: b.length + 1 }, (_, j) => j); for (let x = 1; x <= a.length; x++) { const n = [x]; for (let y = 1; y <= b.length; y++) n[y] = Math.min(l[y] + 1, n[y - 1] + 1, l[y - 1] + (a[x - 1] !== b[y - 1])); l = n; } return l[b.length]; };
+    const c = inv.flatMap(o => parts(o)).filter(p => { const n = lireObjet(p).nom; return !/\d/.test(n) && Math.abs(n.length - voulu.nom.length) <= 2 && ecart(n, voulu.nom) <= 2; });
+    if (c.length === 1) return retirerObjet(f, `${voulu.compte ? voulu.n : ""} ${lireObjet(c[0]).nom}`.trim(), essai);
+  }
   // Rangé dans un sac d'équipement (« corde » du sac d'exploration) : sorti une seule fois
   const premier = voulu.nom.split(" ")[0], sac = premier.length > 3 && typeof sacDe === "function" && inv.find(o => { const s = sacDe(String(o)); return s && new RegExp(`\\b${premier.replace(/[^a-z-]/g, "")}`).test(sansAccentsMJ(s[2])); });
   if (sac && !(f.sortiDuSac || []).includes(premier)) { if (!essai) (f.sortiDuSac ||= []).push(premier); return fin(objet); }
   return null;
+}
+// ---------- Argent : f.po = pièces d'or avec deux décimales (12,53 = 12 po, 5 pa, 3 pc) ----------
+const cuivreDe = f => Math.round((+f?.po || 0) * 100);
+function texteSomme(pc) {
+  const n = Math.round(Math.abs(pc)), l = [[Math.floor(n / 100), "po"], [Math.floor(n % 100 / 10), "pa"], [n % 10, "pc"]].filter(x => x[0]);
+  return l.length ? l.map(x => x.join(" ")).join(", ") : "0 po";
+}
+const surPlace = o => { const p = prixObjet(o); return !!p?.s && !/pain|fromage|bouteille|vin fin|pichet/.test(p.n); };
+const texteOr = f => texteSomme(cuivreDe(f));
+// « -5 pa », « +2 po 5 pa », « -1,5 », « 3 pp », « 1 500 » → pièces de cuivre (null si illisible)
+function lireSomme(x) {
+  const t = sansAccentsMJ(String(x ?? "")).toLowerCase().replace(/[−–]/g, "-").replace(/[\u00a0\u202f]/g, " ").replace(/pieces? (?:d'|de )/g, "p:").trim(), signe = /^-/.test(t) ? -1 : 1; let n = 0, vu = false;
+  for (const m of t.matchAll(/(\d{1,3}(?:[ .,]\d{3})+(?!\d)|\d+(?:[.,]\d{1,2})?)\s*(p:platine|p:electrum|p:or|p:argent|p:cuivre|pp|pe|po|pa|pc)?/g)) {
+    const v = /^\d{1,3}(?:[ .,]\d{3})+$/.test(m[1]) ? +m[1].replace(/\D/g, "") : +m[1].replace(",", "."); vu = true;
+    n += v * ({ pp: 1000, "p:platine": 1000, pe: 50, "p:electrum": 50, pa: 10, "p:argent": 10, pc: 1, "p:cuivre": 1 }[m[2]] || 100);
+  }
+  return vu ? signe * Math.round(n) : null;
+}
+// Le joueur achète, vend, paie ou demande un prix
+const COMMERCE = /\b(achet\w*|acquier\w*|vends?|vendre|vendu\w*|revend\w*|marchand\w*|prix|tarif\w*|combien|coute\w*|pai[ex]\w*|paye\w*|commande\w*|loue\w*|troc|troque\w*|echange\w*|boutique|magasin|echoppe|negoci\w*|rembours\w*|tournee|pieces? (?:d'or|d'argent|de cuivre)|mendiant\w*|\d+ p[oac])\b/;
+const ACHAT = /\b(achet\w*|acquier\w*|pai[ex]\w*|paye\w*|commande\w*|loue|louer|offre une tournee|prends)\b/, VENTE = /\b(vends|vendre|revends|revendre|cede|echange\w*|troque\w*)\b/;
+const actionDe = () => { const m = String(messageCourant || "").match(/^([^:[\]]{1,40}?)\s*:\s*([\s\S]*)$/), f = m && ficheParNom(Partie.d.fiches || [], m[1].trim()); return f ? { f, brut: m[2], t: sansAccentsMJ(m[2]).toLowerCase().replace(/[’`]/g, "'") } : null; };
+// Le même morceau de phrase, avec ses accents (pour l'écrire sur une fiche)
+const avecAccents = (brut, net, bout) => { const k = net.indexOf(bout); return k >= 0 && brut.length === net.length ? brut.slice(k, k + bout.length) : bout; };
+// Pour le MJ : prix officiels de ce dont on parle, et ce que chacun a dans sa bourse
+function contextePrix(action) {
+  const t = sansAccentsMJ(action || "").toLowerCase().replace(/[’`]/g, "'"); if (Combat.vivants().length || !COMMERCE.test(t)) return "";
+  const a = acteurDe(action), cites = prixCites(t).slice(0, 12), noms = new Set(cites.map(x => x.n)), vente = VENTE.test(t), dit = x => `${x.n}${x.lot > 1 ? ` (les ${x.lot})` : ""} ${texteSomme(x.p)}${vente && !x.s ? ` (rachat : ${texteSomme(Math.floor(x.p / 2))})` : ""}`;
+  const usuels = ["potion de soin", "epee longue", "arc long", "bouclier", "cotte de maille", "corde", "torche", "ration", "biere", "repa", "chambre", "cheval de selle"].filter(n => !noms.has(n)).map(n => PRIX.find(x => x.n === n)).filter(Boolean);
+  return `\n[COMMERCE — prix officiels de D&D] ${cites.length ? `Demandé : ${cites.map(dit).join(" ; ")}. ` : ""}Repères : ${usuels.map(x => `${x.n} ${texteSomme(x.p)}`).join(" ; ")}. Un marchand rachète une arme, une armure ou du matériel en bon état à la MOITIÉ du prix, une gemme ou un objet d'art à son prix entier ; un objet magique se vend rarement et cher (commun 50 à 100 po, peu commun 101 à 500 po, rare 501 à 5 000 po). Pars de ces prix (un marchandage réussi change le prix de 10 à 20 %).
+Bourses : ${(Partie.d.fiches || []).map(f => `${f.nom} ${texteOr(f)}`).join(" ; ")}. 1 pp = 10 po ; 1 po = 10 pa = 100 pc. Écris la somme EXACTE dans [PO], sans l'arrondir : [PO] ${a?.f.nom || "Nom"} | -5 pa 1 pc [/PO], [PO] ${a?.f.nom || "Nom"} | +2 po 5 pa [/PO]. Vente ou achat conclu : toujours les deux blocs, [OBJET] ET [PO]. Le joueur demande seulement un prix : aucun bloc.`;
+}
+// Vente ou achat payé dont le MJ a oublié l'objet : l'application complète la fiche
+function venteOubliee(texte) {
+  const a = actionDe(); if (!a || /\[(OBJET|JET)\]/i.test(texte) || Combat.vivants().length) return texte;
+  const somme = [...texte.matchAll(/\[PO\]([\s\S]*?)\[\/PO\]/gi)].flatMap(m => m[1].split(/[;\n]+/)).map(l => l.split("|")).filter(l => ficheParNom([a.f], (l[0] || "").trim())).reduce((n, l) => n + (lireSomme(l[1]) || 0), 0);
+  const q = a.t.match(somme > 0 ? /^(?:je |j')?(?:vends|revends|cede)\s+(?:(?:mon|ma|mes|le|la|les|l')\s*)?(.{3,50}?)(?:\s+(?:au|a la|a l'|a|pour|contre)\s.*)?[ .!]*$/ : /^(?:je |j')?(?:achete|prends|acquiers)\s+(.{3,50}?)(?:\s+(?:au|a la|a l'|a|pour|avec|et je paie)\s.*)?[ .!]*$/); if (!q || !somme) return texte;
+  if (somme > 0) return retirerObjet(a.f, q[1], true) ? `${texte}\n[OBJET] ${a.f.nom} | - ${q[1]} [/OBJET]` : texte;
+  const p = prixObjet(q[1]); return p && !p.s ? `${texte}\n[OBJET] ${a.f.nom} | + ${avecAccents(a.brut, a.t, q[1])} [/OBJET]` : texte;
 }
 // « Je donne mon bouclier à Mira » : le MJ raconte le don sans [OBJET], l'objet restait sur la fiche de départ → l'application écrit le bloc
 function donOublie(texte) {
@@ -1263,7 +1308,8 @@ function donOublie(texte) {
   const b = ficheParNom(d.fiches || [], q[2].trim()); if (!b || b === f || !retirerObjet(f, q[1], true)) return texte;
   const recit = sansAccentsMJ((texte.match(/\[narrateur\][\s\S]*?\[\/narrateur\]/gi) || []).join(" ")).toLowerCase(), o = lireObjet(q[1]).nom.split(" ")[0];
   if (!recit.includes(o) || !recit.includes(sansAccentsMJ(b.nom).toLowerCase()) || /\b(refuse|hors de portee|trop loin|impossible|ne peut pas|decline|repousse)\b/.test(recit)) return texte;
-  return `${texte}\n[OBJET] ${f.nom} | - ${q[1]} ; ${b.nom} | + ${q[1]} [/OBJET]`;
+  const o2 = avecAccents(m[2], sansAccentsMJ(m[2]).toLowerCase().replace(/[’`]/g, "'"), q[1]);
+  return `${texte}\n[OBJET] ${f.nom} | - ${o2} ; ${b.nom} | + ${o2} [/OBJET]`;
 }
 let resultatsCombat = [], jetsCombat = [], fougueCeTour = new Set();
 function extraireSuivi(texte, notifications) {
@@ -1274,7 +1320,7 @@ function extraireSuivi(texte, notifications) {
     if (liste && !Array.isArray(liste)) liste = [liste];
     if (Array.isArray(liste) && liste.length) {
       // PV, niveau, ressources, jets contre la mort… : l'application les tient elle-même (blocs [DEGATS], [SOINS], [RESSOURCE]…)
-      const PROTEGES = ["pv", "pvMax", "pvTemp", "jetsMort", "ressources", "desVie", "epuisement", "niveau", "xp", "classes", "ca", "initiative", "emplacements", "sortsPrepares"];
+      const PROTEGES = [...(/\[PO\]/i.test(texte) ? ["po"] : []), "pv", "pvMax", "pvTemp", "jetsMort", "ressources", "desVie", "epuisement", "niveau", "xp", "classes", "ca", "initiative", "emplacements", "sortsPrepares"];
       const recues = liste.filter(f => f && f.nom).map(f => {
         const ancienne = ficheParNom(d.fiches, f.nom);
         const nouvelle = { ...f };
@@ -1294,10 +1340,17 @@ function extraireSuivi(texte, notifications) {
     return "";
   });
   // Achat trop cher : le personnage n'a pas la somme → rien n'est payé, rien n'est reçu (il recevait l'objet et sa bourse tombait à 0)
-  texte = donOublie(texte);
+  texte = venteOubliee(donOublie(texte));
   const tropCher = {};
-  { const comptes = {}; for (const m of texte.matchAll(bloc("PO"))) { const [nom, val] = m[1].split("|").map(x => (x || "").trim()), f = ficheParNom(d.fiches, nom || ""), n = parseInt(String(val).replace(/[−–]/, "-").replace(/\s/g, ""), 10); if (f && Number.isFinite(n)) comptes[f.nom] = (comptes[f.nom] || 0) + n; }
-    for (const [nom, n] of Object.entries(comptes)) { const f = ficheParNom(d.fiches, nom); if (n < 0 && (+f.po || 0) + n < 0) tropCher[nom] = -n; } }
+  const comptes = {}, ventesNulles = {}, achatsNon = new Set(), estGroupe = n => /^(groupe|tous|le groupe)$/i.test(n || ""), act = actionDe(), achete = !!act && ACHAT.test(act.t) && !Combat.vivants().length;
+  for (const m of texte.matchAll(bloc("PO"))) for (const l of m[1].split(/[;\n]+/)) { const [nom, val] = l.split("|").map(x => (x || "").trim()), f = !estGroupe(nom) && ficheParNom(d.fiches, nom || ""), n = lireSomme(val), k = estGroupe(nom) ? "groupe" : f?.nom; if (k && n) comptes[k] = (comptes[k] || 0) + n; }
+  for (const [nom, n] of Object.entries(comptes)) { const reste = nom === "groupe" ? d.fiches.reduce((s, f) => s + cuivreDe(f), 0) : cuivreDe(ficheParNom(d.fiches, nom)); if (n < 0 && reste + n < 0) tropCher[nom] = -n; }
+  // Celui dont l'achat est refusé pour ce personnage : lui-même, le groupe, ou le compagnon qui payait pour lui
+  const payeurSec = f => tropCher[f.nom] ? f.nom : tropCher.groupe ? "groupe" : comptes[f.nom] == null && Object.keys(tropCher)[0] || "";
+  const refusAchat = qui => {
+    const x = qui !== "groupe" && ficheParNom(d.fiches, qui), msg = `${x ? `${x.nom} n'a que ${texteOr(x)}, il ne peut pas payer` : `Le groupe n'a que ${texteSomme(d.fiches.reduce((s, f) => s + cuivreDe(f), 0))} en tout, il ne peut pas payer`} ${texteSomme(tropCher[qui])} : achat REFUSÉ, aucune pièce dépensée et aucun objet reçu. Dis-le simplement`;
+    if (!resultatsCombat.includes(msg)) resultatsCombat.push(msg); achatsNon.add(qui);
+  };
   // [OBJET] Nom | + objet gagné ; - objet perdu [/OBJET]
   texte = potionAncienne(texte, bloc).replace(bloc("POTION"), (_, c) => {
     for (const l of c.split(/[;\n]+/).filter(x => x.trim())) { const r = Combat.potion(l); if (r.texte) (r.refus ? resultatsCombat : notifications).push(r.refus ? r.texte : `🧪 ${r.texte}`); if (r.jet) jetsCombat.push(r.jet); }
@@ -1309,7 +1362,8 @@ function extraireSuivi(texte, notifications) {
     const elements = [];
     for (const morceau of c.split(/[;\n]/).map(x => x.trim()).filter(Boolean)) {
       const m = morceau.match(/^([^|]+?)\s*\|\s*(.*)$/);
-      if (m) { f = ficheParNom(d.fiches, m[1].trim()); if (f && m[2].trim()) elements.push([f, m[2].trim()]); }
+      // (« Groupe | + poney » : l'achat commun va à celui qui agit ; il disparaissait)
+      if (m) { f = ficheParNom(d.fiches, m[1].trim()) || (estGroupe(m[1].trim()) ? act?.f || d.fiches.find(x => (x.pv ?? 1) > 0) || d.fiches[0] : null); if (f && m[2].trim()) elements.push([f, m[2].trim()]); }
       else if (f) elements.push([f, morceau]);
     }
     // Un personnage « donne » un objet qu'il n'a pas : rien n'est donné (l'objet apparaissait de nulle part sur l'autre fiche)
@@ -1321,15 +1375,19 @@ function extraireSuivi(texte, notifications) {
       dons.forEach(e => refuses.add(e));
       const msg = `${a.nom} n'a pas « ${nu(x)} » dans ses affaires${(a.sortiDuSac || []).some(w => o.nom.startsWith(w)) ? " (il l'a déjà donné)" : ""} : ${dons.map(e => e[0].nom).join(", ")} ne reçoit rien. Dis-le simplement`; if (!resultatsCombat.includes(msg)) resultatsCombat.push(msg);
     }
+    // Vente d'un objet que le personnage n'a pas : pas d'argent non plus
+    if (act && VENTE.test(act.t)) for (const [a, x] of elements) if (signeDe(x) < 0 && a === act.f && comptes[a.nom] > 0 && !retirerObjet(a, nu(x), true)) {
+      const mot = lireObjet(nu(x)).nom.split(/[^a-z]+/).find(w => w.length > 3); if (!mot || sansAccentsMJ((a.inventaire || []).join(" ")).includes(mot)) continue;
+      ventesNulles[a.nom] = true; const msg = `${a.nom} n'a pas « ${nu(x)} » dans ses affaires : vente REFUSÉE, aucune pièce reçue. Dis-le simplement`; if (!resultatsCombat.includes(msg)) resultatsCombat.push(msg);
+    }
     for (const element of elements) {
       const [f, brut] = element; if (refuses.has(element)) continue;
-      if (tropCher[f.nom] && signeDe(brut) > 0) {
-        const msg = `${f.nom} n'a que ${+f.po || 0} po, il ne peut pas payer ${tropCher[f.nom]} po : achat REFUSÉ, aucune pièce dépensée et aucun objet reçu. Dis-le simplement`;
-        if (!resultatsCombat.includes(msg)) resultatsCombat.push(msg); continue;
-      }
+      if (signeDe(brut) > 0 && payeurSec(f)) { refusAchat(payeurSec(f)); continue; }
       f.inventaire ||= [];
       const signe = /^[-−–]/.test(brut) ? -1 : 1, objet = brut.replace(/^[+\-−–]\s*/, "").trim();
       if (!objet) continue;
+      // Bu, mangé ou loué sur place (chope, repas, chambre) : payé, mais rien dans le sac
+      if (surPlace(objet)) continue;
       if (signe > 0) {
         f.inventaire.push(objet); notifications.push(`🎒 ${f.nom} : + ${objet}`);
         const ca = sansAccentsMJ(objet);
@@ -1340,8 +1398,8 @@ function extraireSuivi(texte, notifications) {
       if (enleve) {
         const retire = enleve.ligne; notifications.push(`🎒 ${f.nom} : − ${objet}`);
         // Objet durable retiré (confisqué, volé, laissé) : on s'en souvient pour le jour où le récit le rend
-        // (donné à un compagnon dans le même message : ce n'est pas une confiscation, le MJ le « rendait » plus tard en double)
-        if (!elements.some(([g, y]) => g !== f && signeDe(y) > 0 && lireObjet(nu(y)).nom === lireObjet(objet).nom) && !/potion|fiole|parchemin|ration|antitoxine|torche|flasque|huile|baie|herbe|piece|munition|bougie|craie|eau benite/.test(cle))
+        // (vendu, ou donné à un compagnon dans le même message : ce n'est pas une confiscation, le MJ le « rendait » plus tard en double)
+        if (!(comptes[f.nom] > 0) && !(act && act.f === f && VENTE.test(act.t)) && !elements.some(([g, y]) => g !== f && signeDe(y) > 0 && lireObjet(nu(y)).nom === lireObjet(objet).nom) && !/potion|fiole|parchemin|ration|antitoxine|torche|flasque|huile|baie|herbe|piece|munition|bougie|craie|eau benite/.test(cle))
           d.objetsRetires = [...(d.objetsRetires || []).filter(x => !(x.nom === f.nom && x.objet === retire)), { nom: f.nom, objet: retire, tour: d.tours || 0 }].slice(-30);
       }
     }
@@ -1349,27 +1407,32 @@ function extraireSuivi(texte, notifications) {
   });
   // [PO] Nom | +12 [/PO] ou [PO] Groupe | +30 [/PO] (partagé à parts égales)
   texte = texte.replace(bloc("PO"), (_, c) => {
-    const [nom, val] = c.split("|").map(x => (x || "").trim());
-    const n = parseInt(String(val).replace(/[−–]/, "-").replace(/\s/g, ""), 10);
-    if (!Number.isFinite(n) || !n) return "";
+   for (const ligne of c.split(/[;\n]+/).filter(x => x.includes("|"))) {
+    const [nom, val] = ligne.split("|").map(x => (x || "").trim()), n = lireSomme(val);   // n en pièces de cuivre
+    if (!n) continue;
     const cibles = /^(groupe|tous|le groupe)$/i.test(nom) ? d.fiches : [ficheParNom(d.fiches, nom)].filter(Boolean);
-    if (!cibles.length) return "";
-    if (n < 0 && cibles.length === 1 && tropCher[cibles[0].nom] && resultatsCombat.some(x => x.startsWith(`${cibles[0].nom} n'a que `))) return "";
+    if (!cibles.length || (n > 0 && ventesNulles[cibles[0].nom])) continue;
+    // Pas assez d'argent pour un achat ou un service : rien n'est payé (une amende ou un vol, lui, vide la bourse)
+    const qui = cibles.length > 1 ? "groupe" : cibles[0].nom;
+    if (n < 0 && tropCher[qui]) { if (achete) refusAchat(qui); if (achatsNon.has(qui)) continue; }
     // Même récompense déjà versée au groupe il y a peu (le MJ re-raconte la remise de la bourse) : pas de doublon
     const cle = `${cibles.length > 1 ? "groupe" : sansAccentsMJ(cibles[0].nom)}:${n}`, dejaPO = d.dernieresPO || [];
-    if (n >= 20 && dejaPO.some(x => x.cle === cle && (d.tours || 0) - x.tour <= 6)) {
+    // (deux ventes au même prix de suite sont permises)
+    if (n >= 2000 && !(act && VENTE.test(act.t)) && dejaPO.some(x => x.cle === cle && (d.tours || 0) - x.tour <= 6)) {
       resultatsCombat.push(`[PO] ${nom} | ${val} ignoré : cette somme a déjà été versée il y a peu (ne la redonne pas)`);
-      return "";
+      continue;
     }
     d.dernieresPO = [...dejaPO.filter(x => (d.tours || 0) - x.tour <= 6), { cle, tour: d.tours || 0 }];
-    const part = Math.trunc(n / cibles.length);
     // Le reste d'un partage va une pièce à la fois à chacun (« Groupe | -2 » faisait tout payer au premier), et une dépense commune est complétée par ceux qui ont encore de l'or
     if (cibles.length > 1) {
-      cibles.forEach(f => { f.po = +f.po || 0; });
-      if (n > 0) cibles.forEach((f, i) => { f.po += part + (i < n - part * cibles.length ? 1 : 0); });
-      else { let reste = -n; while (reste >= 1) { const l = cibles.filter(f => f.po >= 1).sort((a, b) => b.po - a.po); if (!l.length) break; const q = Math.max(1, Math.min(Math.floor(reste / l.length), Math.floor(l[l.length - 1].po))); for (const f of l) if (reste >= 1) { f.po -= q; reste -= q; } } }
-    } else cibles[0].po = Math.max(0, (+cibles[0].po || 0) + n);
-    notifications.push(`💰 ${cibles.length > 1 ? "Groupe" : cibles[0].nom} : ${n > 0 ? "+" : "−"}${Math.abs(n)} po${cibles.length > 1 ? ` (${Math.abs(n) < cibles.length ? "partagé" : `${part > 0 ? "+" : ""}${part} chacun${n % cibles.length ? " environ" : ""}`})` : ""}`);
+      // En pièces entières de la plus grosse sorte possible, puis en petite monnaie pour ce qui reste
+      const u = n % 100 === 0 ? 100 : n % 10 === 0 ? 10 : 1, b = new Map(cibles.map(f => [f, cuivreDe(f)]));
+      if (n > 0) { const N = n / u, p = Math.floor(N / cibles.length); cibles.forEach((f, i) => b.set(f, b.get(f) + u * (p + (i < N - p * cibles.length ? 1 : 0)))); }
+      else { let reste = -n; for (const v of new Set([u, 1])) while (reste >= v) { const l = cibles.filter(f => b.get(f) >= v).sort((x, y) => b.get(y) - b.get(x)); if (!l.length) break; const q = v * Math.max(1, Math.min(Math.floor(reste / v / l.length), Math.floor(b.get(l[l.length - 1]) / v))); for (const f of l) if (reste >= v) { b.set(f, b.get(f) - q); reste -= q; } } }
+      b.forEach((v, f) => { f.po = v / 100; });
+    } else cibles[0].po = Math.max(0, cuivreDe(cibles[0]) + n) / 100;
+    notifications.push(`💰 ${cibles.length > 1 ? "Groupe" : cibles[0].nom} : ${n > 0 ? "+" : "−"}${texteSomme(n)}${cibles.length > 1 ? ` (${n % (100 * cibles.length) ? "partagé" : `${n > 0 ? "+" : "−"}${texteSomme(n / cibles.length)} chacun`})` : ""}`);
+   }
     return "";
   });
   texte = texte.replace(bloc("PV"), (_, c) => {
@@ -2602,7 +2665,7 @@ const CONSIGNES_MENEUR = `[RÈGLES DE MENEUR — TRÈS IMPORTANT, elles passent 
 
 const CONSIGNES_SUIVI = `[SUIVI DES PERSONNAGES ET DU CARNET — OBLIGATOIRE, blocs jamais lus à voix haute]
 - Points de vie : utilise [DEGATS], [SOINS] et [PVTEMP] (voir les règles de combat) ; l'application tient les PV. [PV] Nom actuel/maximum [/PV] sert seulement à corriger une erreur.
-- Objets : [OBJET] Nom | + objet gagné ; - objet perdu ou utilisé [/OBJET] (plusieurs objets séparés par « ; »). Pièces d'or : [PO] Nom | +12 [/PO] ou [PO] Nom | -3 [/PO] ; [PO] Groupe | +30 [/PO] partage à parts égales. N'envoie PAS [FICHES] pour un objet ou des pièces.
+- Objets : [OBJET] Nom | + objet gagné ; - objet perdu ou utilisé [/OBJET] (plusieurs objets séparés par « ; »). Argent : [PO] Nom | +12 [/PO] ou [PO] Nom | -3 [/PO] (en pièces d'or) ; pièces d'argent et de cuivre : [PO] Nom | -5 pa [/PO], [PO] Nom | -2 po 4 pc [/PO] ("po" sur la fiche : 12.53 = 12 po 5 pa 3 pc) ; [PO] Groupe | +30 [/PO] partage à parts égales. N'envoie PAS [FICHES] pour un objet ou des pièces.
 - Fiches : seulement pour un autre changement durable (capacité ou langue gagnée, sort appris, correction d'une erreur), ajoute le bloc [FICHES] avec le JSON COMPLET de TOUS les personnages joueurs (garde les champs existants), sur ce modèle :
 [FICHES][{"nom":"Lorien","peuple":"Demi-elfe","classe":"Paladin","niveau":1,"historique":"Noble","alignement":"Loyal bon","pv":12,"pvMax":12,"desVie":"1/1 d10","ca":18,"caracs":{"FOR":16,"DEX":10,"CON":14,"INT":8,"SAG":12,"CHA":16},"sauvegardes":["Sagesse +3","Charisme +5"],"competences":["Athlétisme +5","Persuasion +5"],"capacites":["Sens divin : …","Imposition des mains : 5 PV de soins par jour"],"sorts":[],"emplacements":"","inventaire":["Cotte de mailles","Épée longue","Bouclier"],"po":25,"etats":[],"sousClasse":"","langues":["Commun","Elfique"],"perceptionPassive":11,"inspiration":false,"sens":"vision dans le noir 18 m","resistances":[]}][/FICHES] (pv, pvMax, pvTemp, niveau, ca, ressources, jetsMort et epuisement sont tenus par l'application : ne les change pas dans ce bloc)
 - Montée de niveau : quand l'histoire le justifie (fin d'une étape importante), annonce-le et ajoute [NIVEAU] Nom | nouveau niveau [/NIVEAU]. L'application guide alors le joueur puis t'envoie ses choix : ne modifie pas la fiche toi-même avant.
@@ -2655,7 +2718,7 @@ function avecEtat(prompt) {
   const chute = aTerre.length && !groupeATerre ? `\n[À TERRE MAIS VIVANTS] ${aTerre.map(f => `${f.nom} (0 PV, ${(f.etats || []).some(e => /stable/i.test(e)) ? "stable" : `inconscient, ${f.jetsMort?.succes || 0} succès et ${f.jetsMort?.echecs || 0} échecs contre la mort`})`).join(", ")} : pas mort. L'application s'occupe des jets contre la mort.` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
   const milieu = Partie.d.sousLEau ? "\nMILIEU : le groupe est SOUS L'EAU (règles du combat sous-marin appliquées par l'application). Écris [MILIEU] hors de l'eau [/MILIEU] dès qu'il en sort." : "";
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depSeul}${depTel}${zoneTel}${sortImpossible()}${secretsMJ}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depSeul}${depTel}${zoneTel}${sortImpossible()}${contextePrix(Partie.d.derniereAction || "")}${secretsMJ}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Relecture : mots anglais glissés dans le récit ----------
@@ -2806,6 +2869,12 @@ function recitContredit(brute, action) {
 }
 function verifierReponseMJ(brute, action) {
   const contredit = recitContredit(brute, action); if (contredit) return contredit;
+  // Achat raconté sans paiement : l'objet ne serait pas payé
+  if (action && !/^\[|^Résultats des jets/.test(action) && !Combat.vivants().length && /\[OBJET\]/i.test(brute) && !/\[(PO|JET)\]/i.test(brute)) {
+    const a = acteurDe(action), t = a && sansAccentsMJ(a.texte).toLowerCase().replace(/[’`]/g, "'"), recit = sansAccentsMJ(brute).toLowerCase();
+    if (a && /\b(achete|acheter|je paie|je paye|commande)\b/.test(t) && [...brute.matchAll(/\[OBJET\]([\s\S]*?)\[\/OBJET\]/gi)].some(m => /\|\s*(?:-[^;|]*;\s*)*\+/.test(m[1])) && !/\b(gratuit\w*|cadeau|offert\w*|offre de la maison|c'est pour moi|sans rien demander|deja paye\w*|credit|ardoise|troc|echange)\b/.test(recit))
+      return { texte: `${a.f.nom} achète un objet, mais ta réponse n'a pas de bloc [PO] : ajoute le paiement exact ([PO] ${a.f.nom} | -prix [/PO]) avec [OBJET], ou dis clairement que le marchand le lui offre.`, manque: false };
+  }
   // Potion absente du sac : corrigé avant que le récit de la gorgée s'affiche
   if (action && !/^\[|^Résultats des jets/.test(action)) {
     const b = [...brute.matchAll(/\[POTION\]([\s\S]*?)\[\/POTION\]/gi)].map(m => m[1].split("|").map(x => x.trim())), f = b.length && ficheParNom(Partie.d.fiches || [], b[0][0] || "");

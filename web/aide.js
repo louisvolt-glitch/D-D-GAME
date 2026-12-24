@@ -529,7 +529,7 @@ const AIDE = [
     <p><b>L'armure portée</b> : la CA vient de l'armure que tu portes et de ton bouclier, pas de tout ton sac. Enfiler ou retirer une armure prend de 1 à 10 minutes (impossible en plein combat) ; prendre ou ranger un bouclier prend une action. Une armure lourde sans la Force demandée réduit la vitesse de 3 m, et donne le désavantage en Discrétion.</p>
     <p><b>La charge</b> : on peut porter jusqu'à Force × 7,5 kg.</p>
     <p><b>Les objets magiques</b> : certains demandent une <b>harmonisation</b> (un repos court passé avec l'objet) ; un personnage peut être harmonisé avec <b>3 objets au maximum</b>. L'application le signale au MJ s'il y en a trop.</p>
-    <p><b>L'argent</b> : 1 pièce de platine (pp) = 10 pièces d'or (po) = 100 pièces d'argent (pa) = 1 000 pièces de cuivre (pc).</p>` },
+    <p><b>L'argent</b> : 1 pièce de platine (pp) = 10 pièces d'or (po) = 100 pièces d'argent (pa) = 1 000 pièces de cuivre (pc). L'application compte tout, jusqu'à la pièce de cuivre, et rend la monnaie : une bière coûte 4 pc. Un marchand rachète une arme ou une armure à la moitié de son prix, et une gemme à son prix entier. Sans assez d'argent, l'achat est refusé.</p>` },
 
   { id: "reglages", titre: "⚙️ Les réglages", html: `
     <p>⚙️ Réglages s'ouvre depuis le jeu ou le menu. Chaque option change dès qu'on appuie sur OK et reste enregistrée sur cet appareil.</p>

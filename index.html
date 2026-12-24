@@ -544,8 +544,8 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=dcf36f2d"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=0c90a359"></script>
-<script src="web/regles.js?v=dd258691"></script>
+<script src="web/moteur.js?v=269d7091"></script>
+<script src="web/regles.js?v=6708367c"></script>
 <script src="web/combat.js?v=a37ac495"></script>
 <script src="web/journal.js?v=8a9773fb"></script>
 <script src="web/grille.js?v=c8b2ca42"></script>
@@ -554,8 +554,8 @@
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=99211a60"></script>
-<script src="web/aide.js?v=d906504c"></script>
+<script src="web/telephones.js?v=4fdaafaf"></script>
+<script src="web/aide.js?v=79bd7402"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -1987,7 +1987,7 @@ function terminerRemplacement() {
   }
   const de = () => 1 + Math.floor(Math.random() * 10);
   const or = niveau >= 17 ? 20000 + de() * 250 : niveau >= 11 ? 5000 + de() * 250 : niveau >= 5 ? 500 + de() * 25 : 0;
-  if (or) fiche.po = (+fiche.po || 0) + or;
+  if (or) fiche.po = Math.round(((+fiche.po || 0) + or) * 100) / 100;
   if (Options.xp()) fiche.xp = SEUILS_XP[niveau - 1] || 0;
   Partie.d.fiches = [...(Partie.d.fiches || []), fiche];
   // Portrait encore en train d'être peint (validé vite) : il rejoint la fiche dès qu'il est prêt (sinon, pas de portrait du tout)
@@ -3128,7 +3128,7 @@ function htmlFiche(f) {
       ${f.caracs ? `<div class="bloc"><div class="n">Initiative</div><div class="v">${signe(bonusTestFiche(f, "initiative").bonus)}</div></div>
       <div class="bloc"><div class="n">Vitesse</div><div class="v">${metresTexte(Grille.vitesse(f.nom) ?? 9)}</div></div>` : ""}
       <div class="bloc"><div class="n">Bonus de maîtrise</div><div class="v">+${bonusMaitrise(f.niveau || 1)}</div></div>
-      ${f.po != null ? `<div class="bloc"><div class="n">Pièces d'or</div><div class="v">${f.po}</div></div>` : ""}
+      ${f.po != null ? `<div class="bloc"><div class="n">Argent</div><div class="v">${Number.isInteger(+f.po) ? `${f.po} po` : texteOr(f)}</div></div>` : ""}
     </div>
     ${caracs}
     ${f.caracs ? (() => { const p = penalitesArmure(f);
@@ -3572,7 +3572,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "24 décembre 2026 à 16 h 44 #2e1ced6a";
+const VERSION_TABLE = "24 décembre 2026 à 17 h 26 #04324349";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

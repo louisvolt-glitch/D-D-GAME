@@ -437,8 +437,8 @@ const Telephones = {
     if (Combat.vivants().length && d != null && d > 1.5) return this.avisDon(k, 0, `En combat, il faut être au contact : ${vers.nom} est à ${metresTexte(d)}.`);
     let quoi = "";
     if (a.or) {
-      const n = Math.floor(+a.or); if (!(n > 0) || n > (Number(f.po) || 0)) return this.avisDon(k, 0, `Tu n'as que ${Number(f.po) || 0} pièces d'or.`);
-      f.po = (Number(f.po) || 0) - n; vers.po = (Number(vers.po) || 0) + n; quoi = `${n} pièce${n > 1 ? "s" : ""} d'or`;
+      const n = Math.floor(+a.or); if (!(n > 0) || n > (Number(f.po) || 0)) return this.avisDon(k, 0, `Tu n'as que ${texteOr(f)}.`);
+      f.po = (cuivreDe(f) - n * 100) / 100; vers.po = (cuivreDe(vers) + n * 100) / 100; quoi = `${n} pièce${n > 1 ? "s" : ""} d'or`;
     } else {
       const inv = f.inventaire || [], i = inv[a.i] === a.o ? a.i : inv.indexOf(a.o); if (i < 0) return this.avisDon(k, 0, "Cet objet n'est plus dans ton sac.");
       const m = inv[i].match(/^(\d+)\s+(.+)$/), n = m ? Math.max(1, Math.min(+m[1], Math.floor(+a.n) || +m[1])) : 0;
@@ -669,7 +669,7 @@ const Telephones = {
         lanceurs: lanceurs.map(l => ({ classe: l.classe, carac: NOMS_CARACS[l.carac], dd: l.dd, attaque: signe(l.attaque) })), aPreparer: prepare ? prepare.nombre : 0,
         emplacements: [...Object.entries(emp.niveaux || {}).map(([n, x]) => ({ n: `Niveau ${n}`, reste: x.reste, max: x.max })), ...(emp.pacte ? [{ n: `Pacte (niveau ${emp.pacte.niveau})`, reste: emp.pacte.reste, max: emp.pacte.max }] : [])],
         ressources: Object.entries(f.ressources || {}).map(([n, r]) => ({ n, reste: r.reste, max: r.max, r: r.recharge || "" })), sorts },
-      sac: { ...sac, po: +f.po || 0, charge: f.caracs ? capaciteCharge(f) : 0 },
+      sac: { ...sac, po: +f.po || 0, pt: texteOr(f), charge: f.caracs ? capaciteCharge(f) : 0 },
       talents: { capacites: (f.capacites || []).map(c => { const [n, ...r] = String(c).split(/\s+—\s+|\s*:\s+/); return { nom: n, desc: r.join(" : ") }; }), langues: (f.langues || []).map(String), maitrises: f.caracs && f.classe ? (({ armes, armures }) => ({ armes: armes.join(", "), armures: armures.join(", ") || "aucune" }))(maitrisesFiche(f)) : null,
         sens: f.sens || "", resistances: (f.resistances || []).join(", "), apparence: f.apparence || "", trait: f.trait || "", passe: f.passe || "" },
       ...(f.caracs ? this.vueCombat(f) : { cibles: null, armes: null }),

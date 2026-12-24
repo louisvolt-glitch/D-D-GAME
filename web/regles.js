@@ -236,6 +236,38 @@ const DESC_OBJETS = [
   [/grimoire/i, "Le livre du magicien", "il contient tous ses sorts ; il peut en recopier de nouveaux trouvés en chemin"],
   [/\bluth\b|\bfl[ûu]te\b|instrument de musique/i, "Instrument de musique", "le barde s'en sert aussi pour canaliser ses sorts"],
 ];
+// Prix officiels (SRD 5.1), en pièces de cuivre : 1 po = 10 pa = 100 pc. [nom, prix, lot] : lot = nombre d'unités vendues à ce prix
+// Mots des noms : au singulier, sans accents (voir lireObjet) ; plusieurs noms possibles séparés par « | »
+const PRIX = (() => {
+  const L = (u, t) => t.split(";").map(x => { const [n, p, lot] = x.split("="); return [n.trim(), Math.round(+p * u), +lot || 1]; });
+  return [
+    // armes
+    ...L(100, "dague=2;hachette=5;javeline=0.5;marteau leger=2;masse d'arme=5;serpe=1;arbalete legere=25;arc court=25;hache d'arme|hache=10;fleau=10;coutille=20;hache a deux main|grande hache=30;epee a deux main|espadon=50;hallebarde=20;lance d'arcon=10;epee longue=15;maillet d'arme|maillet=10;morgenstern=15;pique=5;rapiere=25;cimeterre=25;epee courte=10;trident=5;pic de guerre=5;marteau de guerre=15;fouet=2;sarbacane=10;arbalete de poing=75;arbalete lourde=50;arc long=50;filet=1;gourdin=0.1;massue=0.2;fronde=0.1;baton=0.2;flechette=0.05;lance=1;fleche=1=20;carreau|carreau d'arbalete=1=20;bille de fronde=0.04=20;carquois=1"),
+    // armures
+    ...L(100, "armure matelassee=5;armure de cuir cloute|cuir cloute=45;armure de cuir=10;armure de peau|peau=10;chemise de maille=50;armure d'ecaille=50;cuirasse=400;demi-plate|armure demi-plate=750;broigne=30;cotte de maille=75;clibanion=200;armure de plate|harnoi|armure de plaque=1500;bouclier=10"),
+    // matériel
+    ...L(100, "potion de soin|potion de guerison=50;fiole d'acide|acide=25;feu gregeoi=50;feu d'alchimiste=50;antitoxine=50;eau benite=25;poison de base=100;corde en chanvre|corde de chanvre|corde=1;corde en soie|corde de soie=10;torche=0.01;ration|ration de voyage|jour de ration=0.5;lanterne a capuchon|lanterne a capote|lanterne=5;lanterne sourde=10;huile|flasque d'huile|fiole d'huile=0.1;lampe=0.5;bougie=0.01;sac de couchage=1;sac a dos=2;sac=0.01;gourde|outre=0.2;couverture=0.5;grappin=2;pied-de-biche=2;kit d'escalade=25;trousse de soin|kit de soin=5;outil de voleur=25;tente=2;piton=0.05;chaine=5;menotte=2;miroir=5;loupe=100;longue-vue=1000;livre=25;grimoire=50;parchemin vierge|feuille de parchemin=0.1;encre=10;plume=0.02;symbole sacre=5;focaliseur arcanique=10;focaliseur druidique=1;sacoche a composante=25;boite a amadou=0.5;echelle=0.1;belier portatif=4;parfum=5;piege de chasse=5;sac de bille=1;chausse-trappe=1=20;cadena=10;kit de deguisement=25;kit d'herboriste=5;kit d'empoisonneur=50;outil d'artisan=10;instrument de musique=20;luth=35;flute=2;savon=0.02;marteau=1;pelle=2;pioche=2;tonneau=2;seau=0.05;coffre=5;clochette=1;sifflet=0.05;chevaliere=5;robe=1;vetement commun=0.5;vetement de voyage=2;vetement fin=15;costume=5"),
+    // paquetages
+    ...L(100, "sac de cambrioleur=16;sac de diplomate=39;sac d'exploration souterraine=12;sac d'artiste=40;sac d'explorateur=10;sac d'ecclesiastique=19;sac d'erudit=40"),
+    // montures et véhicules
+    ...L(100, "cheval de selle|cheval=75;cheval de trait=50;cheval de guerre=400;poney=30;ane|mule=8;chameau=50;molosse|mastiff=25;charrette=15;chariot=35;barque=50;selle=10;fourrage=0.05"),
+    // auberge et services (s = service : rien à mettre dans le sac)
+    ...L(100, "chope de biere|biere|chope=0.04;pichet de biere=0.2;pichet de vin|vin=0.2;verre de vin=0.05;bouteille de vin|vin fin=10;pain=0.02;fromage=0.1;repa|repa modeste=0.3;repa confortable=0.5;banquet=10;chambre|chambre modeste|nuit a l'auberge|nuit=0.5;chambre pauvre|dortoir=0.1;chambre confortable=0.8;chambre riche=2;ecurie=0.5;mercenaire=2;messager=0.02;bain=0.05").map(x => [...x, "s"]),
+  ].flatMap(([noms, p, lot, s]) => noms.split("|").map(n => ({ n, p, lot, s: !!s }))).sort((a, b) => b.n.length - a.n.length);
+})();
+// Prix officiel d'un objet nommé par le joueur ou par une fiche (objet magique « +1 » : pas de prix fixe)
+const motsSing = x => String(x).split(/\s+/).map(w => w.length > 3 ? w.replace(/[sx]$/, "") : w).join(" ");
+function prixObjet(nom) {
+  if (/\+\s*\d/.test(nom)) return null;
+  const t = lireObjet(nom).nom.replace(/\s+de \d+ m$/, "");
+  return PRIX.find(x => x.n === t) || PRIX.find(x => x.n.length > 5 && t.startsWith(x.n + " ") && !/\b(magique|argent|or|adamantium|mithral|enchante|sacre|elfique|naine?)\b/.test(t.slice(x.n.length))) || null;
+}
+// Objets du tableau des prix cités dans une phrase (le plus long nom gagne : « corde en soie » avant « corde »)
+function prixCites(texte) {
+  let t = ` ${motsSing(sansAccentsMJ(texte).toLowerCase().replace(/[’`]/g, "'").replace(/[^a-z0-9'+-]+/g, " "))} `; const res = [];
+  for (const x of PRIX) for (const sep of [" ", "'"]) { const k = t.indexOf(sep + x.n + " "); if (k < 0) continue; res.push({ ...x, k }); t = t.slice(0, k + 1) + "#".repeat(x.n.length) + t.slice(k + 1 + x.n.length); break; }
+  return res.sort((a, b) => a.k - b.k);
+}
 const sacDe = t => DESC_OBJETS.find(([re, , contenu]) => re.test(t) && /sac d/i.test(re.source) && contenu) || null;
 // Explication courte d'un choix d'équipement : paquetage, arme (dés et particularités), armure (CA)
 function descObjet(texte) {
