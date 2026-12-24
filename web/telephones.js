@@ -107,8 +107,8 @@ const Telephones = {
   surveillerDes() { for (const x of [...this.attentes]) if (!guide.jets.includes(x.j) || !this.lance(x.j.perso)) x.finir(undefined); },
   demandes() {
     const l = [], tours = Partie.d?.tours || 0;
-    for (const { j, info } of this.attentes) if (guide.jets.includes(j)) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "de", nom: j.nom, ...(j.cible ? { cible: j.cible } : {}), de: info.d20 ? "d20" : info.texte, mod: info.mod || 0, nb: info.nb || 1, av: info.avantage || 0, min: info.min, max: info.max, ...(desPhysiques() ? { reel: 1 } : {}), ...(ddAffiche(j) ? { dd: ddAffiche(j) } : {}) });
-    for (const j of guide.jets) if (j.resultat && j.telId && j.montre) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "res", nom: j.nom, total: j.resultat.echecAuto ? "—" : j.resultat.total, detail: j.resultat.detail || "", ...(j.resultat.verdict?.texte ? { verdict: j.resultat.verdict.texte, bon: j.resultat.verdict.bon ? 1 : 0 } : {}) });
+    for (const { j, info } of this.attentes) if (guide.jets.includes(j)) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "de", nom: j.nomDemande || j.nom, ...(j.cible ? { cible: j.cible } : {}), de: info.d20 ? "d20" : info.texte, mod: info.mod || 0, nb: info.nb || 1, av: info.avantage || 0, min: info.min, max: info.max, ...(desPhysiques() ? { reel: 1 } : {}), ...(ddAffiche(j) ? { dd: ddAffiche(j) } : {}) });
+    for (const j of guide.jets) if (j.resultat && j.telId && j.montre) l.push({ id: j.telId, k: this.cleDe(j.perso), g: "res", nom: j.nom, ...(j.dit ? { dit: j.dit } : {}), total: j.resultat.echecAuto ? "—" : j.resultat.total, detail: j.resultat.detail || "", ...(j.resultat.verdict?.texte ? { verdict: j.resultat.verdict.texte, bon: j.resultat.verdict.bon ? 1 : 0 } : {}) });
     // Réactions encore affichées sur la TV
     if ($("recit").querySelector(".reactions-pj button")) {
       for (const c of protectionsEnAttente()) l.push({ id: `p${tours}-${c.id}`, k: this.cleDe(c.protecteur), g: "reac", t: "Protéger un allié ?", x: `${c.attaquant} attaque ${c.cible}. Avec ton bouclier, tu peux lui donner un désavantage. Le dé est encore caché.`, oui: "🛡️ Je m'interpose", non: "Je laisse passer" });
@@ -160,7 +160,8 @@ const Telephones = {
     if (this.enEcriture || Date.now() < (this.pauseJusqua || 0)) return;
     const p = this.phase();
     // Dernier récit du MJ, pour le relire sur le téléphone (jamais avant que la TV l'affiche)
-    const recit = (Partie.d?.dernier?.segments || []).map(s => s.texte).join("\n").slice(0, 2500);
+    const attend = typeof voileVoix !== "undefined" && voileVoix ? new Set(voileVoix.caches().map(p => +p.dataset.seg.slice(1))) : new Set();
+    const recit = (Partie.d?.dernier?.segments || []).filter((s, i) => !attend.has(i)).map(s => s.texte).join("\n").slice(0, 2500);
     const persos = (Partie.d?.fiches || []).map(f => ({ cle: this.cleDe(f.nom), nom: f.nom, classe: `${f.classe || ""}${f.niveau ? ` · niv. ${f.niveau}` : ""}`, couleur: couleurJoueur(f.nom) }));
     const etat = { phase: p, recit, persos, titre: Partie.d?.titre || "", carte: this.vueCarte(p), sortsJeu: this.nomsSorts(), demandes: this.demandes() };
     const change = Object.fromEntries(Object.entries(etat).filter(([k, v]) => JSON.stringify(v) !== this.publie["e:" + k]));
@@ -325,7 +326,7 @@ const Telephones = {
       if (a.type !== "passer" && a.type !== "fin" && !texte) continue;
       if (ph.mode === "table") {
         // La TV dit seulement que le joueur est prêt, jamais ce qu'il a écrit
-        tdt.actions[nom] = a.type === "passer" ? null : texte;
+        tdt.actions[nom] = a.type === "passer" ? null : texte; if (tdt.actions[nom]) noterDeAnnonce(nom, texte);
         statut(`📱 ${echapper(nom)} est prêt.`);
         const reste = tdt.ordre.filter(n => !(n in tdt.actions));
         if (!reste.length) { this.n++; envoyerTdt(); return; }
@@ -601,7 +602,7 @@ const Telephones = {
       secrets: Partie.d.secrets?.[f.nom] || null,
       prepare: !!(f.caracs && infoPreparation(f)),
       magie: f.caracs ? this.vueMagie(f) : null,
-      idees: suggestionsPour(Partie.d.dernier?.aides, f.nom).map(sansEmoji),
+      idees: document.body.classList.contains("en-attente-voix") ? [] : suggestionsPour(Partie.d.dernier?.aides, f.nom).map(sansEmoji),
     };
   },
 

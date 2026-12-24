@@ -65,7 +65,7 @@ const AIDE = [
     <p><b>Ici</b> :</p>
     <ul>
       <li>Par défaut, la table lance les dés pour toi quand tu appuies sur un bouton 🎲, et affiche le détail du calcul. Le dé roule à l'écran en 3D (désactivable dans ⚙️ Réglages).</li>
-      <li>Si vous préférez vos <b>vrais dés</b>, choisis « Dés des joueurs : vrais dés de la table » dans ⚙️ Réglages : chacun lance son dé et donne le chiffre (bouton, voix ou clavier) ; l'application ajoute les bonus et applique les règles.</li>
+      <li>Si vous préférez vos <b>vrais dés</b>, choisis « Dés des joueurs : vrais dés de la table » dans ⚙️ Réglages : chacun lance son dé et donne le chiffre (bouton, voix ou clavier) ; l'application ajoute les bonus et applique les règles. Le résultat montre ton dé, puis le total avec les bonus. Tu peux aussi annoncer ton chiffre avec ton action : « J'attaque le gobelin, j'ai fait 17 ».</li>
       <li>Les dés des monstres sont lancés par l'application et s'affichent dans <b>🎲 Dés lancés par la table</b>.</li>
     </ul>` },
 

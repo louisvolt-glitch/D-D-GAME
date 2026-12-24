@@ -197,6 +197,10 @@
   .pv-ligne.danger .nom { color:#ff9b8a; } .pv-ligne.ko .nom::before { content:"💀 "; }
   /* Texte qui suit la voix */
   .seg { transition:background .4s, border-color .4s; border-left:.3vw solid transparent; padding-left:.6vw; margin-left:-.9vw; border-radius:.3vw; }
+  /* Passage pas encore lu : il apparaît quand sa voix commence */
+  .seg.attend-voix, .attend-voix-bloc { display:none; }
+  .en-attente-voix #guide .suggestion[data-sugg] { visibility:hidden; }
+  .toast-de .ton-de { font-size:1.7vw; }
   .seg.lecture { background:rgba(216,178,90,.13); border-left-color:var(--or); }
   .precedemment { border:2px solid #4a3c2b; border-radius:.8vw; padding:.8vw 1.2vw; margin-bottom:1.2vw; background:#231c14; }
   .precedemment .titre { color:var(--or); font-size:1.1vw; letter-spacing:.1em; text-transform:uppercase; margin-bottom:.4vw; }
@@ -538,7 +542,7 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=c99860fd"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=52ee0254"></script>
+<script src="web/moteur.js?v=480168af"></script>
 <script src="web/regles.js?v=c1c51cd3"></script>
 <script src="web/combat.js?v=040430bd"></script>
 <script src="web/journal.js?v=191d9398"></script>
@@ -548,8 +552,8 @@
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=f39eb790"></script>
-<script src="web/aide.js?v=012529ea"></script>
+<script src="web/telephones.js?v=9df7c407"></script>
+<script src="web/aide.js?v=6d34da88"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -568,6 +572,9 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
   if (rep.type === "nouvelleAventure") { groupeExistant() ? demarrerNouvelleAventure() : demarrerPreparation(); return; }
   if (rep.type === "choix") { ouvrirOptions(rep.options); return; }
 
+  // Le texte du MJ attend sa voix : chaque passage apparaît quand son audio est prêt et commence
+  const avecVoix = rep.type === "narration" && !muet && !enPause && !(rep.rejouer && Son.derniere) && voixActive(rep.segments);
+  voileVoix?.tout();
   let html = `<h1>Le Maître du Jeu</h1>`;
   // (les consignes destinées au MJ ne s'affichent pas aux joueurs)
   if (entendu) entendu = String(entendu).replace(/^\[RÉSULTATS LANCÉS PAR L'APPLICATION[^\]]*\][\s\S]*?(?=Résultats des jets\s*:|$)/, "").replace(/\s*Reprends cet ordre dans \[INITIATIVE\]\./, "").replace(/^\[TOUR DE TABLE\]\s*/, "").trim();
@@ -581,8 +588,8 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
     if (Partie.stockagePlein && !Partie.stockageSignale) { Partie.stockageSignale = true; html += `<div class="notif">⚠️ La mémoire de l'appareil est pleine : le début de l'historique a été raccourci. Archive les aventures terminées (Réglages › Sauvegardes).</div>`; }
     if (rep.resultatsCombat?.length) html += `<div class="resultats-combat${!rep.attendJets && pauseNecessaire() ? " tour-ennemi" : ""}"><div class="titre">🎲 ${!rep.attendJets && rep.resultatsCombat.some(l => Combat.ennemis().some(e => String(l).startsWith(e.nom + " ")) || /⟦PROTECTION/.test(l)) ? "Tour des ennemis — dés lancés par la table" : "Dés lancés par la table"}</div><div class="lignes-res">${rep.resultatsCombat.map(htmlLigneDe).join("")}</div></div>`;
     if (rep.bilanCombat) html += Journal.htmlBilan(rep.bilanCombat, echapper) + `<div class="notif">📜 Le détail du combat est dans le Carnet (onglet « Combats »).</div>`;
-    if (rep.resultatsCombat?.length && rep.segments?.length) html += `<div class="avant-des">📖 Juste avant ces dés</div>`;
-    html += htmlSegments(rep.segments);
+    if (rep.resultatsCombat?.length && rep.segments?.length) html += `<div class="avant-des${avecVoix ? " attend-voix-bloc" : ""}">📖 Juste avant ces dés</div>`;
+    html += htmlSegments(rep.segments, "s", avecVoix);
   }
   // Suite automatique (le MJ raconte les dés des monstres) : le passage précédent, avec ses dés, reste lisible au-dessus
   const precedent = suite && rep.type === "narration" ? passagePrecedent() : "";
@@ -620,8 +627,11 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
     if (window.masquerTourPJ) { guide.jets = (rep.aides?.jets || []).map(j => ({ ...j })); guide.source = rep.aides; cacherGuide(); } else afficherGuide(rep.aides, true);
     if (enPause) { statut(""); ($("continuer") || document.querySelector(".ouvert button"))?.focus(); return; }
     if (rep.rejouer && Son.derniere) { Son.rejouer(suivreLecture); return; }
-    statut(attenteHtml("Le MJ prend la parole…"));
-    const res = await Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx, suivreLecture);
+    statut(attenteHtml(avecVoix ? "🎙️ Le MJ prépare sa voix…" : "Le MJ prend la parole…"));
+    const voile = avecVoix ? creerVoile("s") : null;
+    const scene = Son.jouerScene(rep.segments, rep.nomCarte, rep.sfx, i => { voile?.montrer(i); suivreLecture(i); });
+    if (voile) voile.activer();
+    const res = await scene;
     if (res.mode === "annule") return;
     statut(res.erreur ? `Voix de secours : ${echapper(res.erreur)}`
       : ($("recit").scrollHeight > $("recit").clientHeight + 10 ? "▲▼ pour faire défiler le récit" : ""));
@@ -634,9 +644,10 @@ async function envoyer(texte, mode = "action") {
   texte = (texte || "").trim();
   // Dés physiques : le chiffre dit à voix haute remplit la fenêtre du dé
   if (desEnCours && mode === "action") {
-    const n = nombreDit(texte);
+    const l = nombresDits(texte), fenetre = desEnCours;
     if (/laisse|automatique|application/.test(sansAccents(texte))) desEnCours.auto();
-    else if (n != null) desEnCours.choisir(n);
+    // (avantage : « 12 et 17 » remplit les deux dés)
+    else if (l.length) { for (const n of l.slice(0, fenetre.nb)) if (desEnCours === fenetre) fenetre.choisir(n); }
     else statut("🎲 Dis le chiffre du dé (par exemple « 17 »).");
     return;
   }
@@ -671,12 +682,14 @@ async function envoyer(texte, mode = "action") {
       if (qui) { ouvrirPreparation(qui.nom); return; }
     }
     // « Lance le dé » alors qu'un jet est demandé : on lance le prochain jet en attente
-    const enAttente = guide.jets.findIndex(j => !j.resultat);
+    // (le jet de celui qui parle d'abord : à l'initiative, son chiffre allait au premier personnage de la liste)
+    const sien = guide.jets.findIndex(j => !j.resultat && memeNom(j.perso, orateur || "")), enAttente = sien >= 0 ? sien : guide.jets.findIndex(j => !j.resultat);
     if (enAttente >= 0 && /\b(lance|lancer|jette|jeter|roule|rouler)\b/.test(t) && !/\bd ?\d/.test(t)) { lancerJetGuide(enAttente); return; }
     // Dés physiques : « j'ai fait 17 », « 14 » quand un jet est demandé
-    const nombreSeul = /^\d{1,3}\s*[.!]?$/.test(t) || MOTS_NOMBRES[t.replace(/\s*[.!]$/, "")] != null;
-    if (enAttente >= 0 && desPhysiques() && (nombreSeul || /^j'?ai (fait|eu|obtenu|roule|sorti)\b/.test(t)) && nombreDit(t) != null) {
-      guide.jets[enAttente].valeurDite = nombreDit(t); lancerJetGuide(enAttente); return;
+    const nombreSeul = t.replace(/[.!\s]+$/, "").split(" ").every(m => /^\d{1,3}$/.test(m) || MOTS_NOMBRES[m] || DIZAINES[m] || m === "et") && nombreDit(t) != null;
+    const annonceDe = nombreSeul ? null : chiffreAnnonce(texte);
+    if (enAttente >= 0 && (nombreSeul && desPhysiques() || annonceDe)) {
+      donnerDe(enAttente, annonceDe ? annonceDe.v : nombreDit(t)); return;
     }
     // « Suggestion deux », « action 3 »
     const m = t.match(/\b(suggestion|idee|action)\s*(?:numero\s*)?(1|2|3|un|une|deux|trois)\b/);
@@ -691,6 +704,7 @@ async function envoyer(texte, mode = "action") {
   const brut = mode === "brut" || mode === "brut-auto";
   const special = mode === "action" && estCommandeSpeciale(texte);
   // Tour de table : chaque personnage annonce son action, puis tout part ensemble au MJ
+  if (!special && !brut) noterDeAnnonce(tdt.actif && !tdt.ordre.includes(orateur) ? tdt.ordre.find(n => !(n in tdt.actions)) : orateur, texte);
   if (!special && !brut && tdt.actif) { collecterTdt(texte); return; }
   const auteur = special || brut ? null : orateur;
   // « Annuler » : on garde l'état d'avant chaque message des joueurs (pas les suites automatiques, annulées avec lui)
@@ -874,14 +888,43 @@ function continuerTour() {
 function passagePrecedent() {
   const copie = $("recit").cloneNode(true);
   copie.querySelectorAll("h1, .precedent, .suite-mj, .avant-des").forEach(e => e.remove());
-  copie.querySelectorAll("[data-seg]").forEach(e => { e.removeAttribute("data-seg"); e.classList.remove("lecture"); });
+  copie.querySelectorAll("[data-seg]").forEach(e => { e.removeAttribute("data-seg"); e.classList.remove("lecture", "attend-voix"); });
   return copie.innerHTML.trim();
 }
-function htmlSegments(segments, prefixe = "s") {
+// ---------- Le texte attend la voix ----------
+let voileVoix = null;
+const voixActive = segments => Son.audio().narration !== "aucune" && (Son.audio().narration === "appareil" || !!Reglages.lire().eleven) && (segments || []).some(s => !["etat_groupe", "conseil_mj"].includes(s.role) && nettoyerPourVoix(s.texte));
+// montrer(i) : le passage i commence, on l'affiche avec ceux d'avant ; tout() : fin de lecture, voix coupée ou voix en panne
+function creerVoile(prefixe) {
+  const v = {
+    fini: false, debut: Date.now(), dernier: Date.now(), vu: false,
+    caches: () => [...$("recit").querySelectorAll(`.seg.attend-voix[data-seg^="${prefixe}"]`)],
+    montrer(i) {
+      if (this.fini) return;
+      if (i < 0) { this.tout(); return; }
+      this.dernier = Date.now();
+      if (!this.vu) { this.vu = true; document.body.classList.remove("en-attente-voix"); $("recit").querySelectorAll(".attend-voix-bloc").forEach(e => e.classList.remove("attend-voix-bloc")); statut(""); }
+      this.caches().forEach(p => { if (+p.dataset.seg.slice(prefixe.length) <= i) p.classList.remove("attend-voix"); });
+      Telephones.publierPhase?.();
+    },
+    tout() {
+      if (this.fini) return;
+      this.montrer(1e6); this.fini = true; clearInterval(this.garde); if (voileVoix === this) voileVoix = null;
+    },
+    activer() {
+      if (this.fini) return;
+      voileVoix = this; if (!this.vu) document.body.classList.add("en-attente-voix");
+      // Voix en panne ou Internet trop lent : après 30 s sans rien entendre, le texte s'affiche et la partie continue
+      this.garde = setInterval(() => { if (Son.parleVraiment()) this.dernier = Date.now(); else if (Date.now() - this.dernier > 30000) { Son.arreterVoix(); statut("La voix met trop de temps à arriver : voici le texte."); } }, 1000);
+    },
+  };
+  return v;
+}
+function htmlSegments(segments, prefixe = "s", attend = false) {
   return (segments || []).map((s, i) => {
     const nar = s.role === "narrateur";
     const role = nar ? "" : `<span class="role">${echapper(s.role.replace(/_/g, " "))}</span>`;
-    return `<p class="seg ${nar ? "narrateur" : ""}" data-seg="${prefixe}${i}">${role}${formater(s.texte)}</p>`;
+    return `<p class="seg ${nar ? "narrateur" : ""}${attend ? " attend-voix" : ""}" data-seg="${prefixe}${i}">${role}${formater(s.texte)}</p>`;
   }).join("");
 }
 // Met en évidence le passage lu et fait défiler le récit pour le garder visible
@@ -1138,7 +1181,7 @@ function afficherGuide(aides, focus = false) {
       ${Object.keys(tdt.actions).length ? `<button type="button" id="tdtEnvoyer">📤 Envoyer maintenant</button>` : ""}` : ""}
     ${niveaux.map((n, i) => `<button type="button" class="niveau" data-niveau="${i}">${Telephones.connecte(n.nom) ? "📱" : "⭐"} ${echapper(n.nom)} : passer au niveau ${n.niveau}</button>`).join("")}
     ${preparations.map((n, i) => `<button type="button" class="niveau" data-prep="${i}">${Telephones.connecte(n) ? "📱" : "📖"} ${echapper(n)} : sorts préparés</button>`).join("")}
-    ${guide.jets.map((j, i) => j.resultat ? `<button type="button" class="jet fait" data-jet="${i}">✔ ${echapper(j.perso)} · ${echapper(j.nom)} : ${j.resultat.total}</button>`
+    ${guide.jets.map((j, i) => j.resultat ? `<button type="button" class="jet fait" data-jet="${i}">✔ ${echapper(j.perso)} · ${echapper(j.nom)} : ${j.dit ? `dé ${j.dit}, total ` : ""}${j.resultat.total}</button>`
       : `<button type="button" class="jet" data-jet="${i}"${j.enCours && j.telId ? ` title="On attend son téléphone. Appuyer ici : l'application lance à sa place."` : ""}>${j.enCours && j.telId ? "📱" : "🎲"} ${echapper(j.perso)} · ${echapper(j.nom)} (${echapper(j.expr)})${j.cible ? ` → ${echapper(j.cible)}` : ""}${ddAffiche(j) ? ` · <b>DD ${ddAffiche(j)}</b>` : ""}</button>`).join("")}
     ${guide.jets.length ? `<button type="button" id="aideJet" title="Expliquer ce jet">❓</button>` : ""}
     ${guide.suggestions.map((t, i) => `<button type="button" class="suggestion" data-sugg="${i}">${echapper(t)}</button>`).join("")}
@@ -1198,13 +1241,55 @@ function verdictJet(type, res) {
 const desPhysiques = () => Reglages.lire().desPhysiques === true;
 const MOTS_NOMBRES = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12, treize: 13,
   quatorze: 14, quinze: 15, seize: 16, "dix-sept": 17, "dix sept": 17, "dix-huit": 18, "dix huit": 18, "dix-neuf": 19, "dix neuf": 19, vingt: 20 };
-function nombreDit(texte) {
-  const t = sansAccents(texte || "");
-  const c = t.match(/\b(\d{1,3})\b/);
-  if (c) return +c[1];
-  const mots = Object.keys(MOTS_NOMBRES).sort((a, b) => b.length - a.length);
-  for (const m of mots) if (new RegExp(`(^|[^a-z-])${m}($|[^a-z-])`).test(t)) return MOTS_NOMBRES[m];
-  return null;
+// Tous les nombres d'une phrase, dans l'ordre : « 12 et 17 » → [12, 17] ; « vingt-trois » → [23] (avant : 20 ou 3)
+const DIZAINES = { vingt: 20, trente: 30, quarante: 40, cinquante: 50, soixante: 60 };
+function nombresDits(texte) {
+  const t = sansAccents(texte || ""), chiffres = [...t.matchAll(/\b(\d{1,3})\b/g)].map(m => +m[1]);
+  if (chiffres.length) return chiffres;
+  const mots = t.replace(/[^a-z]+/g, " ").trim().split(" "), l = [];
+  for (let i = 0; i < mots.length; i++) {
+    const m = mots[i];
+    if (DIZAINES[m]) {
+      let v = DIZAINES[m], k = i + 1; if (mots[k] === "et" && /^(un|une|onze)$/.test(mots[k + 1] || "")) k++;
+      let u = MOTS_NOMBRES[mots[k]]; if (u === 10 && /^(sept|huit|neuf)$/.test(mots[k + 1] || "")) { u += MOTS_NOMBRES[mots[k + 1]]; k++; }
+      if (u && (u < 10 || v === 60 && u < 20)) { v += u; i = k; }
+      l.push(v);
+    } else if (m === "dix" && /^(sept|huit|neuf)$/.test(mots[i + 1] || "")) l.push(10 + MOTS_NOMBRES[mots[++i]]);
+    // (« j'ai fait un douze » : « un » est l'article, pas le dé)
+    else if (MOTS_NOMBRES[m] && !(/^une?$/.test(m) && (MOTS_NOMBRES[mots[i + 1]] || DIZAINES[mots[i + 1]]))) l.push(MOTS_NOMBRES[m]);
+  }
+  return l;
+}
+const nombreDit = texte => nombresDits(texte)[0] ?? null;
+// « J'attaque le gobelin, j'ai fait 17 » : le joueur a déjà lancé son vrai dé. On garde son chiffre pour le jet que le MJ va demander
+// (avant, l'application l'ignorait et lançait un autre dé à sa place)
+// (« j'ai fait un pas », « j'ai lancé 2 torches » : pas un dé)
+function chiffreAnnonce(texte) {
+  const t = sansAccents(texte), mot = `(?:${[...new Set([...Object.keys(MOTS_NOMBRES), ...Object.keys(DIZAINES)])].filter(x => !/[ -]/.test(x)).sort((x, y) => y.length - x.length).join("|")})\\b`, nb = `(?:une? (?=\\d|[a-z]))?(\\d{1,3}|${mot}(?: (?:et )?${mot})*)`;
+  const m = t.match(new RegExp(`\\bj.?ai (?:bien |deja )?(?:fait|eu|obtenu|roule|sorti|tire|lance)(?: (?:au|sur le|avec le|avec mon) de)?\\s*:?\\s+${nb}(?=\\s*(?:$|[.,;:!?)]|au\\b|aux\\b|a\\b|pour\\b|sur\\b|en\\b|et\\b|avec\\b|de degats|degats|naturel))`))
+    || t.match(/\b(?:mon|le) (?:de|jet)(?: (?:donne|affiche|fait|est de|dit|a donne|a fait))?\s*[:=]?\s*(\d{1,3})\b/) || t.match(/\(\s*(?:de|jet)\s*[:=]?\s*(\d{1,3})\s*\)/);
+  const v = m && nombreDit(m[1]);
+  return v == null ? null : { v, degats: /^\s*(de )?degats/.test(t.slice(m.index + m[0].length)) };
+}
+function noterDeAnnonce(nom, texte) {
+  if (!nom || !texte || guide.jets.some(j => !j.resultat && memeNom(j.perso, nom))) return;
+  const a = chiffreAnnonce(texte); if (a) (Partie.d.desAnnonces ||= {})[nom] = { ...a, tours: Partie.d.tours || 0 };
+}
+// Chiffre d'un vrai dé dit ou écrit pendant qu'un jet est demandé
+function donnerDe(i, v) {
+  const j = guide.jets[i], tel = Telephones.attentes.find(x => x.j === j);
+  if (tel) { if ((tel.info.nb || 1) === 1 && v >= tel.info.min && v <= tel.info.max) tel.finir([v]); return; }
+  (Partie.d.desAnnonces ||= {})[j.perso] = { v, degats: typeJet(j.nom) === "degats", tours: Partie.d.tours || 0 };
+  j.valeurDite = v; lancerJetGuide(i);
+}
+function prendreDeAnnonce(j, type, info) {
+  const l = Partie.d.desAnnonces || {}, nom = Object.keys(l).find(n => memeNom(n, j.perso)), a = nom && l[nom]; if (!a) return null;
+  // Oublié si le MJ n'a pas demandé de jet tout de suite
+  if ((Partie.d.tours || 0) - a.tours > 2) { delete l[nom]; return null; }
+  if (a.degats !== (type === "degats") || (info.nb || 1) > 1) return null;
+  delete l[nom];
+  // Le dé seul, ou le total avec le bonus (« j'ai fait 23 » avec un d20)
+  return a.v >= info.min && a.v <= info.max ? [a.v] : a.v - info.mod >= info.min && a.v - info.mod <= info.max ? [a.v - info.mod] : null;
 }
 // Ce qu'il faut lancer pour ce jet : un d20 (deux avec avantage ou désavantage) ou les dés de dégâts
 function infoDes(j, doubler, av) {
@@ -1244,16 +1329,19 @@ function demanderDes(j, doubler, av) {
       const v = info.min + k; return `<button type="button" data-de="${v}" class="${v === info.max ? "max" : v === info.min ? "min" : ""}">${v}</button>`; }).join("") : "";
     saisie.min = info.min; saisie.max = info.max; saisie.value = "";
     const majLu = () => $("desLu").textContent = info.nb === 2 ? (lus.length ? `1er dé : ${lus[0]} — entre le 2e dé` : "Entre le 1er dé") : (parGrille ? "" : `Entre un nombre de ${info.min} à ${info.max}`);
+    // Un appui trop long ou un double appui sur la manette ne doit pas choisir un chiffre au hasard
+    let pret = Date.now() + 450;
+    grille.onkeydown = e => { if (e.repeat && (e.key === "Enter" || e.key === " ")) e.preventDefault(); };
     const fermer = v => { $("desPhysiques").classList.remove("ouvert"); desEnCours = null; resolve(v); };
     const choisir = v => {
       v = Math.round(+v);
       if (!isFinite(v) || v < info.min || v > info.max) { $("desLu").textContent = `⚠️ Le résultat doit être entre ${info.min} et ${info.max}.`; return; }
       lus.push(v);
-      if (lus.length < (info.nb || 1)) { majLu(); grille.querySelector("button")?.focus(); return; }
+      if (lus.length < (info.nb || 1)) { pret = Date.now() + 450; majLu(); (grille.querySelector('[data-de="10"]') || grille.querySelector("button"))?.focus(); return; }
       fermer(lus);
     };
-    desEnCours = { choisir, auto: () => fermer(null) };
-    grille.querySelectorAll("[data-de]").forEach(b => b.onclick = () => choisir(b.dataset.de));
+    desEnCours = { choisir, nb: info.nb || 1, auto: () => fermer(null) };
+    grille.querySelectorAll("[data-de]").forEach(b => b.onclick = () => { if (Date.now() >= pret) choisir(b.dataset.de); });
     $("desOk").onclick = () => choisir(saisie.value);
     saisie.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); choisir(saisie.value); } };
     $("desAuto").onclick = () => fermer(null);
@@ -1402,10 +1490,12 @@ async function lancerJetGuide(i) {
   // Dégâts après un coup critique : la table double les dés
   // Dés physiques : le joueur lance son vrai dé et donne le chiffre ; l'application ajoute bonus et règles
   const doubler = type === "degats" && !!critiques[cle];
-  let imposes = null;
+  let imposes = null, annonce = null;
   // Dégâts ou soins fixes (« 4 ») : aucun dé à lancer
   const sansDe = /d[eé]g[aâ]ts|soins?\b|gu[eé]ri|regagne/i.test(j.nom || "") && !/d\s*\d/i.test(j.expr);
-  if (!echecAuto && !sansDe && Telephones.lance(j.perso)) {
+  // Chiffre annoncé avec l'action (« j'attaque, j'ai fait 17 ») : c'est ce dé-là qui compte
+  if (!echecAuto && !sansDe) { annonce = prendreDeAnnonce(j, type, infoDes(j, doubler, av)); if (annonce) { imposes = annonce; notes.push(`dé annoncé : ${annonce[0]}`); } }
+  if (!echecAuto && !sansDe && !annonce && Telephones.lance(j.perso)) {
     j.enCours = true;
     // Valeurs de vrais dés, null (l'application lance) ou undefined (téléphone parti : on fait comme sans téléphone)
     try {
@@ -1417,11 +1507,23 @@ async function lancerJetGuide(i) {
     if (j.resultat || !guide.jets.includes(j)) return;
   }
   if (!echecAuto && !sansDe && imposes === undefined) imposes = null;
-  if (!echecAuto && !sansDe && !j.parTel && desPhysiques()) {
+  if (!echecAuto && !sansDe && !annonce && !j.parTel && desPhysiques()) {
     j.enCours = true;
     try { imposes = await demanderDes(j, doubler, av); } finally { delete j.enCours; }
     if (j.resultat) return;
   }
+  // Dé de plus voulu par une règle (Chanceux, Bénédiction, inspiration…) : qui lance ses vrais dés lance aussi celui-là
+  const deEnPlus = async (expr, raison) => {
+    const app = () => lancerJetMJ({ nom: raison, expr }).total;
+    if (!imposes) return app();
+    const info = infoDes({ nom: "", expr }, false, 0), nomJ = j.nom, exprJ = j.expr; let v = null;
+    j.enCours = true;
+    try {
+      if (Telephones.lance(j.perso)) { j.nomDemande = `${raison} (${nomJ})`; v = await Telephones.demanderDe(j, info); while (animationDe || occupe) await new Promise(r => setTimeout(r, 120)); }
+      else v = await demanderDes({ perso: j.perso, nom: `${raison} (${nomJ})`, expr }, false, 0);
+    } finally { delete j.enCours; delete j.nomDemande; j.nom = nomJ; j.expr = exprJ; }
+    return v?.length ? v[0] : app();
+  };
   let res;
   DES_IMPOSES = imposes;
   try { res = echecAuto ? { total: 0, detail: "échec automatique", naturel: null, echecAuto: true } : lancerJetMJ(j, doubler, av); }
@@ -1430,7 +1532,7 @@ async function lancerJetGuide(i) {
   if (f && !res.echecAuto && res.naturel === 1 && ["attaque", "test", "sauvegarde", "mort", "initiative"].includes(type) && estHalfelin(f.peuple)) {
     const autres = (res.desLances || []).map(x => x.v), un = autres.indexOf(1);
     if (un >= 0) autres.splice(un, 1);
-    const nouveau = 1 + Math.floor(Math.random() * 20), dav = /\bd[ée]savantage\b/.test(res.detail);
+    const nouveau = await deEnPlus("1d20", "Chanceux : relance ton d20"), dav = /\bd[ée]savantage\b/.test(res.detail);
     const garde = autres.length ? (dav ? Math.min(nouveau, ...autres) : Math.max(nouveau, ...autres)) : nouveau;
     res.total += garde - 1; res.naturel = garde === 20 ? 20 : garde === 1 ? 1 : null;
     res.detail += ` ; Chanceux : 1 relancé → ${nouveau}`; notes.push(`Chanceux : 1 relancé → ${nouveau}`);
@@ -1442,15 +1544,15 @@ async function lancerJetGuide(i) {
   }
   // Bénédiction : +1d4 aux jets d'attaque et de sauvegarde
   if ((type === "attaque" || type === "sauvegarde") && f && !res.echecAuto && (f.etats || []).some(e => /^beni/i.test(sansAccents(e)))) {
-    const x = lancerJetMJ({ nom: "bénédiction", expr: "1d4" }).total; res.total += x; res.detail += ` + bénédiction 1d4 = ${x}`;
+    const x = await deEnPlus("1d4", "Bénédiction : 1d4 en plus"); res.total += x; res.detail += ` + bénédiction 1d4 = ${x}`;
   }
   if (type === "degats" && f && critiques[cle]) {
     // Critique brutal du barbare : 1, 2 ou 3 dés d'arme de plus sur un critique au corps à corps
     const barbare = classesDeFiche(f).find(c => c.id === "barbare"), calcArme = calculerAttaque(f, j.nom);
     const k = barbare ? (barbare.niveau >= 17 ? 3 : barbare.niveau >= 13 ? 2 : barbare.niveau >= 9 ? 1 : 0) : 0;
     // Attaques sauvages du demi-orc : un dé d'arme de plus sur un critique au corps à corps
-    if (/demi.orc/.test(sansAccents(f.peuple || "")) && calcArme?.de && !calcArme.distance) { const x = lancerJetMJ({ nom: "dégâts", expr: `1d${calcArme.de.split("d")[1]}` }).total; res.total += x; res.detail += ` + attaques sauvages 1 dé = ${x}`; }
-    if (k && calcArme?.de && !calcArme.distance) { const x = lancerJetMJ({ nom: "dégâts", expr: `${k}d${calcArme.de.split("d")[1]}` }).total; res.total += x; res.detail += ` + critique brutal ${k} dé(s) = ${x}`; }
+    if (/demi.orc/.test(sansAccents(f.peuple || "")) && calcArme?.de && !calcArme.distance) { const x = await deEnPlus(`1d${calcArme.de.split("d")[1]}`, "Attaques sauvages : un dé d'arme en plus"); res.total += x; res.detail += ` + attaques sauvages 1 dé = ${x}`; }
+    if (k && calcArme?.de && !calcArme.distance) { const x = await deEnPlus(`${k}d${calcArme.de.split("d")[1]}`, "Critique brutal : dés d'arme en plus"); res.total += x; res.detail += ` + critique brutal ${k} dé(s) = ${x}`; }
   }
   if (type === "degats" && f) {
     // Style Arme à deux mains : les 1 et les 2 des dés de l'arme sont relancés une fois
@@ -1478,7 +1580,7 @@ async function lancerJetGuide(i) {
   const deInspi = inspi ? (inspi.match(/\d+d(\d+)/) || [0, "6"]) : null;
   // (seulement si le maximum du dé peut combler l'écart : sinon on la garde pour plus tard)
   if (inspi && seuil && !res.echecAuto && res.total < seuil && res.naturel !== 1 && seuil - res.total <= +deInspi[1]) {
-    const de = (inspi.match(/\d+d\d+/) || ["1d6"])[0], bonus = lancerJetMJ({ nom: "inspiration", expr: de }).total;
+    const de = (inspi.match(/\d+d\d+/) || ["1d6"])[0], bonus = await deEnPlus(de, `Inspiration bardique : ${de} en plus`);
     res.total += bonus; res.detail += ` + inspiration bardique ${de} = ${bonus}`;
     f.etats = f.etats.filter(e => e !== inspi);
     notes.push(`inspiration bardique +${bonus}`);
@@ -1570,15 +1672,16 @@ async function lancerJetGuide(i) {
   } catch {}
   // Grand affichage du résultat
   const t = $("toastDe");
-  t.innerHTML = `<div class="qui">🎲 ${echapper(j.perso)} — ${echapper(j.nom)}</div><div class="total">${res.total}</div>
+  t.innerHTML = `<div class="qui">🎲 ${echapper(j.perso)} — ${echapper(j.nom)}</div>${imposes ? `<div class="ton-de">Ton dé : <b>${imposes.join(" et ")}</b>${imposes.includes(res.total) ? "" : " · total avec les bonus :"}</div>` : ""}<div class="total">${res.total}</div>
     ${res.verdict?.texte ? `<div class="${res.verdict.bon ? "critique" : "echec"}">${echapper(res.verdict.texte)}</div>` : ""}
     <div class="detail">${echapper(res.detail)}</div>`;
+  if (imposes) j.dit = imposes.join(" et ");
   t.classList.add("visible"); j.montre = true;
   clearTimeout(minuterieToast);
   // Nouveaux jets ajoutés (dégâts d'un sort, concentration) : on redessine la bande
   if (guide.jets.length !== nAvant) afficherGuide(guide.source);
   const b = $("guide").querySelector(`[data-jet="${i}"]`);
-  if (b) { b.classList.add("fait"); b.textContent = `✔ ${j.perso} · ${j.nom} : ${res.total}`; }
+  if (b) { b.classList.add("fait"); b.textContent = `✔ ${j.perso} · ${j.nom} : ${j.dit ? `dé ${j.dit}, total ` : ""}${res.total}`; }
   const reste = guide.jets.filter(x => !x.resultat).length;
   statut(reste ? `Encore ${reste} jet${reste > 1 ? "s" : ""} à lancer.` : "");
   (premierJetEnAttente() || $("parler")).focus();
@@ -3331,7 +3434,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 18 h 47 #facc51fc";
+const VERSION_TABLE = "23 décembre 2026 à 19 h 12 #6249b639";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
@@ -3480,10 +3583,13 @@ async function reprendrePartie() {
     const intro = `Précédemment dans ${Partie.d.titre || "votre aventure"}…`;
     const bloc = document.createElement("div");
     bloc.className = "precedemment";
-    bloc.innerHTML = `<div class="titre">📜 Précédemment…</div>${htmlSegments([{ role: "narrateur", texte: intro + " " + texte }], "p")}`;
+    bloc.innerHTML = `<div class="titre">📜 Précédemment…</div>${htmlSegments([{ role: "narrateur", texte: intro + " " + texte }], "p", voixActive([{ role: "narrateur", texte }]))}`;
     $("recit").querySelector("h1").after(bloc); $("recit").scrollTop = 0;
-    statut("");
-    const res = await Son.jouerScene([{ role: "narrateur", texte: intro + " " + texte }], d.nomCarte, null, i => suivreLecture(i, "p"));
+    const voile = voixActive([{ role: "narrateur", texte }]) ? creerVoile("p") : null;
+    statut(voile ? attenteHtml("🎙️ Le narrateur prépare sa voix…") : "");
+    const scene = Son.jouerScene([{ role: "narrateur", texte: intro + " " + texte }], d.nomCarte, null, i => { voile?.montrer(i); suivreLecture(i, "p"); });
+    if (voile) voile.activer();
+    const res = await scene;
     if (res.erreur) statut(`Voix de secours : ${echapper(res.erreur)}`);
     else statut("🔊 Répéter pour réécouter la dernière scène.");
   } catch (e) { statut("Reprise de la partie. 🔊 Répéter pour réécouter la dernière scène."); }

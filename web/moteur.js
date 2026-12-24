@@ -369,6 +369,8 @@ const Son = {
     this.appliquerFond(active ? 0.08 : 0.8);
   },
   arreterVoix() {
+    this.enPreparation = false; this.couper?.();
+    if (typeof voileVoix !== "undefined") voileVoix?.tout();   // voix coupée : tout le texte s'affiche
     this.jeton++;                       // annule une scène encore en préparation
     clearTimeout(this.minuterie);
     this.minuteries.forEach(clearTimeout); this.minuteries = [];
@@ -378,7 +380,9 @@ const Son = {
     this.attenuer(false);
   },
   // Le MJ est-il en train de parler ? (les dés attendent la fin de sa phrase)
-  parleEncore() {
+  // (la voix en cours de fabrication compte aussi : sinon les dés partaient avant que le MJ ait parlé)
+  parleEncore() { return !!this.enPreparation || this.parleVraiment(); },
+  parleVraiment() {
     if ("speechSynthesis" in window && (speechSynthesis.speaking || speechSynthesis.pending)) return true;
     return !!(this.sources.length && this.ctx && this.ctx.currentTime < (this.finVoix || 0));
   },
@@ -400,21 +404,28 @@ const Son = {
       return { mode: "navigateur" };
     }
     this.attenuer(true);
+    this.enPreparation = true;
+    // Voix coupée pendant sa fabrication : on n'attend plus ElevenLabs, les joueurs reprennent la main tout de suite
+    const coupure = new Promise(ok => { this.couper = () => ok({}); });
+    // Deux passages fabriqués en même temps : moins de silence entre eux
+    const prets = [], fabriquer = k => prets[k] ||= (async () => {
+      const texte = aLire[k].voix || nettoyerPourVoix(aLire[k].texte), voix = voixDuRole(aLire[k].role);
+      const lire = async v => ({ b: await ctx.decodeAudioData(await syntheseVocale(texte, v)) });
+      try { return await lire(voix); }
+      catch (e) {
+        // voix du personnage indisponible → voix du narrateur
+        if (e.voixIntrouvable && voix !== MJ.VOIX_DEFAUT) { try { return await lire(MJ.VOIX_DEFAUT); } catch (e2) { return { erreur: e2 }; } }
+        return { erreur: e };
+      }
+    })();
     const buffers = [];
     let t = ctx.currentTime + 0.1;
     for (let k = 0; k < aLire.length; k++) {
-      const texte = aLire[k].voix || nettoyerPourVoix(aLire[k].texte);
-      const voix = voixDuRole(aLire[k].role);
-      let audio = null, erreur = null;
-      try { audio = await syntheseVocale(texte, voix); }
-      catch (e) {
-        erreur = e;
-        if (e.voixIntrouvable && voix !== MJ.VOIX_DEFAUT) {   // voix du personnage indisponible → voix du narrateur
-          try { audio = await syntheseVocale(texte, MJ.VOIX_DEFAUT); erreur = null; } catch (e2) { erreur = e2; }
-        }
-      }
+      fabriquer(k); if (k + 1 < aLire.length) fabriquer(k + 1);
+      const { b = null, erreur = null } = await Promise.race([prets[k], coupure]);
       if (jeton !== this.jeton) return { mode: "annule" };
       if (erreur) {
+        this.enPreparation = false;
         // On finit la scène avec la voix du navigateur, après ce qui est déjà en lecture
         const reste = aLire.slice(k);
         this.minuterie = setTimeout(() => { if (jeton === this.jeton) this.voixNavigateur(reste, false, surSegment); },
@@ -422,12 +433,11 @@ const Son = {
         this.derniere = { segments: aLire, nomSfx: null, buffers: null, surSegment };
         return { mode: buffers.length ? "mixte" : "navigateur", erreur: erreur.message };
       }
-      const b = await ctx.decodeAudioData(audio);
-      if (jeton !== this.jeton) return { mode: "annule" };
       buffers.push({ b, i: aLire[k].i, sfx: aLire[k].sfx });
       t = Math.max(t, ctx.currentTime + 0.05);
       t = this.planifier(b, aLire[k].i, t, surSegment, k === aLire.length - 1, aLire[k].sfx);
     }
+    this.enPreparation = false;
     this.derniere = { segments: aLire, nomSfx: null, buffers, surSegment };
     return { mode: "elevenlabs" };
   },
@@ -471,7 +481,7 @@ const Son = {
     tous.forEach((x, k) => this.minuteries.push(setTimeout(() => this.effet(x.nom), k * 1200)));
   },
   voixNavigateur(segments, annulerAvant = true, surSegment = () => {}) {
-    if (!("speechSynthesis" in window)) return;
+    if (!("speechSynthesis" in window)) { surSegment(-1); return; }
     if (annulerAvant) speechSynthesis.cancel();
     if (!segments.length) return;
     this.attenuer(true);
@@ -490,6 +500,7 @@ const Son = {
           u.addEventListener("boundary", ev => { if (ev.charIndex >= x.frac * n) jouer(); });
         });
       };
+      u.onerror = () => { surSegment(s.i ?? k); if (k === segments.length - 1) { this.attenuer(false); surSegment(-1); } };
       if (k === segments.length - 1) u.onend = () => { this.attenuer(false); surSegment(-1); };
       speechSynthesis.speak(u);
     });

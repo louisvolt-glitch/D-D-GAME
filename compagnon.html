@@ -295,7 +295,7 @@ const appelle = () => mesDemandes().find(d => d.g !== "res" && !dem[d.id]?.envoy
 function htmlDemandes() {
   return mesDemandes().map(d => {
     const s = dem[d.id] || {};
-    if (d.g === "res") return `<div class="appel-bloc de-res ${d.verdict ? (d.bon ? "bon" : "rate") : ""}"><p>${esc(d.nom)}</p><div class="total">${esc(d.total)}</div>${d.verdict ? `<h3>${esc(d.verdict)}</h3>` : ""}<p class="doux">${esc(d.detail)}</p></div>`;
+    if (d.g === "res") return `<div class="appel-bloc de-res ${d.verdict ? (d.bon ? "bon" : "rate") : ""}"><p>${esc(d.nom)}</p>${d.dit ? `<p>Ton dé : <b class="fort">${esc(d.dit)}</b> · total :</p>` : ""}<div class="total">${esc(d.total)}</div>${d.verdict ? `<h3>${esc(d.verdict)}</h3>` : ""}<p class="doux">${esc(d.detail)}</p></div>`;
     if (d.g === "reac") return `<div class="appel-bloc"><h3>⚡ ${esc(d.t)}</h3><p>${esc(d.x)}</p>${s.envoye ? `<p class="doux">C'est noté. Regarde la TV.</p>` : `<button class="btn p" data-rep="${esc(d.id)}" data-v="oui">${esc(d.oui)}</button><button class="btn" data-rep="${esc(d.id)}" data-v="non">${esc(d.non)}</button>`}</div>`;
     const mod = d.mod ? ` ${d.mod > 0 ? "+" : "−"} ${Math.abs(d.mod)}` : "", des = d.de === "d20" ? (d.nb > 1 ? "2 d20" : "d20") : d.de;
     const tete = `<h3>🎲 ${esc(d.nom)}</h3><p>${d.cible ? `Contre ${esc(d.cible)} · ` : ""}<b class="fort">${esc(des)}${esc(mod)}</b>${d.av ? ` · ${d.av > 0 ? "avantage : le plus haut compte" : "désavantage : le plus bas compte"}` : ""}${d.dd ? ` · difficulté ${d.dd}` : ""}</p>`;
