@@ -1335,10 +1335,11 @@ function extraireSuivi(texte, notifications) {
       Object.values(f.ressources || {}).forEach(x => { if (long || x.recharge === "court") x.reste = x.max; });
       f.etats = (f.etats || []).filter(e => !/^rage$/i.test(e));
       finSortsExpires(f, long ? 8 * 60 : 60, notifications);
-      if (!long) restaurationArcanique(f, notifications);
+      if (!long) { restaurationArcanique(f, notifications); notifications.push(...Combat.recuperer(f, false).map(x => `🌙 ${x}`)); }
       if (!long) { if (classesDeFiche(f).some(x => x.id === "occultiste")) { const p = f.emplacements; f.emplacements = String(p || "").replace(/pacte[^·]*$/i, ""); normaliserEmplacements(f); } continue; }
       // Repos long : il faut au moins 1 PV au début du repos
       if ((f.pv ?? 0) <= 0) { notifications.push(`🌙 ${f.nom} n'avait pas 1 PV : pas de bénéfice du repos long`); continue; }
+      notifications.push(...Combat.recuperer(f, true).map(x => `🌙 ${x}`));
       if (f.forme) notifications.push(`🐾 ${Combat.finForme(f)}`);
       f.pv = f.pvMax; f.pvTemp = 0;
       const dv = String(f.desVie || "").match(/(\d+)\s*\/\s*(\d+)/);
@@ -1433,6 +1434,7 @@ function extraireSuivi(texte, notifications) {
       for (let ch of changements.join(",").split(",").map(x => x.trim()).filter(Boolean)) {
         const retirer = ch.startsWith("-") || /^(fin|plus)\b/i.test(ch);
         ch = ch.replace(/^[+-]\s*/, "").replace(/^(fin|plus)\s+(de\s+)?/i, "");
+        if (/^en rage$/i.test(ch)) ch = "Rage";   // « En rage » du MJ = la Rage déjà posée par l'application
         const cle = sansAccentsMJ(ch).split(" (")[0];
         // Un personnage joueur ne meurt que par les règles (trois échecs, ou coup massif), jamais parce que le MJ l'écrit
         if (!retirer && /^(mort|morte|decede|decedee)$/.test(cle) && d.fiches.includes(cible)) {
@@ -1456,6 +1458,7 @@ function extraireSuivi(texte, notifications) {
             if (neutralise && ficheParNom(d.fiches, cible.nom)) cible.etats.push(`Neutralisé (charmé par ${auteur || neutralise.nom})`);
           }
         }
+        if (!retirer && Combat.immuniseEtat(cible, ch)) { d.noteMJ = [d.noteMJ, `${cible.nom} est immunisé contre l'état « ${ch} » : il ne l'a pas.`].filter(Boolean).join(" "); continue; }
         if (!retirer) cible.etats.push(ch.charAt(0).toUpperCase() + ch.slice(1));
         // Un sort ou un effet (« Armure du mage », « Bénédiction ») n'est pas un adjectif : « est sous l'effet de… »
         const effet = typeof Combat !== "undefined" && Combat.sort(ch.split(" (")[0]);
@@ -1778,8 +1781,14 @@ function arbitrerTour(brute, ordre, tourDe) {
   if (i < 0 || j < 0) return null;
   const passes = []; for (let k = (i + 1) % noms.length; k !== j; k = (k + 1) % noms.length) passes.push(noms[k]);
   const ontAgi = new Set([...brute.matchAll(/\[(ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi)].map(m => net(m[2].split("|")[0].trim())));
-  const agi = n => !!Combat.trouver(n) && ontAgi.has(net(n)), sautes = passes.filter(n => !agi(n) && peutJouer(n));
+  // (il a pu jouer dans le message précédent de la même phase : on le redemandait, puis ses attaques étaient refusées)
+  const agi = n => { const e = Combat.trouver(n); return !!e && (ontAgi.has(net(n)) || (e.dernierTour != null && e.tourActe === (Partie.d.tourActe || 0))); };
+  const manquants = passes.filter(n => !agi(n) && peutJouer(n)); if (!manquants.length) return null;
+  // Chaque ennemi n'est réclamé qu'une fois par round : le MJ peut avoir une raison (entravé, hors de portée) ; un joueur, toujours
+  const marque = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}`, R = Partie.d.reclames?.m === marque ? Partie.d.reclames : (Partie.d.reclames = { m: marque, n: [] });
+  const sautes = manquants.filter(n => !Combat.trouver(n) || !R.n.includes(n));
   if (!sautes.length) return null;
+  R.n.push(...sautes.filter(n => Combat.trouver(n)));
   // Déjà signalé et le MJ insiste : on le laisse faire plutôt que de tourner en rond
   const cle = `${Partie.d.round || 0}|${sautes.join(",")}`; if (Partie.d.dernierSaut === cle) return null;
   const dernier = passes.slice(0, passes.indexOf(sautes[0])).filter(agi).pop();
@@ -1788,7 +1797,7 @@ function arbitrerTour(brute, ordre, tourDe) {
 function consigneSaut(sautes, saut) {
   const s = sautes.length > 1, p = sautes.findIndex(n => !Combat.trouver(n)), ennemis = p < 0 ? sautes : sautes.slice(0, p), suivant = p < 0 ? saut.demande : sautes[p];
   return `INITIATIVE : ${sautes.join(", ")} ${s ? "n'ont" : "n'a"} pas encore joué ce round (ordre d'initiative : ${saut.noms.join(", ")}). Fais-${s ? "les" : "le"} jouer maintenant, dans cet ordre : ${
-    ennemis.length ? `dans ta prochaine réponse, ${ennemis.join(", ")} ${ennemis.length > 1 ? "jouent TOUS à la suite (déplacement et [ATTAQUE] pour chacun)" : "joue (déplacement, [ATTAQUE]…)"}, puis écris [TOUR] ${suivant} [/TOUR]` : `donne [TOUR] à ${suivant} et attends son action`}`;
+    ennemis.length ? `dans ta prochaine réponse, ${ennemis.join(", ")} ${ennemis.length > 1 ? "jouent TOUS à la suite (déplacement et [ATTAQUE] pour chacun)" : "joue (déplacement, [ATTAQUE]…)"}${(l => l.length ? ` ; ${l.join(", ")} ${l.length > 1 ? "sont entravés et peuvent" : "est entravé et peut"} utiliser [ACTION] Nom | Se libérer [/ACTION]` : "")(ennemis.filter(n => (Combat.trouver(n)?.etats || []).some(x => /entrav|agripp/i.test(x))))}, puis écris [TOUR] ${suivant} [/TOUR]` : `donne [TOUR] à ${suivant} et attends son action`}`;
 }
 // Le MJ écrit encore « [OBJET] - potion de soins » et « [SOINS] 7 » : on remplace son chiffre par la potion lancée par l'application
 function potionAncienne(texte, bloc) {
@@ -1808,6 +1817,7 @@ function analyserReponse(brute) {
   brute = brute.replace(/\[SECRET\]([\s\S]*?)\[\/SECRET\]/gi, (_, c) => { const [n, ...t] = c.split("|"), x = Telephones.secret(n.trim(), t.join("|").trim()); if (x) notifications.push(x); return ""; }).replace(/\[SECRET\][^\n]*/gi, "");
   rappelButin(brute); rappelConfisques(brute); rappelRepos(brute); rappelCarte(brute);
   const orAvant = (Partie.d.fiches || []).reduce((n, f) => n + (Number(f.po) || 0), 0);
+  const prepareesAvant = (Partie.d.fiches || []).filter(f => (f.etats || []).some(e => /^action pr[ée]par/i.test(e))).map(f => f.nom);
   Combat.canalisation = null; Combat.ki = null; Combat.accelere = null; resultatsCombat = []; jetsCombat = []; fougueCeTour = new Set(); if (typeof Combat.viderCoups === "function") Combat.viderCoups();
   // Grille : positions en mètres, déplacements limités à la vitesse, attaques d'opportunité (avant les attaques de cette réponse)
   let tourDe = (brute.match(/\[TOUR\]([\s\S]*?)\[\/TOUR\]/i) || [])[1]?.trim() || "";
@@ -1942,6 +1952,12 @@ function analyserReponse(brute) {
     }
     return true;
   });
+  // « Je l'attaque deux fois » : le MJ ne demande souvent qu'un seul dé. L'application enchaîne les autres attaques permises sur la même cible.
+  if (joueurAgit && Partie.d.derniereAction) {
+    const m = Partie.d.derniereAction.match(/\b(deux|trois|quatre|2|3|4) (?:fois|attaques|coups)\b/), v = m && ({ deux: 2, trois: 3, quatre: 4 }[m[1]] || +m[1]);
+    const att = v ? aides.jets.filter(j => typeJet(j.nom) === "attaque" && !/sort|opportunit/i.test(j.nom)) : [], f1 = att.length === 1 && ficheParNom(Partie.d.fiches || [], att[0].perso), t1 = f1 && Combat.tourEnCours(f1.nom);
+    if (t1 && Partie.d.derniereAction.startsWith(sansAccentsMJ(f1.nom).toLowerCase())) { const n = Math.min(v - 1, Combat.attaquesPermises(f1.nom) - (t1.attaques || 0) - (t1.bonus || !Combat.attaqueBonusPossible(f1.nom) ? 0 : 1)); if (n > 0) att[0].encore = n; }
+  }
   // Tours écoulés depuis la dernière réponse : sauvegardes répétées, états qui expirent, concentration rompue
   const ancienTour = Partie.d.dernier?.aides?.tour || "", ordreFin = Combat.ordreInitiative();
   if (ordreFin && tourDe && ancienTour && sansAccentsMJ(tourDe) !== sansAccentsMJ(ancienTour)) {
@@ -1984,6 +2000,10 @@ function analyserReponse(brute) {
   else if (fTour && reprise && (reprise.combat ?? 0) === (Partie.d.combatNo || 0) && Partie.d.round > 0) Partie.d.tourPJ = reprise;
   else if (fTour && (!memePJ || nouveauTourMemePJ || (Partie.d.tourPJ?.combat ?? 0) !== (Partie.d.combatNo || 0) || reprise)) { Partie.d.tourPJ = { nom: fTour.nom, attaques: 0, autres: 0, bonus: false, actionsMax: 1, combat: Partie.d.combatNo || 0 }; Partie.d.touchesEnAttente = {}; }
   // Sauvegardes créées par l'application (souffle, poison, mise à terre…) : boutons 🎲 pour les joueurs
+  {
+    const p = Combat.vivants().length ? Combat.declencherPreparees(prepareesAvant) : { jets: [], notes: [] };
+    jetsCombat.push(...p.jets); resultatsCombat.push(...p.notes);
+  }
   aides.jets.push(...jetsCombat);
   // Le MJ a oublié de dire à qui c'est le tour : c'est toujours celui du personnage qui jouait
   if (Combat.vivants().length && !aides.tour && Partie.d.tourPJ) aides.tour = Partie.d.tourPJ.nom;
@@ -2277,6 +2297,8 @@ function consignesCombat() {
 - Ressources de classe (Rage, Second souffle, Fougue, points de ki, Imposition des mains, Inspiration bardique, Canalisation divine, Forme sauvage, points de sorcellerie, Souffle draconique…) : à chaque utilisation, [RESSOURCE] Varga | Rage [/RESSOURCE] (avec « | 5 » pour 5 points). L'application refuse si la ressource est épuisée ; les restants sont dans "ressources" des fiches.
 - KI du moine : Défense patiente = [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis [ACTION] Shen | Esquiver [/ACTION] ; Pas du vent = la même chose avec Se désengager ou Foncer (action bonus : il garde son action). Déluge de coups (après l'action Attaquer) = [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis deux [JET] Shen | Attaque à mains nues (déluge de coups) | +bonus | cible [/JET].
 - FRAPPE ÉTOURDISSANTE du moine : seulement après un coup qui a touché, [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis [JS] cible | Constitution | DD [/JS] ; l'application calcule le DD et pose l'état Étourdi.
+- FIOLES LANCÉES (feu grégeois, acide, eau bénite) : [OBJET] Nom | - fiole [/OBJET] puis [JET] Nom | Attaque : Feu grégeois | +Dextérité | cible [/JET]. L'application ajoute les dégâts et met la cible EN FEU (dégâts à chacun de ses tours). Éteindre un feu : [ACTION] Nom | Éteindre le feu [/ACTION].
+- EFFETS DE MONSTRES suivis par l'application : Force réduite par les ombres, maximum de PV réduit (spectres, vampires…), feu, sang bu par une strige, entraves. Raconte-les, n'écris ni [ETAT] ni [DEGATS] pour eux.
 - POTION DE SOINS bue ou versée dans la bouche d'un allié : [POTION] Alma [/POTION] pour elle-même, [POTION] Alma | Brokk [/POTION] pour un autre (ajoute « | grande », « | excellente » ou « | suprême » en dernier si c'en est une). L'application vérifie le sac, retire la potion, lance les dés (2d4 + 2…) et rend les PV : n'écris NI [OBJET] NI [SOINS] pour elle et ne donne aucun chiffre.
 - FORME SAUVAGE du druide : [RESSOURCE] Fane | Forme sauvage | Loup [/RESSOURCE] avec le nom de la bête. L'application vérifie la bête, tient ses PV à part (les dégâts et les soins la touchent d'abord), sa classe d'armure, sa vitesse et ses attaques : demande ensuite [JET] Fane | Attaque : Morsure | +4 | cible [/JET]. Pas de sort sous cette forme. Fin volontaire (action bonus) : [ACTION] Fane | Reprendre sa forme [/ACTION].
 - Épuisement : [EPUISEMENT] Varga | 1 [/EPUISEMENT] (−1 pour en retirer).

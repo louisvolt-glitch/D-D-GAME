@@ -875,6 +875,7 @@ const Grille = {
     if (!distanceArme && (d <= allonge || !lancer)) {
       return d <= allonge ? { texte: `${metresTexte(d)}` } : { impossible: true, texte: `${cible} est à ${metresTexte(d)}, hors d'allonge (${metresTexte(allonge)}) : il faut d'abord s'approcher` };
     }
+    if (/^(feu gregeois|fiole d.acide|eau benite)/.test(sansAccentsG(nomArme || ""))) { if (d > 6) return { impossible: true, texte: `${cible} est à ${metresTexte(d)} : une fiole se lance à 6 m au plus` }; return this.hostiles(attaquant, this.carte().positions).some(h => this.entre(attaquant, h.nom) <= 1.5) ? { desavantage: true, texte: "lancer avec un ennemi au contact" } : { texte: metresTexte(d) }; }
     const [norm, longue] = portee || [24, 96];
     if (d > longue) return { impossible: true, texte: `${cible} est à ${metresTexte(d)}, au-delà de la portée maximale (${metresTexte(longue)})` };
     const auContact = this.hostiles(attaquant, this.carte().positions).some(h => this.entre(attaquant, h.nom) <= 1.5);
@@ -1699,6 +1700,7 @@ Object.assign(Grille, {
   noterElan(nom, p, carte) {
     const k = sansAccentsG(nom), E = (Partie.d.elans ||= {}), round = Partie.d.round || 0, combat = Partie.d.combatNo || 0;
     if (E[k]?.round !== round || E[k]?.combat !== combat || E[k]?.carte !== carte) E[k] = { round, combat, carte, x: p.x, y: p.y };
+    E[k].tour = Partie.d.tours || 0;
   },
   approcher(nomE, nomF) {
     const { nom: carte, positions } = this.carte(), T = this.aDisposition(carte) ? this.terrain(carte) : null;

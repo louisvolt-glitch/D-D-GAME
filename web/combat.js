@@ -237,7 +237,11 @@ const Combat = {
     // Corps à corps un peu trop loin : le monstre s'approche d'abord, s'il lui reste assez de déplacement
     if (dist != null && !/portée \d/.test(a.texte)) {
       const al = Math.max(1.5, parseFloat(((a.texte.match(/allonge (\d+(?:,\d+)?) m/) || [])[1] || "1,5").replace(",", ".")));
-      if (dist > al && special !== "sur-place") { const m2 = Grille.approcher(e.nom, f.nom); if (m2) { approche = ` ${e.nom} s'est d'abord approché de ${metresTexte(m2)}.`; dist = Grille.entre(e.nom, f.nom); } }
+      if (dist > al && special !== "sur-place") { const m2 = Grille.approcher(e.nom, f.nom); if (m2) {
+        approche = ` ${e.nom} s'est d'abord approché de ${metresTexte(m2)}.`; dist = Grille.entre(e.nom, f.nom);
+        const z = this.toucherZones(e); if (z.textes.length) approche += ` ${z.textes.join(" ; ")}.`;
+        if (e.pv <= 0) return { texte: `${e.nom} s'approche de ${f.nom} et tombe avant de frapper : ${z.textes.join(" ; ")}`, touche: false, degats: 0, cible: f.nom };
+      } }
     }
     const ldv = f && typeof Grille !== "undefined" ? Grille.ligneDeVue(e.nom, f.nom) : { vue: true, abri: 0 };
     if (!ldv.vue && (dist != null || ldv.etage)) return { texte: ldv.etage ? `${e.nom} et ${f.nom} ne sont pas au même étage (l'un des deux est sur une autre carte) : attaque IMPOSSIBLE.` : `${e.nom} ne voit pas ${f.nom} (mur ou porte fermée entre eux) : attaque IMPOSSIBLE.` };
@@ -305,6 +309,107 @@ const Combat = {
     return { texte: ligne + "." + approche + suite, touche, critique, degats: degatsTotal, cible: f?.nom };
   },
 
+  // Meilleur endroit pour un sort de zone : le plus d'ennemis nommés, le moins d'alliés. → { cibles, note } ou null (pas de carte, une seule cible sans personne autour…)
+  placerZone(f, s, noms) {
+    try {
+      const z = Telephones.zoneDe(s), { nom: carte, positions } = Grille.carte(); if (!z || (z.soi && z.f === "r") || !Grille.tactique(carte) || !Grille.pion(f.nom, positions || [])) return null;
+      const vus = noms.map(n => this.trouver(n)).filter(e => e && e.pv > 0 && Grille.pion(e.nom, positions)); if (!vus.length) return null;
+      const cel = n => Grille.celluleDe(Grille.pion(n, positions), carte), moi = cel(f.nom), voulus = new Set(vus.map(e => e.nom)), epargne = this.faconne(f, s) ? 1 + s.niveau : 0;
+      const prudent = /sans (toucher|blesser|bruler)|evit\w+ (mes|nos|les) (ami|alli|compagnon)/.test(Partie.d.derniereAction || "") ? 6 : 1.6;
+      const gens = [...this.vivants().map(e => ({ n: e.nom, e: 1 })), ...(Partie.d.fiches || []).filter(x => !(x.etats || []).some(y => /^mort$/i.test(y))).map(x => ({ n: x.nom }))].filter(x => Grille.pion(x.n, positions)).map(x => ({ ...x, ...cel(x.n) }));
+      const note = (t) => { const en = t.filter(x => x.e || this.trouver(x.n)), a = t.filter(x => !this.trouver(x.n) && x.n !== f.nom).length, moiDedans = t.some(x => x.n === f.nom); return en.reduce((k, x) => k + (voulus.has(x.n) ? 1 : 0.3), 0) - Math.max(0, a - epargne) * prudent - (moiDedans ? 4 : 0); };
+      const R = z.t / 1.5, cand = new Map();
+      if (z.soi) for (const g of gens.filter(x => voulus.has(x.n))) for (const [a, b] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) cand.set(`${g.c + a},${g.r + b}`, { c: g.c + a, r: g.r + b, p: 0 });
+      else for (const g of gens.filter(x => voulus.has(x.n))) for (let y = Math.ceil(g.r - R); y <= g.r + R; y++) for (let x = Math.ceil(g.c - R); x <= g.c + R; x++) {
+        const k = `${x},${y}`; if (cand.has(k) || x < 1 || y < 1) continue;
+        cand.set(k, { c: x, r: y, p: note(gens.filter(q => z.f === "r" ? Math.hypot(q.c - x, q.r - y) <= R + .1 : Math.max(Math.abs(q.c - x), Math.abs(q.r - y)) <= R / 2)) });
+      }
+      let mieux = null;
+      for (const q of [...cand.values()].sort((a, b) => b.p - a.p).slice(0, z.soi ? 40 : 24)) {
+        const v = Telephones.calculerZone(f.nom, s.nom, q.c, q.r); if (!v || v.pb) continue;
+        const t = v.touches.map(n => ({ n })), pt = note(t); if (!mieux || pt > mieux.pt + 1e-6) mieux = { pt, t: v.touches };
+      }
+      if (!mieux || !mieux.t.some(n => voulus.has(n))) return null;
+      const dehors = [...voulus].filter(n => !mieux.t.includes(n)), enPlus = mieux.t.filter(n => !voulus.has(n) && !noms.some(x => sansAccentsC(x) === sansAccentsC(n)));
+      return { cibles: mieux.t, note: `${dehors.length ? ` (hors de la zone, trop loin des autres : ${dehors.join(", ")})` : ""}${enPlus.length ? ` (aussi dans la zone : ${enPlus.join(", ")})` : ""}` };
+    } catch (e) { console.warn("Zone :", e); return null; }
+  },
+  // ---------- Force réduite, maximum de PV réduit, feu et sang : suivis par l'application ----------
+  changerForce(f, n) {
+    const av = f.caracs?.FOR ?? 10, ap = Math.max(0, av + n), d = modificateur(ap) - modificateur(av);
+    f.caracs = { ...(f.caracs || {}), FOR: ap }; f.forcePerdue = Math.max(0, (f.forcePerdue || 0) - n);
+    const maj = l => (l || []).map(x => /^(force|athletisme)/.test(sansAccentsC(x)) ? String(x).replace(/([+\-−])\s*(\d+)/, (_, s, v) => signe((s === "+" ? 1 : -1) * +v + d)) : x);
+    if (d) { f.sauvegardes = maj(f.sauvegardes); f.competences = maj(f.competences); }
+    f.etats = (f.etats || []).filter(x => !/^force reduite/.test(sansAccentsC(x)));
+    if (f.forcePerdue > 0) f.etats.push(`Force réduite (−${f.forcePerdue})`);
+    if (!ap) { f.pv = 0; f.etats = [...f.etats.filter(x => !/inconscient/i.test(x)), "Mort"]; f.causeMort = "Force réduite à 0 par une ombre"; return `Force de ${f.nom} réduite à 0 : ${f.nom} MEURT`; }
+    return n < 0 ? `Force de ${f.nom} : ${av} → ${ap} (jusqu'au prochain repos)` : `${f.nom} retrouve sa Force (${ap})`;
+  },
+  reduireMax(f, n) {
+    const av = f.pvMax || 0; f.pvMax = Math.max(0, av - n); f.pvMaxPerdu = (f.pvMaxPerdu || 0) + (av - f.pvMax); f.pv = Math.min(f.pv ?? 0, f.pvMax);
+    f.etats = [...(f.etats || []).filter(x => !/^pv maximum reduits/.test(sansAccentsC(x))), `PV maximum réduits (−${f.pvMaxPerdu})`];
+    if (!f.pvMax) { f.pv = 0; f.etats = [...f.etats.filter(x => !/inconscient/i.test(x)), "Mort"]; f.causeMort = "maximum de PV réduit à 0"; return `maximum de PV de ${f.nom} réduit à 0 : ${f.nom} MEURT`; }
+    return `maximum de PV de ${f.nom} : ${av} → ${f.pvMax} (jusqu'au prochain repos long)`;
+  },
+  // Repos : la Force revient (court ou long), le maximum de PV aussi (long)
+  recuperer(f, long) {
+    const l = [];
+    if (f.forcePerdue) l.push(this.changerForce(f, f.forcePerdue));
+    if (long && f.pvMaxPerdu) { f.pvMax += f.pvMaxPerdu; delete f.pvMaxPerdu; f.etats = (f.etats || []).filter(x => !/^pv maximum reduits/.test(sansAccentsC(x))); l.push(`${f.nom} retrouve son maximum de PV (${f.pvMax})`); }
+    return l;
+  },
+  enflammer(cr, des, dd = 0) {
+    this.poserEtat(cr, "En feu"); this.ajouterEffet({ cible: cr.nom, etat: "En feu", brule: des, typeB: "feu", dd });
+    return `${cr.nom} est EN FEU : ${des} dégâts au début de chacun de ses tours (une action pour l'éteindre : [ACTION] ${cr.nom} | Éteindre le feu)`;
+  },
+  // Dégâts qui reviennent à chaque tour, une fois par round
+  bruler(nom) {
+    const textes = [], jets = [], marque = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}`, meme = (a, b) => sansAccentsC(a || "") === sansAccentsC(b || "");
+    for (const ef of [...this.effets()].filter(x => x.brule && meme(x.de || x.cible, nom) && x.fait !== marque)) {
+      const cr = this.trouver(ef.cible) || ficheParNom(Partie.d.fiches || [], ef.cible), src = ef.de && this.trouver(ef.de);
+      if (!cr || (cr.pv ?? 1) <= 0 || (ef.de && (!src || src.pv <= 0))) { this.finEffet(ef, "terminé"); if (cr) this.oterEtat(cr, ef.etat); continue; }
+      ef.fait = marque; const n = lancerJetMJ({ nom: "dégâts", expr: ef.brule }).total;
+      if ((Partie.d.fiches || []).includes(cr)) { textes.push(`${ef.etat} : ${this.degatsPJ(cr, ef.typeB ? this.reductionPJ(cr, n, ef.typeB) : n, "")}`); const jc = this.jetConcentration(cr, n); if (jc) jets.push(jc); }
+      else textes.push(`${ef.etat} : ${this.degats(cr.nom, n, ef.typeB, true).texte}`);
+      if (ef.max && (ef.bu = (ef.bu || 0) + n) >= ef.max) { this.finEffet(ef, "repue"); this.oterEtat(cr, ef.etat); textes.push(`${ef.de}, repue, se détache de ${cr.nom}`); }
+    }
+    return { textes, jets };
+  },
+  // ---------- Zones de sorts qui durent : Esprits gardiens (autour du lanceur), Rayon de lune, Brume mortelle, Nuage incendiaire, Fléau d'insectes, Tentacules noirs ----------
+  RAYONS_ZONES: { "esprits gardiens": 4.5, "rayon de lune": 1.5, "brume mortelle": 6, "nuage incendiaire": 6, "fleau d'insectes": 6, "tentacules noirs": 3 },
+  ouvrirZone(f, s, niv, cibles, des, l) {
+    const cle = sansAccentsC(s.nom).replace(/’/g, "'"), rayon = this.RAYONS_ZONES[cle] || this.RAYONS_ZONES[cle.replace(/d /, "d'")]; if (!rayon || !des) return "";
+    const { nom: carte, positions } = Grille.carte(), aura = cle === "esprits gardiens", c = !aura && cibles.map(x => Grille.pion(x, positions || [])).find(Boolean);
+    if (!aura && !c) return "";
+    const z = { lanceur: f.nom, sort: s.nom, rayon, aura, carte, ...(c ? { x: c.x, y: c.y } : {}), des, type: s.degats.type, moitie: !!s.moitie, carac: NOMS_CARAC_LONGS[sansAccentsC(s.sauvegarde)] || "DEX", dd: l.dd, faits: {}, sautes: aura ? [] : cibles.map(x => sansAccentsC((this.trouver(x) || {}).nom || x)) };
+    Partie.d.zonesSort = [...(Partie.d.zonesSort || []).filter(x => !(x.lanceur === f.nom)), z];
+    return aura ? `Esprits gardiens : pendant le sort, tout ennemi qui entre à ${metresTexte(rayon)} de ${f.nom} ou y commence son tour fait une sauvegarde de Sagesse DD ${l.dd} (${des} dégâts radiants, la moitié s'il réussit). L'application le fait toute seule, une fois par round et par ennemi : n'écris ni [JS] ni [DEGATS] pour ce sort` : `${s.nom} reste en place : l'application touche aussi les créatures qui y entrent ou y commencent leur tour`;
+  },
+  zonesActives() {
+    const l = (Partie.d.zonesSort || []).filter(z => { const f = ficheParNom(Partie.d.fiches || [], z.lanceur); return f && (f.pv ?? 1) > 0 && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${z.sort}`)); });
+    if (Partie.d.zonesSort?.length !== l.length) Partie.d.zonesSort = l;
+    return l;
+  },
+  // Créature dans une zone (début de son tour ou entrée) : une seule fois par round. → { textes, jets }
+  toucherZones(cr) {
+    const textes = [], jets = []; if (!cr || (cr.pv ?? 1) <= 0) return { textes, jets };
+    const zones = this.zonesActives(); if (!zones.length) return { textes, jets };
+    const { nom: carte, positions } = Grille.carte(), p = Grille.pion(cr.nom, positions || []), k = sansAccentsC(cr.nom), marque = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}`;
+    const pj = (Partie.d.fiches || []).includes(cr);
+    for (const z of zones) {
+      if (z.carte !== carte || !p || z.faits[k] === marque || (pj && z.aura)) continue;
+      const d = z.aura ? Grille.entre(z.lanceur, cr.nom) : Grille.distance({ x: z.x, y: z.y }, p, carte);
+      if (d == null || d > z.rayon + 0.01) continue;
+      z.faits[k] = marque;
+      if (z.sautes.includes(k)) { z.sautes = z.sautes.filter(x => x !== k); continue; }   // déjà touché au lancement
+      const n = lancerJetMJ({ nom: "dégâts", expr: z.des }).total;
+      if (pj) { textes.push(`${cr.nom} est dans la zone de ${z.sort}`); jets.push(this.jetSauvegardePJ(cr, { carac: z.carac, dd: z.dd, degats: { type: z.type }, moitie: z.moitie }, z.sort, n)); continue; }
+      const s = this.sauvegardeMonstre(cr, z.carac, z.dd, true), subi = s.reussi ? (z.moitie ? Math.floor(n / 2) : 0) : n;
+      textes.push(`${z.sort} de ${z.lanceur} : ${s.texte}${subi ? ` ; ${this.degats(cr.nom, subi, z.type, true).texte}` : ""}`);
+      if (cr.pv <= 0) break;
+    }
+    return { textes, jets };
+  },
   // ---------- Image miroir : 3 doubles, comptés par l'application ----------
   imagesDe(f) { const x = (f?.etats || []).map(e => /^image miroir \((\d)/i.exec(e)).find(Boolean); return x ? +x[1] : 0; },
   majImages(f, n) {
@@ -542,7 +647,10 @@ Object.assign(Combat, {
     if (f.pv === 0) {
       if (reste - avant >= (f.pvMax || 0)) { f.etats = [...new Set([...(f.etats || []).filter(e => !/inconscient/i.test(e)), "Mort"])]; f.causeMort = `coup massif, ${reste - avant} dégâts de trop pour ${f.pvMax} PV maximum : mort sur le coup d'après les règles`; texte += ", MORT SUR LE COUP (dégâts restants ≥ PV maximum)"; }
       else if ((f.ressources?.["Endurance implacable"]?.reste || 0) > 0) { f.pv = 1; f.ressources["Endurance implacable"].reste--; texte += " → Endurance implacable : il reste à 1 PV !"; }
-      else { f.etats = [...new Set([...(f.etats || []).filter(e => !/^rage$/i.test(e)), "Inconscient"])]; f.jetsMort = { succes: 0, echecs: 0 }; texte += ", INCONSCIENT (jets contre la mort à ses tours)"; }
+      else { f.etats = [...new Set([...(f.etats || []).filter(e => !/^rage$/i.test(e)), "Inconscient"])]; f.jetsMort = { succes: 0, echecs: 0 };
+        // Tombé après avoir déjà joué ce round : son premier jet contre la mort attend son prochain tour (il partait tout de suite)
+        { const o = this.acteur ? (this.ordreInitiative() || []).map(x => sansAccentsC(x.nom)) : [], i = o.indexOf(sansAccentsC(f.nom)), k = o.indexOf(sansAccentsC(this.acteur || ""));
+          if (i >= 0 && k > i && !/^t/.test(this.marqueMort(1))) f.jetsMort.marque = this.marqueMort(1); } texte += ", INCONSCIENT (jets contre la mort à ses tours)"; }
       f.etats = (f.etats || []).filter(e => !/concentration/i.test(e) || f.pv > 0);
     } else if (n > 0) texte += this.reveiller(f.nom);
     if (f.pv > 0 && (f.etats || []).some(e => /concentration/i.test(e)))
@@ -785,6 +893,8 @@ Object.assign(Combat, {
     // Actions légendaires : elles reviennent au début de son tour
     const leg = (m.legendaires || []).find(x => /peut entreprendre (\d+) actions? legendaires?/i.test(sansAccentsC(x.texte)));
     if (leg) e.legendaires = { max: +sansAccentsC(leg.texte).match(/peut entreprendre (\d+)/)[1], reste: +sansAccentsC(leg.texte).match(/peut entreprendre (\d+)/)[1] };
+    lignes.push(...this.toucherZones(e).textes);
+    if (this.effets().some(x => x.brule)) { const b = this.bruler(e.nom); lignes.push(...b.textes); this.jetsBrulure = [...(this.jetsBrulure || []), ...b.jets]; }
     return lignes;
   },
   attaquesMultiples(m) {
@@ -795,7 +905,9 @@ Object.assign(Combat, {
     const des = t.match(/effectue\s+(\d+)d(\d+)\s+attaques?/);      // « 1d4 attaques » : au plus 4
     if (des) return +des[1] * +des[2];
     const total = t.match(/(?:effectue|effectuer|fait|porte)\s+(?:ensuite\s+|alors\s+)?(un|une|deux|trois|quatre|cinq|six|sept|huit|\d+)\s+attaques?/);
-    return total ? (nombres[total[1]] || +total[1]) : 2;
+    // Vétéran : « s'il a dégainé une épée courte, il peut également porter une attaque d'Épée courte » ; grick : « si cette attaque touche, il peut effectuer une attaque de Bec »
+    const enPlus = /(?:peut|can) (?:egalement|aussi|also) (?:porter|effectuer|make) (?:une|an?) (?:attaque|attack)|si cette attaque touche, il peut effectuer une attaque/.test(t) ? 1 : 0;
+    return (total ? (nombres[total[1]] || +total[1]) : 2) + enPlus;
   },
   // « Trois attaques : une de Morsure et deux de Griffe » → { morsure: 1, griffe: 2 } (sinon le MJ enchaînait trois morsures)
   limiteAttaque(m, nom) {
@@ -883,10 +995,11 @@ Object.assign(Combat, {
     const t = sansAccentsC(texte), dd = +((t.match(/sauvegarde de force dd (\d+)/) || [])[1] || 0);
     if (dd && /a terre/.test(t)) {
       const s = this.sauvegardeMonstre(e, "FOR", dd);
+      if (this.immuniseEtat(e, "À terre")) return ` ; ${e.nom} ne peut pas être jeté à terre (immunité)`;
       if (!s.reussi) this.poserEtat(e, "À terre");
       return ` ; ${s.texte}${s.reussi ? "" : ` : ${e.nom} est jeté à terre`}`;
     }
-    if (/agripp/.test(t)) { this.poserEtat(e, "Agrippé"); return ` ; ${e.nom} est agrippé`; }
+    if (/agripp/.test(t) && !this.immuniseEtat(e, "Agrippé")) { this.poserEtat(e, "Agrippé"); return ` ; ${e.nom} est agrippé`; }
     return "";
   },
   jetSauvegardePJ(f, effet, source, degatsTotal) {
@@ -900,6 +1013,15 @@ Object.assign(Combat, {
   // Résultat d'un jet de sauvegarde créé par l'application : dégâts (entiers ou moitié) et état
   appliquerEffet(f, j, res) {
     const e = j.effet, reussi = !res.echecAuto && res.total >= e.dd, parts = [];
+    if (e.drain) {
+      const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${reussi ? `${f.nom} garde son maximum de PV` : this.reduireMax(f, e.drain)}`;
+      return { bon: reussi, texte: t, pourMJ: t };
+    }
+    if (e.eteindre) {
+      if (reussi) this.eteindre(ficheParNom(Partie.d.fiches || [], e.eteindre) || this.trouver(e.eteindre));
+      const t = `${reussi ? "RÉUSSI" : "RATÉ"} (DD ${e.dd}) : ${e.eteindre} ${reussi ? "n'est plus en feu" : "brûle toujours"}`;
+      return { bon: reussi, texte: t, pourMJ: t };
+    }
     if (e.concentration) {
       if (!reussi) f.etats = (f.etats || []).filter(x => !/^concentration/i.test(x));
       const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${f.nom} ${reussi ? "garde" : "perd"} sa concentration`;
@@ -916,8 +1038,9 @@ Object.assign(Combat, {
       return { bon: reussi, texte: reussi ? "Bien caché !" : "Repéré…", pourMJ: reussi ? `${f.nom} est CACHÉ : avantage à sa prochaine attaque, les ennemis ne savent plus où il est` : `${f.nom} ne réussit pas à se cacher` };
     }
     if (e.liberation) {
-      if (reussi) this.oterEtat(f, "Agrippé");
-      const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${f.nom} ${reussi ? "se libère de la prise" : "reste agrippé"}`;
+      const entrave = e.liberation === "Entravé";
+      if (reussi) { if (entrave) this.degager(f); else this.oterEtat(f, "Agrippé"); }
+      const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${f.nom} ${reussi ? (entrave ? "se dégage, il n'est plus entravé" : "se libère de la prise") : entrave ? "reste entravé" : "reste agrippé"}`;
       return { bon: reussi, texte: t, pourMJ: t };
     }
     if (e.maintien) {
@@ -1056,7 +1179,8 @@ Object.assign(Combat, {
   // Athlétisme de l'attaquant contre Athlétisme ou Acrobaties de la cible (au choix de la cible) ; égalité : rien ne se passe
   bousculer(texte) {
     const [qui, cible, mode] = texte.split("|").map(x => (x || "").trim());
-    const pjB = ficheParNom(Partie.d.fiches || [], qui || "");
+    const pjB = ficheParNom(Partie.d.fiches || [], qui || ""), cB = this.trouver(cible || "");
+    if (pjB && cB && !/repouss/.test(sansAccentsC(mode)) && this.immuniseEtat(cB, "À terre")) return { texte: `${cB.nom} ne peut pas être jeté à terre (immunité). ${pjB.nom} garde son attaque : il peut le repousser ou faire autre chose.` };
     if (pjB && !this.utiliserAttaque(pjB.nom)) return { texte: `${pjB.nom} a déjà utilisé son action ce tour : bousculer est IMPOSSIBLE.` };
     const aTerre = !/repouss/.test(sansAccentsC(mode)), effetTxt = aTerre ? "jeté à terre" : "repoussé de 1,5 m";
     const d20 = () => 1 + Math.floor(Math.random() * 20);
@@ -1156,12 +1280,13 @@ Combat.attaque = function (texte) {
   // Personnage tombé à 0 PV : les ennemis ne l'achèvent pas (chaque coup compterait pour deux échecs contre la mort)
   if (f && (f.pv ?? 1) <= 0) return { texte: `${f.nom} est à terre, inconscient : ${e.nom} ne l'achève pas (attaque retenue)` };
   // Attaque d'opportunité : sa réaction, pas son tour
-  const reaction = /reaction|opportunit/.test(sansAccentsC(mode));
+  const reaction = /reaction|opportunit|^action bonus$/.test(sansAccentsC(mode));
   const lignes = reaction ? [] : this.debutTour(e, legendaire);
   if (reaction) {
     const neutre = this.autoriser(e, { nom: a.nom }, false);
     if (neutre) return { texte: neutre };
   }
+  if (e.pv <= 0) return { texte: [...lignes, `${e.nom} est tombé avant d'attaquer`].join(" ; ") };
   const refus = reaction ? null : this.autoriser(e, a, legendaire);
   if (refus) return { texte: [...lignes, refus].join(" ; ") };
   const distance = /a distance/.test(sansAccentsC(a.attaque.type)) && !/corps a corps/.test(sansAccentsC(a.attaque.type));
@@ -1169,26 +1294,58 @@ Combat.attaque = function (texte) {
   const avMJ = /desavantage/.test(sansAccentsC(mode)) ? -1 : /avantage/.test(sansAccentsC(mode)) ? 1 : 0;
   const sources = [avMJ, mods.av].filter(Boolean);
   const av = sources.includes(1) && sources.includes(-1) ? 0 : (sources[0] || 0);
+  this.acteur = e.nom;
   const r = attaqueSimple(`${e.nom} | ${a.nom} | ${cible} | ${av > 0 ? "avantage" : av < 0 ? "désavantage" : ""} | ${mods.critAuto ? "critique-auto" : ""}`);
+  this.acteur = null;
   const jets = [];
-  if (r.touche && f) { const ef = this.effetsTouche(e, a, f);
+  if (r.touche && f) { const ef = this.effetsTouche(e, a, f, r.texte);
     // Effet déjà géré par l'application (ou cible tombée) : le MJ ne doit pas l'appliquer une seconde fois
     if (ef.texte || f.pv <= 0) r.texte = r.texte.replace(/ Effet supplémentaire à appliquer selon le texte de l'attaque\./, "");
     r.texte += ef.texte; jets.push(...ef.jets); }
   if (mods.raisons.length) r.texte += ` (${mods.raisons.join(", ")})`;
   if (mods.aide) this.consommerAide(e);
   if (r.touche && f && r.degats) { const jc = this.jetConcentration(f, r.degats); if (jc) jets.push(jc); }
+  if (this.jetsBrulure?.length) { jets.push(...this.jetsBrulure); this.jetsBrulure = []; }
   return { ...r, texte: [...lignes, r.texte].join(" ; "), jets };
 };
 
+// Bond agressif, charge écrasante : la cible est tombée, le monstre l'attaque encore par une action bonus (morsure, sabots, piétinement)
+Combat.attaqueBonus = function (e, f) {
+  if (!e || e.pv <= 0 || !f || (f.pv ?? 1) <= 0 || !aEtat(f.etats, "aterre")) return null;
+  const m = this.modele(e.modele) || {}, tr = this.trait(m, /^(charge|bond agressif|trampling charge|pounce)/); if (!tr) return null;
+  const t = sansAccentsC(tr.texte), nom = (t.match(/attaque (?:de |d.)?([a-z ]+?) par une action bonus/) || t.match(/(?:make|makes) (?:one|another|a) (?:\w+ )?attack with its (\w+)/) || t.match(/make one (\w+) attack/) || [])[1]; if (!nom) return null;
+  const a = (m.actions || []).find(x => x.attaque && (sansAccentsC(x.nom).includes(nom.trim()) || nom.includes(sansAccentsC(x.nom)) || (/hoov/.test(nom) && /hoov/i.test(x.nom)))); if (!a) return null;
+  const round = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}`; if (e.morsureFaite === round) return null;
+  e.morsureFaite = round;
+  const r = this.attaque(`${e.nom} | ${a.nom} | ${f.nom} | action bonus`);
+  return { ...r, texte: `${/bond/.test(sansAccentsC(tr.nom)) ? "BOND" : "CHARGE"}, action bonus de ${e.nom} : ${r.texte}` };
+};
 // Effets d'une attaque de monstre qui touche (sauvegarde, agrippé, état 2024)
-Combat.effetsTouche = function (e, a, f) {
+Combat.effetsTouche = function (e, a, f, ligne = "") {
   const out = { texte: "", jets: [] }, jets = out.jets;
+  const tx = sansAccentsC(a.texte).replace(/’/g, "'"), nb = re => +((String(ligne).match(re) || [])[1] || 0);
+  // Ponction de force (ombre) : Force réduite jusqu'au prochain repos ; à 0, c'est la mort
+  const ponction = tx.match(/valeur de force[^.]{0,50}(?:reduite?|diminuee?) de (?:\d+ \()?(\d+d\d+)/) || tx.match(/strength score is reduced by (?:\d+ \()?(\d+d\d+)/);
+  if (ponction && !(f.etats || []).some(x => /^mort$/i.test(x))) out.texte += ` ${this.changerForce(f, -lancerJetMJ({ nom: "ponction", expr: ponction[1] }).total)}.`;
+  // Maximum de PV réduit (spectre, nécronte, âme-en-peine : sauvegarde ; vampire : d'office, et il se soigne)
+  if (/maximum de points? de vie[^.]{0,60}reduit|hit point maximum is reduced/.test(tx)) {
+    const s = tx.match(/sauvegarde de constitution dd (\d+)/) || tx.match(/dc (\d+) constitution/), necro = /degats necrotiques subis|necrotic damage taken/.test(tx);
+    const n = necro ? nb(/(\d+) dégâts? nécrotiques?/) : nb(/subit (\d+) dégâts/);
+    if (n && s) { jets.push(this.jetSauvegardePJ(f, { carac: "CON", dd: +s[1], drain: n }, `${a.nom} (vie absorbée)`, 0)); out.texte += ` ${f.nom} doit réussir une sauvegarde de Constitution DD ${s[1]} (sinon : maximum de PV réduit de ${n} jusqu'au repos long).`; }
+    else if (n) { out.texte += ` ${this.reduireMax(f, n)}.`; if (/recupere autant|regains/.test(tx)) { const av = e.pv; e.pv = Math.min(e.pvMax, e.pv + n); if (e.pv > av) out.texte += ` ${e.nom} récupère ${e.pv - av} PV.`; } }
+  }
+  // La cible s'embrase (élémentaire du feu, magmatique) ; la strige reste accrochée et boit
+  const feu = /embrase|ignites|catches fire/.test(tx) && (tx.match(/subit \d+ \((\d+d\d+)\) degats de feu/) || tx.match(/takes \d+ \((\d+d\d+)\) fire/));
+  if (feu && (f.pv ?? 1) > 0) out.texte += ` ${this.enflammer(f, feu[1])}.`;
+  const sang = /hemorragie|succion|blood loss|blood drain/.test(tx + sansAccentsC(a.nom)) && tx.match(/perdre \d+ \((\d+d\d+(?: ?\+ ?\d+)?)\)|loses \d+ \((\d+d\d+(?: ?\+ ?\d+)?)\)/);
+  if (sang && (f.pv ?? 1) > 0) { const etat = `Sang bu par ${e.nom}`; this.poserEtat(f, etat); this.ajouterEffet({ cible: f.nom, etat, lanceur: e.nom, brule: (sang[1] || sang[2]).replace(/ /g, ""), typeB: "", de: e.nom, bu: 0, max: 10 }); out.texte += ` ${e.nom} reste accrochée à ${f.nom} : ${sang[1] || sang[2]} PV perdus au début de chacun de ses tours, jusqu'à 10 (une action la détache : [ACTION] ${f.nom} | Se libérer).`; }
   if ((f.pv ?? 1) <= 0) return out;   // déjà tombé sous le coup : pas de sauvegarde ni d'échec contre la mort en plus
   // Charge réussie : la cible peut être jetée à terre
   if (e.chargeDD) {
     const dd = e.chargeDD; delete e.chargeDD;
-    if (!aEtat(f.etats, "aterre")) { jets.push(this.jetSauvegardePJ(f, { carac: "FOR", dd, etat: "À terre" }, `charge de ${e.nom}`, 0)); out.texte += ` CHARGE : ${f.nom} doit réussir une sauvegarde de Force DD ${dd} (sinon : à terre).`; }
+    // Déjà à terre : le fauve mord tout de suite
+    if (aEtat(f.etats, "aterre")) { const b = this.attaqueBonus(e, f); if (b) { out.texte += ` ${b.texte}`; jets.push(...(b.jets || [])); } }
+    else { jets.push(this.jetSauvegardePJ(f, { carac: "FOR", dd, etat: "À terre", charge: e.nom }, `charge de ${e.nom}`, 0)); out.texte += ` CHARGE : ${f.nom} doit réussir une sauvegarde de Force DD ${dd} (sinon : à terre).`; }
   }
   const effet = this.effetSauvegarde(a.texte);
   if (effet && (effet.etat || effet.degats)) {
@@ -1336,6 +1493,11 @@ Object.assign(Combat, {
         noteCibles = ` (cibles retirées : ${horsPortee.join(" ; ")})`;
       } else if (horsPortee.length) return { texte: `${f.nom} ne peut pas lancer ${s.nom} : ${horsPortee.join(" ; ")}. Aucun emplacement dépensé.` };
     }
+    // Sort de zone visé par le MJ : l'application place la zone au mieux et vérifie qui est vraiment dedans (une boule de feu ne couvre pas tout le champ de bataille)
+    if (s?.sauvegarde && !zonePlacee) {
+      const z = this.placerZone(f, s, (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean));
+      if (z) { ciblesTxt = z.cibles.join(", "); noteCibles += z.note; }
+    }
     if (enReaction) this.utiliserReaction(f.nom);
     else {
       const bonusSort = /bonus/.test(sansAccentsC(s?.temps || "")) || this.accelere === f.nom, longSort = /minute|heure/.test(sansAccentsC(s?.temps || ""));
@@ -1389,7 +1551,11 @@ Object.assign(Combat, {
     const cibles = (ciblesTxt || "").split(/[,&]| et /).map(x => x.trim()).filter(Boolean);
     const jets = [];
     const des = this.desDuSort(s, niv, f);
-    if (/projectile magique/i.test(sansAccentsC(s.nom))) {
+    // Sort dont la zone reste en place : dégâts au début du tour ou à l'entrée des créatures, comptés par l'application
+    const enPlace = this.ouvrirZone(f, s, niv, cibles, des, l);
+    if (enPlace) lignes.push(enPlace);
+    if (enPlace && /^esprits gardiens$/.test(sansAccentsC(s.nom))) { /* rien au lancement : chaque ennemi est touché quand il entre ou commence son tour */ }
+    else if (/projectile magique/i.test(sansAccentsC(s.nom))) {
       // Trois fléchettes (+1 par niveau au-delà du 1er), 1d4+1 chacune, qui touchent toujours
       const n = 3 + Math.max(0, niv - 1), touches = {};
       for (let k = 0; k < n; k++) { const c = cibles[k % Math.max(1, cibles.length)]; if (c) touches[c] = (touches[c] || 0) + lancerJetMJ({ nom: "dégâts", expr: "1d4+1" }).total; }
@@ -1420,12 +1586,16 @@ Object.assign(Combat, {
           const n = r.reussi ? (s.moitie ? Math.floor(total / 2) : 0) : total;
           if (n) lignes.push(this.degats(e.nom, n, s.degats.type, true).texte);
           const etat = !r.reussi && this.etatDuSort(s);
-          if (etat) {
+          if (etat && this.immuniseEtat(e, etat)) lignes.push(`${e.nom} est immunisé contre cet état (${etat.toLowerCase()}) : aucun effet`);
+          else if (etat) {
             const repete = this.repeteDuSort(s);
             this.poserEtat(e, etat);
             this.ajouterEffet({ cible: e.nom, etat, lanceur: f.nom, sort: s.nom, conc: !!s.concentration, ...(repete ? { sauv: { carac, dd: l.dd } } : {}) });
             lignes.push(`${e.nom} est ${etat.toLowerCase()}${repete ? " (nouvelle sauvegarde à la fin de chacun de ses tours, suivie par l'application)" : ""}${s.concentration ? ` tant que ${f.nom} se concentre` : ""}`);
           } else if (!r.reussi && !des) lignes.push(`${e.nom} subit l'effet du sort : applique-le avec [ETAT]`);
+        } else if (pj && !s.degats && pj !== f && this.etatDuSort(s) && Telephones.zoneDe(s)) {
+          // Allié pris dans une zone gênante (Enchevêtrement, Toile d'araignée…) : il résiste comme les autres
+          const etat = this.etatDuSort(s); jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: null, etat, sort: s.nom, lanceur: f.nom, conc: !!s.concentration, repete: this.repeteDuSort(s) }, s.nom, 0));
         } else if (pj && !s.degats) lignes.push(`${pj.nom} accepte l'effet de ${s.nom} (pas de sauvegarde : ${pj.nom === f.nom ? "c'est son propre sort" : "sort lancé par un allié"})`);
         else if (pj) jets.push(this.jetSauvegardePJ(pj, { carac, dd: l.dd, degats: s.degats ? { type: s.degats.type } : null, moitie: !!s.moitie, etat: null }, s.nom, total));
       }
@@ -1513,6 +1683,7 @@ Combat.sauvegardes = function (texte) {
   if (etourdit) dd = 8 + bonusMaitrise(moine.niveau || 1) + modificateur(moine.caracs?.SAG ?? 10);
   const etourdir = (e, r) => {
     if (!etourdit || r.reussi || e.pv <= 0) return r;
+    if (this.immuniseEtat(e, "Étourdi")) return { ...r, texte: `${r.texte} : ${e.nom} est immunisé contre l'état étourdi` };
     this.poserEtat(e, "Étourdi"); this.ajouterEffet({ cible: e.nom, etat: "Étourdi", lanceur: moine.nom, fin: { quand: "fin", de: moine.nom }, apresRound: Partie.d.round || 0 });
     return { ...r, texte: `${r.texte} : ${e.nom} est ÉTOURDI jusqu'à la fin du prochain tour de ${moine.nom}` };
   };
@@ -1581,7 +1752,13 @@ ETATS.esquive = /^esquive/; ETATS.aide = /^aide\b/;
 Object.assign(Combat, {
   effets() { return (Partie.d.effets ||= []); },
   creature(nom) { return ficheParNom(Partie.d.fiches || [], nom || "") || this.trouver(nom || ""); },
-  poserEtat(cr, etat) { const k = sansAccentsC(etat).split(" (")[0]; cr.etats = [...(cr.etats || []).filter(e => sansAccentsC(e).split(" (")[0] !== k), etat]; },
+  // Immunités du profil (une ombre ne peut être ni agrippée, ni jetée à terre, ni entravée…)
+  immuniseEtat(cr, etat) {
+    if (!cr?.modele) return false;
+    const k = sansAccentsC(etat).split(" (")[0].replace(/e$/, "").trim(), l = sansAccentsC(this.modele(cr.modele)?.immunitesEtats || "");
+    return k.length > 4 && l.split(/[,;]| et | and /).some(x => x.trim().replace(/e$/, "") === k);
+  },
+  poserEtat(cr, etat) { if (this.immuniseEtat(cr, etat)) return; const k = sansAccentsC(etat).split(" (")[0]; cr.etats = [...(cr.etats || []).filter(e => sansAccentsC(e).split(" (")[0] !== k), etat]; },
   oterEtat(cr, etat) { const k = sansAccentsC(etat).split(" (")[0]; cr.etats = (cr.etats || []).filter(e => sansAccentsC(e).split(" (")[0] !== k); },
   ajouterEffet(x) {
     // Un même état sur une même cible : le nouvel effet remplace l'ancien
@@ -1681,6 +1858,8 @@ Object.assign(Combat, {
         }
       }
       for (const nom of debuts) for (const ef of [...this.effets()]) if (ef.fin?.quand === "debut" && meme(ef.fin.de, nom)) textes.push(this.finEffet(ef, `début du tour de ${nom}`));
+      if (this.effets().some(x => x.brule)) for (const nom of debuts) { const b = this.bruler(this.trouver(nom)?.nom || nom); textes.push(...b.textes); jets.push(...b.jets); }
+      if (this.zonesActives().length) for (const nom of debuts) { const z = this.toucherZones(this.trouver(nom) || ficheParNom(Partie.d.fiches || [], nom)); textes.push(...z.textes); jets.push(...z.jets); }
     }
     for (const ef of [...this.effets()]) if (ef.finRound && (Partie.d.round || 0) >= ef.finRound) textes.push(this.finEffet(ef, "durée écoulée"));
     textes.push(...this.nettoyer());
@@ -1734,6 +1913,7 @@ Object.assign(Combat, {
       this.poserEtat(cr, "Esquive"); this.ajouterEffet({ cible: cr.nom, etat: "Esquive", fin: { quand: "debut", de: cr.nom } });
       return { texte: `${cr.nom} se met en Défense patiente (action bonus) : il esquive jusqu'au début de son prochain tour (attaques contre lui avec désavantage) et garde son action.` };
     }
+    if (/empoign|agripp|saisi/.test(q) && this.immuniseEtat(this.creature(cibleTxt), "Agrippé")) return this.opposer(cr, this.creature(cibleTxt), "prise");
     // Empoigner remplace une attaque, pas toute l'action Attaquer
     if (/esquiv|aid|empoign|agripp|saisi|liber|evad|echapp|prepar|pret/.test(q) && !(/empoign|agripp|saisi/.test(q) ? this.utiliserAttaque(cr.nom) : this.utiliserAction(cr.nom)))
       return { texte: `${cr.nom} a déjà utilisé son action ce tour : « ${quoi} » est IMPOSSIBLE. Il peut encore se déplacer ou utiliser son action bonus.` };
@@ -1767,9 +1947,32 @@ Object.assign(Combat, {
       return { texte: `${cr.nom} se tient prêt : ${quoiFaire}. Dès que cela arrive (avant son prochain tour), il agit avec sa réaction` };
     }
     if (/empoign|agripp|saisi/.test(q)) return this.opposer(cr, this.creature(cibleTxt), "prise");
+    if (/eteind|etouff/.test(q)) {
+      const c = this.creature(cibleTxt) || cr, ef = this.effets().find(x => sansAccentsC(x.cible) === sansAccentsC(c.nom) && x.etat === "En feu"), f = ficheParNom(Partie.d.fiches || [], cr.nom);
+      if (!ef && !(c.etats || []).includes("En feu")) return { texte: `${c.nom} n'est pas en feu.` };
+      this.utiliserAction(cr.nom);
+      if (!ef?.dd) { this.eteindre(c); return { texte: `${cr.nom} étouffe les flammes : ${c.nom} n'est plus en feu` }; }
+      if (f) return { texte: `${f.nom} tente d'éteindre les flammes (Dextérité DD ${ef.dd}).`, jets: [{ perso: f.nom, nom: `Dextérité pour éteindre le feu (DD ${ef.dd})`, expr: signe(modificateur(f.caracs?.DEX ?? 10)), effet: { dd: ef.dd, carac: "DEX", eteindre: c.nom, source: "le feu" } }] };
+      const b = modificateur(this.modele(cr.modele)?.caracs?.DEX ?? 10), d = 1 + Math.floor(Math.random() * 20), ok = d + b >= ef.dd; if (ok) this.eteindre(c);
+      return { texte: `${cr.nom} tente d'éteindre les flammes (Dextérité DD ${ef.dd}) : ${d + b} → ${ok ? "RÉUSSI, il n'est plus en feu" : "RATÉ, il brûle toujours"}` };
+    }
+    const acc = this.effets().find(x => x.max && sansAccentsC(x.cible) === sansAccentsC(cr.nom));
+    if (/liber|evad|echapp|detach|arrach/.test(q) && acc) { this.finEffet(acc, "arrachée"); this.oterEtat(cr, acc.etat); return { texte: `${cr.nom} arrache ${acc.de} : elle ne boit plus son sang` }; }
     if (/liber|evad|echapp/.test(q)) {
       const p = (cr.etats || []).find(e => /^agripp/i.test(e));
-      if (!p) return { texte: `${cr.nom} n'est pas agrippé.` };
+      // Entravé (Enchevêtrement, Toile d'araignée, filet…) : un test de Force contre le DD du sort ou de la créature
+      if (!p && aEtat(cr.etats, "entrave")) {
+        const ef = this.effets().find(x => sansAccentsC(x.cible) === sansAccentsC(cr.nom) && /^entrav/i.test(x.etat)), fL = ef && ficheParNom(Partie.d.fiches || [], ef.lanceur || ""), s = ef?.sort && this.sort(ef.sort);
+        let dd = ef?.sauv?.dd || (fL && s && this.lanceur(fL, s)?.dd) || 0;
+        if (!dd) for (const e of [this.trouver(ef?.lanceur || ""), ...this.vivants()].filter(Boolean)) { const m = this.modele(e.modele) || {}; if (ef?.sort && ef.lanceur === e.nom) dd = this.sortsDe(m)?.dd || 0; dd ||= +((sansAccentsC(JSON.stringify(m.actions || [])).match(/test de force dd (\d+)/) || [])[1] || 0); if (dd) break; }
+        dd ||= 12;
+        const f = ficheParNom(Partie.d.fiches || [], cr.nom);
+        if (f) return { texte: `${f.nom} tente de se dégager (test de Force DD ${dd}).`, jets: [{ perso: f.nom, nom: `Force pour se dégager (DD ${dd})`, expr: signe(modificateur(beteDe(f)?.caracs?.FOR ?? f.caracs?.FOR ?? 10)), effet: { dd, carac: "FOR", liberation: "Entravé", source: "l'entrave" } }] };
+        const b = modificateur(this.modele(cr.modele)?.caracs?.FOR ?? 10), d = 1 + Math.floor(Math.random() * 20), ok = d + b >= dd;
+        if (ok) this.degager(cr);
+        return { texte: `${cr.nom} tente de se dégager (test de Force DD ${dd}) : ${d} ${b < 0 ? "−" : "+"} ${Math.abs(b)} = ${d + b} → ${ok ? `RÉUSSI, ${cr.nom} n'est plus entravé` : "RATÉ, toujours entravé"}` };
+      }
+      if (!p) return { texte: `${cr.nom} n'est ni agrippé ni entravé.` };
       const dd = +((p.match(/(?:evasion|évasion|escape)\s*(?:DD|DC)?\s*(\d+)/i) || [])[1] || 0);
       const qui2 = (p.match(/\(par ([^,)]+)/i) || [])[1]?.trim();
       const f = ficheParNom(Partie.d.fiches || [], cr.nom);
@@ -1781,6 +1984,31 @@ Object.assign(Combat, {
     this.utiliserAction(cr.nom);
     return { texte: "" };
   },
+  eteindre(cr) { if (!cr) return; this.oterEtat(cr, "En feu"); Partie.d.effets = this.effets().filter(x => !(sansAccentsC(x.cible) === sansAccentsC(cr.nom) && x.etat === "En feu")); },
+  // Action préparée (« j'attends que l'ogre s'approche et je le frappe ») : l'ennemi vient d'agir → l'attaque part toute seule, avec la réaction.
+  // Le MJ oubliait de la déclencher. Sort ou autre geste : simple rappel au MJ.
+  declencherPreparees(avant) {
+    const jets = [], notes = [];
+    for (const f of Partie.d.fiches || []) {
+      const etat = (f.etats || []).find(e => /^action preparee/.test(sansAccentsC(e)));
+      if (!etat || !(avant || []).includes(f.nom) || (f.pv ?? 1) <= 0 || this.reactionUtilisee(f.nom) || ["paralyse", "etourdi", "inconscient", "petrifie", "neutralise"].some(k => aEtat(f.etats, k))) continue;
+      const t = sansAccentsC(etat).replace(/^action preparee\s*:\s*/, ""), round = Partie.d.round || 0;
+      const nomme = this.vivants().filter(e => t.includes(sansAccentsC(e.nom)) || t.includes(sansAccentsC(e.nom).replace(/\s*\d+$/, "")));
+      const agi = (nomme.length ? nomme : /ennemi|monstre|creature|quelqu.un|quelque chose|premier/.test(t) ? this.vivants() : []).filter(e => e.dernierTour === (Partie.d.tours || 0) || Partie.d.elans?.[sansAccentsC(e.nom)]?.tour === (Partie.d.tours || 0));
+      if (!agi.length) continue;
+      const bouge = e => Partie.d.elans?.[sansAccentsC(e.nom)]?.tour === (Partie.d.tours || 0), d = e => Grille.entre(f.nom, e.nom) ?? 1.5;
+      const approche = /approch|avance|vient|portee|contact|passe|entre/.test(t), veut = agi.filter(e => !approche || bouge(e) || d(e) <= 1.5).sort((a, b) => d(a) - d(b))[0];
+      if (!veut) continue;
+      if (!/frapp|attaqu|poignard|tir|cogn|coup|fleche|epee|hache|transperc|taill/.test(t) || /\bsort\b|lance (boule|rayon|trait|eclair)/.test(t)) { notes.push(`${f.nom} avait préparé : « ${t} ». ${veut.nom} vient d'agir : si la condition est remplie, joue sa réaction maintenant.`); continue; }
+      const armes = attaquesFiche(f).filter(a => a.nom !== "Mains nues").sort((a, b) => b.attaque - a.attaque), dite = armeDans(t), loin = a => ARMES.find(x => x.nom === a.nom)?.portee === "d";
+      const a = armes.find(x => dite && x.nom === dite.nom) || (/\btir|fleche|carreau/.test(t) && armes.find(loin)) || (d(veut) <= 1.5 ? armes.find(x => !loin(x)) : armes.find(loin)) || (d(veut) <= 1.5 ? { nom: "mains nues", attaque: calculerAttaque(f, "mains nues").attaque } : null);
+      if (!a || (d(veut) > 1.5 && !loin(a))) continue;   // hors d'allonge : il attend encore
+      jets.push({ perso: f.nom, nom: `Attaque (action préparée, réaction) : ${a.nom}`, expr: signe(a.attaque), cible: veut.nom });
+      notes.push(`${f.nom} déclenche son action préparée contre ${veut.nom} (réaction, dé demandé par l'application)`);
+    }
+    return { jets, notes };
+  },
+  degager(cr) { this.oterEtat(cr, "Entravé"); Partie.d.effets = this.effets().filter(x => !(sansAccentsC(x.cible) === sansAccentsC(cr.nom) && /^entrav/i.test(x.etat))); },
   // Meilleur bonus parmi des compétences (personnage : sa fiche ; monstre : son profil)
   bonusComp(cr, comps) {
     const f = ficheParNom(Partie.d.fiches || [], cr.nom || "");
@@ -1795,6 +2023,7 @@ Object.assign(Combat, {
     if (!a || !b) return { texte: `${type === "prise" ? "Empoigner" : "Se libérer"} : il faut un personnage et un ennemi en jeu.` };
     const fa = ficheParNom(Partie.d.fiches || [], a.nom), fb = ficheParNom(Partie.d.fiches || [], b.nom);
     if (!!fa === !!fb) return { texte: `${type === "prise" ? "Empoigner" : "Se libérer"} : il faut un personnage et un ennemi.` };
+    if (type === "prise" && this.immuniseEtat(b, "Agrippé")) return { texte: `${b.nom} ne peut pas être agrippé (immunité : son corps n'offre pas de prise). Empoigner est IMPOSSIBLE ; ${a.nom} garde son action et peut faire autre chose.` };
     const d20 = 1 + Math.floor(Math.random() * 20);
     const compsA = type === "prise" ? ["athletisme"] : ["athletisme", "acrobaties"], compsB = type === "prise" ? ["athletisme", "acrobaties"] : ["athletisme"];
     if (fa) {
@@ -1985,9 +2214,11 @@ Object.assign(Combat, {
       });
       c.apres = apres;
       ligne += parts.length ? ` : ${parts.join(" + ")}` : "";
+      this.acteur = e.nom;
       if (degatsTotal) ligne += ` → ${this.degatsPJ(f, apres, "", critique).replace(/^(\S+ subit \d+ dégâts)/, "$1 au total")}${apres < degatsTotal ? " (résistance)" : ""}`;
+      this.acteur = null;
       ligne += ".";
-      if (a) { const ef = this.effetsTouche(e, a, f); ligne += ef.texte; jets.push(...ef.jets); }
+      if (a) { const ef = this.effetsTouche(e, a, f, ligne); ligne += ef.texte; jets.push(...ef.jets); }
       if (degatsTotal) { const jc = this.jetConcentration(f, apres); if (jc) jets.push(jc); }
     } else ligne += ".";
     c.texteFinal = ligne;

@@ -544,18 +544,18 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=f9362335"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=cbc0b097"></script>
-<script src="web/regles.js?v=21121cd1"></script>
-<script src="web/combat.js?v=5dc766ed"></script>
+<script src="web/moteur.js?v=f7500e63"></script>
+<script src="web/regles.js?v=dd258691"></script>
+<script src="web/combat.js?v=d336bf0d"></script>
 <script src="web/journal.js?v=191d9398"></script>
-<script src="web/grille.js?v=84da789e"></script>
+<script src="web/grille.js?v=8754057b"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
 <script src="web/telephones.js?v=5264b0e0"></script>
-<script src="web/aide.js?v=1ac565ff"></script>
+<script src="web/aide.js?v=c17f891b"></script>
 <script>
 const $ = id => document.getElementById(id);
 let occupe = false;
@@ -604,6 +604,10 @@ async function afficher(rep, entendu, qui = null, suite = false, muet = false) {
     if (cible) r.scrollTop = Math.max(0, cible.getBoundingClientRect().top - r.getBoundingClientRect().top - 10);
   }
 
+  if (rep.type === "narration" && !muet && effetsSimples(rep)) {
+    Partie.d.noteMJ = [Partie.d.noteMJ, `Déjà fait et montré aux joueurs, ne le raconte pas de nouveau : ${rep.resultatsCombat.join(" ; ")}`].filter(Boolean).join(" ");
+    rep.resultatsCombat = null; Partie.sauver();
+  }
   if (rep.type === "narration") {
     $("carteVide").hidden = true;
     // Tour des ennemis en attente de « Continuer » : ni « À toi… » ni portées avant le clic
@@ -757,7 +761,9 @@ const pauseNecessaire = () => pauseMonstres() || protectionsEnAttente().length >
 let resultatsAffiches = [], envoiBloque = false;
 function htmlLigneDe(x) {
   const cache = /⟦PROTECTION \d+⟧/.test(x) && typeof Combat.texteProtections === "function" && /⟦/.test(Combat.texteProtections(x));
-  const t = typeof Combat.texteProtections === "function" ? Combat.texteProtections(x, true) : String(x);
+  // (les consignes au MJ, « [ACTION] Lila | Éteindre le feu », « n'écris ni [JS]… », ne sont pas pour les joueurs)
+  const t = (typeof Combat.texteProtections === "function" ? Combat.texteProtections(x, true) : String(x))
+    .replace(/\s*\([^()]*\[[A-Z_]{2,}\][^()]*\)/g, "").replace(/\s*:?\s*n'écris (?:ni|pas)[^;]*/g, "").replace(/(^|[.;:])[^.;:]*\[[A-Z_]{2,}\][^.;]*/g, "$1");
   if (cache) return `<div class="ligne-de cache">${echapper(t)} : 🎲 <b>?</b></div>`;
   if (/^INITIATIVE : /.test(t)) return `<div class="ligne-de">⚡ ${echapper(t.replace(/ Fais-[\s\S]*$/, ""))}</div>`;
   const m = t.match(/^(.*?) a déjà (?:fait \d+ attaques?|utilisé son action) ce tour.*IMPOSSIBLE/);
@@ -769,6 +775,25 @@ function htmlLigneDe(x) {
   return `<div class="ligne-de ${cls}">${h}</div>`;
 }
 // Réactions des personnages touchés (Bouclier, Esquive instinctive, Parade de projectiles, Représailles infernales)
+// Coup de monstre lancé pendant que la table regarde déjà des résultats : ajouté au panneau, avec les réactions possibles
+function montrerCoup(texte) {
+  const r = $("recit"); let p = [...r.querySelectorAll(".resultats-combat")].find(e => !e.closest(".precedent"));
+  if (!p) { p = document.createElement("div"); p.className = "resultats-combat tour-ennemi"; p.innerHTML = `<div class="titre">🎲 Dés lancés par la table</div><div class="lignes-res"></div>`; (r.querySelector("h1") || r.firstChild)?.after(p); resultatsAffiches = []; }
+  (resultatsAffiches ||= []).push(texte);
+  (p.querySelector(".lignes-res") || p).insertAdjacentHTML("beforeend", htmlLigneDe(texte));
+  Partie.d.resultatsEnAttente = [Partie.d.resultatsEnAttente, texte].filter(Boolean).join(" ; ");
+  Journal.ajouter?.(`⚙️ ${Combat.texteProtections ? Combat.texteProtections(texte, true) : texte}`);
+  afficherReactions();
+}
+// Soin, protection, esquive, transformation… sans rien d'incertain : le résultat est affiché, le joueur continue son tour tout de suite
+// (avant, il fallait « Continuer » et attendre 10 à 15 s que le MJ raconte la même chose une seconde fois)
+function effetsSimples(rep) {
+  const l = rep.resultatsCombat || [], tour = rep.aides?.tour || "";
+  if (!l.length || rep.attendJets || !Combat.vivants().length || !pjActifs().some(n => memeNom(n, tour))) return false;
+  const doute = /IMPOSSIBLE|INITIATIVE|RAT[ÉE]|RÉUSSI|TOUCHÉ|sauvegarde de|dégâts →|hors de combat|INCONSCIENT|MEURT|ne peut|n'a pas|n'a plus|ne connaît|aucun effet|effet à appliquer|attaque [A-Z]|introuvable|ignoré/;
+  const simple = /récupère \d+ PV|: \d+ → \d+\b|1d4 à leurs jets|trois doubles entourent|Esprits gardiens : pendant le sort|esquive jusqu'au début|avantage à sa prochaine attaque|déplacement doublé|ne provoquent pas d'attaque|se tient prêt|prend la forme|reprend sa forme|est marqué par|déplace .* sur|PV temporaires|étouffe les flammes|^fin de « /;
+  return l.every(x => simple.test(x) && !doute.test(x.replace(/tour fait une sauvegarde de \S+ DD \d+ \([^)]*\)/, "").replace(/jets d'attaque et de sauvegarde/, "").replace(/aux sauvegardes de Dextérité/, "")));
+}
 function afficherReactions() {
   const r = $("recit");
   r.querySelector(".reactions-pj")?.remove();
@@ -1655,6 +1680,11 @@ async function lancerJetGuide(i) {
     afficherGroupe(); afficherEnnemis();
     // Dégâts subis pendant une concentration : la sauvegarde de Constitution s'ajoute tout de suite
     if (res.verdict.degatsSubis) { const jc = Combat.jetConcentration(f, res.verdict.degatsSubis); if (jc) guide.jets.push(jc); }
+    // Jeté à terre par une charge ou un bond : l'attaque bonus du monstre part toute seule
+    if (j.effet.charge && res.verdict.bon === false) {
+      const b = Combat.attaqueBonus(Combat.trouver(j.effet.charge), f);
+      if (b) { montrerCoup(b.texte); guide.jets.push(...(b.jets || [])); afficherGroupe(); }
+    }
   } else if (ennemi && type === "degats" && Partie.d.touchesEnAttente?.[cle] === 0) {
     // Dégâts demandés pour une attaque qui a raté (ou était impossible) : aucun effet
     res.verdict = { bon: false, texte: "Aucun dégât", pourMJ: `AUCUN DÉGÂT : l'attaque de ${j.perso} n'a pas touché, ce jet de dégâts est sans effet` };
@@ -1666,9 +1696,12 @@ async function lancerJetGuide(i) {
     const calcArme = !j.typeDegats && fArme && !Combat.sort(j.nom.replace(/^d[ée]g[âa]ts\s*(de|d'|—|-)?\s*/i, "").trim()) ? calculerAttaque(fArme, j.nom) : null;
     const typeDegats = j.typeDegats || (j.nom.match(/\b(feu|froid|foudre|tonnerre|acide|poison|nécrotiques?|radiants?|force|psychiques?|contondants?|perforants?|tranchants?)\b/i) || [])[1] || calcArme?.type || "";
     const magiqueArme = calcArme && /\+\s*\d/.test((fArme.inventaire || []).find(o => sansAccents(o).includes(sansAccents(calcArme.arme || "#"))) || "");
+    if (calcArme?.arme === "Eau bénite" && !/mort-vivant|fi[ée]lon|undead|fiend/i.test(Combat.modele(ennemi.modele)?.type || "")) { res.total = 0; notes.push("l'eau bénite ne blesse que les fiélons et les morts-vivants"); }
     Combat.coupCritique = doubler;   // un coup critique ignore la « Robustesse de la non-vie »
     let d;
     try { d = Combat.degats(ennemi.nom, res.total, typeDegats, /magique/i.test(j.nom) || magiqueArme); } finally { Combat.coupCritique = false; }
+    // Feu grégeois : la cible brûle ; eau bénite : seulement les fiélons et les morts-vivants
+    if (d && calcArme?.arme === "Feu grégeois" && ennemi.pv > 0) d.texte += ` ; ${Combat.enflammer(ennemi, "1d4", 10)}`;
     if (d) { res.verdict = { bon: true, texte: d.e.pv > 0 ? `${d.e.nom} est touché${d.note}` : `${d.e.nom} est hors de combat !`, pourMJ: d.texte }; Partie.sauver(); afficherEnnemis(); }
   }
   // DD fixé par le MJ avant le jet : l'application tranche (règle maison : 20 et 1 naturels décisifs)
@@ -1694,6 +1727,15 @@ async function lancerJetGuide(i) {
       const sort = Combat.sort(j.nom.replace(/^(attaque de sort|jet d'attaque|attaque)\s*(:|de|du|avec)?\s*/i, "").trim());
       const des = sort?.attaque && sort.degats && Combat.desDuSort(sort, sort.niveau, f);
       if (des) guide.jets.push({ perso: j.perso, nom: `Dégâts de ${sort.nom}`, expr: des, cible: j.cible, typeDegats: sort.degats.type, auto: true });
+    }
+  }
+  // Attaque suivante de « je l'attaque deux fois » : après un coup raté, ou après les dégâts si la cible est encore debout
+  if (j.encore > 0 && f && ennemi && Combat.vivants().length) {
+    const suite = guide.jets.length > nAvant && guide.jets.slice(nAvant).find(x => x.auto && typeJet(x.nom) === "degats"), modele = j.attaqueDe || { nom: j.nom, expr: j.exprMJ || j.expr };
+    if (type === "attaque" && suite) { suite.encore = j.encore; suite.attaqueDe = modele; }
+    else if ((type === "attaque" && !res.verdict?.bon && !j.horsPortee || type === "degats") && ennemi.pv > 0) {
+      const tp = Combat.tourEnCours(f.nom);
+      if (!tp || (tp.attaques || 0) < Combat.attaquesPermises(f.nom)) { if (tp) tp.attaques = (tp.attaques || 0) + 1; guide.jets.push({ perso: j.perso, nom: modele.nom, expr: modele.expr, cible: j.cible, encore: j.encore - 1, attaqueDe: modele }); }
     }
   }
   Journal.ajouter(`🎲 ${j.perso} — ${j.nom} : ${res.echecAuto ? "échec automatique" : res.total}${res.verdict?.texte ? ` → ${res.verdict.texte}` : ""}`);
@@ -3472,7 +3514,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "23 décembre 2026 à 21 h 18 #12b048d5";
+const VERSION_TABLE = "23 décembre 2026 à 22 h 32 #3c4dd314";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

@@ -584,6 +584,8 @@ const AIDE = [
       <li><b>Il te reste…</b> : en combat, la TV et chaque téléphone montrent toujours ton déplacement, ton action, ton action bonus et ta réaction. Ce qui est barré est déjà utilisé.</li>
       <li><b>Sorts grisés</b> : un sort que tu ne peux pas lancer maintenant (pas préparé, plus d'emplacement, hors de portée, action déjà prise) est grisé, avec la raison.</li>
       <li><b>Mauvais chiffre ou mauvaise phrase ?</b> Sur le téléphone, « ↩️ Refaire mon dé » (pour un vrai dé) ou « ↩️ Annuler ma dernière action ». Chacun ne peut annuler que la sienne. Sur la TV, le bouton Annuler fait la même chose.</li>
+      <li><b>Fioles</b> (feu grégeois, acide, eau bénite) : « je lance ma fiole de feu grégeois sur le troll », à 6 m au plus. La cible brûle ensuite à chacun de ses tours.</li>
+      <li><b>Entravé, en feu, sangsue ?</b> Dis « je me dégage », « j'éteins le feu » ou « j'arrache la strige ». Cela prend ton action.</li>
       <li><b>Potions de soins</b> : dis « je bois une potion » ou « je fais boire une potion à Brokk ». L'application la retire du sac, lance les dés (ou te les demande) et rend les PV. Cela prend ton action.</li>
       <li><b>À toi de jouer</b> : le téléphone sonne et l'écran s'illumine. Il vibre aussi sur Android ; Safari sur iPhone ne le permet pas aux pages web. Bouton 🔔 pour couper.</li>
       <li><b>Suggestions</b> : des idées d'actions pour le personnage qui a la parole ; elles changent avec lui. OK sur l'une, ou dis « suggestion deux ». Tu restes toujours libre de faire autre chose.</li>

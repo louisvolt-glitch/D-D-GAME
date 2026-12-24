@@ -960,6 +960,9 @@ function calculerAttaque(f, nomJet, deuxMains = false) {
       detail: `${NOMS_CARACS[carac]} ${signe(m)}${maitrisee ? `, maîtrise +${maitrise}` : ", arme non maîtrisée"}${magie ? `, magique +${magie}` : ""}${archerie ? ", Archerie +2" : ""}`,
       detailDegats: `${de} de l'arme, ${seconde ? "seconde arme : sans modificateur" : `${NOMS_CARACS[carac]} ${signe(m)}`}${magie ? `, magique +${magie}` : ""}${duel ? ", Duel +2" : ""}${enRage ? `, Rage +${bonusRage(classesDeFiche(f).find(c => c.id === "barbare")?.niveau || 1)}` : ""}` };
   }
+  // Fioles lancées (action « Utiliser un objet ») : attaque improvisée à distance avec la Dextérité, sans maîtrise
+  const fiole = /feu gregeois|feu d.alchimiste/.test(t) ? ["Feu grégeois", "1d4", "feu"] : /fiole d.acide|\bacide\b/.test(t) && /fiole|flacon|lance|jet/.test(t) && !/aspersion|fleche/.test(t) ? ["Fiole d'acide", "2d6", "acide"] : /eau benite/.test(t) ? ["Eau bénite", "2d6", "radiants"] : null;
+  if (fiole) return { arme: fiole[0], fiole: true, type: fiole[2], distance: true, attaque: mod("DEX"), degats: fiole[1], de: fiole[1], detail: `arme improvisée : ${NOMS_CARACS.DEX} ${signe(mod("DEX"))}`, detailDegats: `${fiole[1]} de la fiole` };
   // Mains nues : arts martiaux du moine (Dextérité possible, dé d'arts martiaux), sinon 1 + Force
   if (/mains nues|\bpoing|coup de pied|deluge de coups|frappe a mains/.test(t)) {
     const moine = classesDeFiche(f).find(c => c.id === "moine");
