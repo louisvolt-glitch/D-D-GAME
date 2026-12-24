@@ -880,6 +880,12 @@ Object.assign(Combat, {
     e.suiteDuTour = e.dernierTour != null && e.tourActe === (Partie.d.tourActe || 0) && peutAgir;
     if (e.suiteDuTour) return lignes;
     e.dernierTour = Partie.d.tours; e.attaquesCeTour = 0; e.actionsCeTour = 0; e.bonusCeTour = 0; e.sortNiveauCeTour = 0; e.sortCeTour = 0; e.tourActe = Partie.d.tourActe || 0;
+    // À terre : il se relève en commençant son tour, pour la moitié de son déplacement (il restait au sol tout le combat, tous l'attaquaient avec avantage)
+    if (e.pv > 0 && (e.etats || []).some(x => /^a terre/.test(sansAccentsC(x))) && !(e.etats || []).some(x => /entrav|agripp|empoign|paralys|etourdi|petrifi|inconscient|endormi|neutralis/.test(sansAccentsC(x)))) {
+      e.etats = e.etats.filter(x => !/^a terre/.test(sansAccentsC(x)));
+      const v = Grille.vitesse?.(e.nom) || 0, k = sansAccentsC(e.nom), B = (Partie.d.mouvements ||= {}); if (v) B[k] = (B[k] || 0) + v / 2;
+      lignes.push(`${e.nom} se relève (moitié de son déplacement)`);
+    }
     // Vampire au soleil : 20 dégâts radiants au début de son tour
     if (e.pv > 0 && this.trait(m, /^(hypersensibilite au soleil|sunlight hypersensitivity)/) && this.auSoleil(e)) { const r = this.degats(e.nom, 20, "radiants"); if (r) lignes.push(`le soleil brûle ${e.nom} : ${r.texte}`); }
     // Régénération (troll, vampire, oni) au début de son tour
@@ -1583,13 +1589,19 @@ Object.assign(Combat, {
     // Marque du chasseur / Maléfice déjà actifs : on DÉPLACE la marque sur une nouvelle cible (action bonus, sans emplacement)
     if (s && /^(marque du chasseur|malefice)$/.test(sansAccentsC(s.nom)) && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`))) {
       const cible = this.trouver(String(ciblesTxt || "").split(/[,;&]| et /)[0]?.trim() || "");
-      if (cible && cible.nom !== f.marque?.cible) {
+      // … seulement si l'ancienne cible est tombée ; sinon c'est un nouveau lancement (nouvel emplacement, règle officielle)
+      const vieille = this.trouver(f.marque?.cible || "");
+      if (cible && cible.nom !== f.marque?.cible && !(vieille && vieille.pv > 0)) {
+        if (!this.utiliserAction(f.nom, "bonus")) return { texte: `${f.nom} a déjà utilisé son action bonus ce tour : déplacer ${s.nom} sur ${cible.nom} est IMPOSSIBLE maintenant.` };
         f.marque = { sort: s.nom, cible: cible.nom };
         return { texte: `${f.nom} déplace ${s.nom} sur ${cible.nom} (action bonus, aucun emplacement dépensé) : +1d6 dégâts à chacun de ses coups sur ${cible.nom}.` };
       }
     }
     // Sort lancé par une réaction (bouclier, contresort…) : une seule réaction par round
     const enReaction = /reaction/.test(sansAccentsC(s?.temps || ""));
+    // « Je lance Bouclier » à son propre tour : ces sorts répondent à un événement, l'application les propose au bon moment
+    if (enReaction && /^(bouclier|contresort|represailles infernales)$/.test(sansAccentsC(s.nom)) && this.tourEnCours(f.nom) && !this.tourEnCours(f.nom).fini && (Partie.d.derniereAction || "").startsWith(sansAccentsG(f.nom) + " :") && (Partie.d.derniereAction || "").includes(sansAccentsC(s.nom)))
+      return { texte: `${s.nom} est une réaction : ${f.nom} ne peut pas le lancer d'avance à son tour. L'application le proposera ${/contresort/.test(sansAccentsC(s.nom)) ? "quand un ennemi lancera un sort" : "quand une attaque le touchera"}. Aucun emplacement ni action dépensés.` };
     if (enReaction && this.reactionUtilisee(f.nom)) return { texte: `${f.nom} a déjà utilisé sa réaction ce round : ${s.nom} est IMPOSSIBLE. Aucun emplacement dépensé.` };
     // Zone placée du doigt par le joueur : l'application connaît exactement ceux qu'elle touche (portée et murs déjà vérifiés)
     const zt = Partie.d.zoneTel, zonePlacee = !!(s && zt && zt.nom === f.nom && zt.sort === s.nom && zt.round === (Partie.d.round || 0) && zt.combat === (Partie.d.combatNo || 0));
@@ -1615,11 +1627,26 @@ Object.assign(Combat, {
       const z = this.placerZone(f, s, (ciblesTxt || "").split(/[,;&]| et /).map(x => x.trim()).filter(Boolean));
       if (z) { ciblesTxt = z.cibles.join(", "); noteCibles += z.note; }
     }
+    // Plus d'emplacement assez haut : refusé AVANT de dépenser l'action (elle était perdue pour rien)
+    const dejaActif = s && s.concentration && /^(appel de la foudre|rayon de lune|trait ensorcele)$/.test(sansAccentsC(s.nom)) && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`));
+    if (niveauSort > 0 && !dejaActif && !(/rituel/i.test(option || "") && s?.rituel)) {
+      const e = this.lireEmplacements(f), voulu = Math.max(niveauSort, parseInt(nivTxt, 10) || niveauSort);
+      if (Object.keys(e.niveaux).length + (e.pacte ? 1 : 0) > 0 && !(e.pacte && e.pacte.reste > 0 && e.pacte.niveau >= niveauSort) && !Object.keys(e.niveaux).some(n => +n >= voulu && e.niveaux[n].reste > 0))
+        return { texte: `${f.nom} n'a plus d'emplacement de sort de niveau ${voulu} ou plus : ${s ? s.nom : nomSortDemande} est IMPOSSIBLE (${f.emplacements}). Son action n'est pas dépensée.` };
+    }
     if (enReaction) this.utiliserReaction(f.nom);
     else {
-      const bonusSort = /bonus/.test(sansAccentsC(s?.temps || "")) || this.accelere === f.nom, longSort = /minute|heure/.test(sansAccentsC(s?.temps || ""));
+      const bonusSort = /bonus/.test(sansAccentsC(s?.temps || "")) || this.accelere === f.nom, longSort = /minute|heure/.test(sansAccentsC(s?.temps || "")) && !/^1 action/.test(sansAccentsC(s?.temps || ""))   /* Croissance végétale : « 1 action ou 8 heures » */;
+      // Incantation d'une minute ou plus : dix rounds de suite sans rien faire d'autre, donc pas en plein combat
+      if (longSort && this.vivants().length && this.tourEnCours(f.nom))
+        return { texte: `${s.nom} demande ${s.temps} d'incantation : IMPOSSIBLE en plein combat (${f.nom} devrait y passer toutes ses actions). Aucun emplacement ni action dépensés : il peut faire autre chose.` };
+      // Un sort en action bonus : l'autre sort du même tour ne peut être qu'un tour de magie (règle déjà appliquée aux monstres)
+      const tp = this.tourEnCours(f.nom);
+      if (tp && !longSort && !dejaActif && (bonusSort ? tp.sortNiveau && !tp.bonus : tp.sortBonus && niveauSort > 0))
+        return { texte: `${f.nom} a déjà lancé ${bonusSort ? tp.sortNiveau : tp.sortBonus} ce tour : avec un sort en action bonus, l'autre sort du tour ne peut être qu'un tour de magie. ${s ? s.nom : nomSortDemande} est IMPOSSIBLE ce tour-ci (aucun emplacement dépensé, son ${bonusSort ? "action bonus" : "action"} lui reste).` };
       if (!longSort && !this.utiliserAction(f.nom, bonusSort ? "bonus" : "action"))
         return { texte: `${f.nom} a déjà utilisé son ${bonusSort ? "action bonus" : "action"} ce tour : ${s ? s.nom : nomSortDemande} est IMPOSSIBLE maintenant (aucun emplacement dépensé). Il peut encore se déplacer${bonusSort ? " ou agir" : " ou utiliser son action bonus"}.` };
+      if (tp && !longSort) { if (bonusSort) tp.sortBonus = s ? s.nom : nomSortDemande; else if (niveauSort > 0 && !dejaActif) tp.sortNiveau = s ? s.nom : nomSortDemande; }
     }
     // Emplacement de sort (rituel : aucun, mais 10 minutes de plus)
     let niv = niveauSort;
@@ -1708,6 +1735,15 @@ Object.assign(Combat, {
           if (!r.reussi && e.pv > 0 && /^moquerie cruelle$/.test(sansAccentsC(s.nom))) {
             const etatM = "Moquerie cruelle (désavantage à sa prochaine attaque)"; this.poserEtat(e, etatM); this.ajouterEffet({ cible: e.nom, etat: etatM, lanceur: f.nom, sort: s.nom, fin: { quand: "fin", de: e.nom } });
             lignes.push(`${e.nom} aura le désavantage à sa prochaine attaque (compté par l'application)`);
+          }
+          // Murmures dissonants : l'ennemi fuit aussitôt avec sa réaction ; Vague tonnante : repoussé de 3 m. L'application déplace le pion.
+          if (!r.reussi && e.pv > 0 && /^murmures dissonants$/.test(sansAccentsC(s.nom)) && !this.reactionUtilisee(e.nom)) {
+            const fu = Grille.fuirDe?.(e.nom, f.nom);
+            if (fu) { this.utiliserReaction(e.nom); lignes.push(`${e.nom} s'enfuit de ${metresTexte(fu.m)} loin de ${f.nom} avec sa réaction (pion déjà déplacé)`); jets.push(...fu.jets); }
+          }
+          if (!r.reussi && e.pv > 0 && /^vague tonnante$/.test(sansAccentsC(s.nom))) {
+            const k = [1, 2].filter(() => Grille.pousser(e.nom, f.nom)).length;
+            if (k) lignes.push(`${e.nom} est repoussé de ${metresTexte(k * 1.5)} (pion déjà déplacé, sans attaque d'opportunité)`);
           }
           const etat = !r.reussi && this.etatDuSort(s);
           if (etat && this.immuniseEtat(e, etat)) lignes.push(`${e.nom} est immunisé contre cet état (${etat.toLowerCase()}) : aucun effet`);

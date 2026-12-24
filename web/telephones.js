@@ -238,7 +238,7 @@ const Telephones = {
     if (T) {
       const i = q => q.r * T.cols + q.c, occupees = new Set(cellules.map(i)), nage = Grille.typeCase(T, A.c, A.r) === "e";
       vis = Grille.visibles(carte, positions);
-      if (reste > 0) for (const [k, cout] of Grille.accessibles(T, A, reste, new Set(cellules.filter(q => q.e).map(i)))) {
+      if (reste > 0) for (const [k, cout] of Grille.atteignables(T, A, reste, new Set(cellules.filter(q => q.e).map(i)))) {
         const c = k % T.cols, r = (k / T.cols) | 0;
         if ((c === A.c && r === A.r) || occupees.has(k) || !Grille.caseLibre(T, carte, c, r) || (!nage && Grille.typeCase(T, c, r) === "e") || (Grille.brumeActive() && vis && !vis.vu.has(k) && !vis.deja[k])) continue;
         res.push({ c, r, m: Math.round(cout * 10) / 10 });
@@ -279,7 +279,9 @@ const Telephones = {
     const pos = v.positions.map(p => ({ ...p })), moi = Grille.pion(nom, pos), notes = [], etages = [];
     Object.assign(moi, Grille.centreDe(c, r, v.carte)); delete moi.decale; delete moi.ordre;
     Combat.viderCoups();
-    const res = Grille.deplacer(v.carte, pos, this.desengage(nom) ? `${nom} se désengage` : "", "", notes, etages);
+    // (« depTel » mis de côté : après un Désengagement, le deuxième bout de déplacement était annulé par la règle « le MJ ne remet pas ce pion ailleurs »)
+    const dt = Partie.d.depTel; Partie.d.depTel = null; Grille._doigt = true;
+    let res; try { res = Grille.deplacer(v.carte, pos, this.desengage(nom) ? `${nom} se désengage` : "", "", notes, etages); } finally { Partie.d.depTel = dt; Grille._doigt = false; }
     const fait = Math.max(0, v.reste - Grille.resteDeplacement(nom)), d = Partie.d;
     d.depTel = { nom, round: d.round || 0, combat: d.combatNo || 0, m: (d.depTel?.nom === nom && d.depTel.round === (d.round || 0) && d.depTel.combat === (d.combatNo || 0) ? d.depTel.m : 0) + fait };
     if (d.dernier) { d.dernier.nomCarte = res.nomCarte; d.dernier.positions = res.positions; }
@@ -530,7 +532,7 @@ const Telephones = {
       const nom = nomSort(x), k = cle(x), s = Combat.sort(nom); if (vus.has(k)) continue; vus.add(k);
       const tour = /toujours prepare|tour de magie/i.test(sansAccentsC(String(x))), v = s ? s.niveau : /tour de magie/i.test(sansAccentsC(String(x))) ? 0 : 1, tps = sansAccentsC(s?.temps || ""), actif = !!s && (f.etats || []).some(y => sansAccentsC(y) === sansAccentsC(`Concentration : ${s.nom}`));
       const max = s ? Grille.metresSort(s.portee) : null;
-      sorts.push({ n: nom, v, t: /reaction/.test(tps) ? "r" : /minute|heure/.test(tps) ? "l" : /bonus/.test(tps) ? "b" : "a", ...(max != null ? { p: max } : {}), ...(s && /personnelle/i.test(s.portee) ? { z: 1 } : {}), ...(s && (s.attaque || s.sauvegarde || s.degats) ? { o: 1 } : {}),
+      sorts.push({ n: nom, v, t: /reaction/.test(tps) ? "r" : /minute|heure/.test(tps) && !/^1 action/.test(tps) ? "l" : /bonus/.test(tps) ? "b" : "a", ...(max != null ? { p: max } : {}), ...(s && /personnelle/i.test(s.portee) ? { z: 1 } : {}), ...(s && (s.attaque || s.sauvegarde || s.degats) ? { o: 1 } : {}),
         ...(v > 0 && prepares && !tour && !prepares.includes(k) ? { np: 1 } : {}), ...(s?.rituel ? { r: 1 } : {}), ...(s?.concentration ? { c: 1 } : {}), ...(s && s.nom !== nom ? { a: s.nom } : {}), ...(s && this.zoneDe(s) ? { zg: this.zoneDe(s) } : {}),
         // Déjà actif : on le réutilise sans emplacement
         ...(actif && /^(marque du chasseur|malefice|appel de la foudre|rayon de lune|trait ensorcele)$/.test(sansAccentsC(s.nom)) ? { sans: 1 } : {}) });

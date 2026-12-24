@@ -547,6 +547,35 @@ const Grille = {
     return positions.filter(p => p.nom !== nom && (estPJ ? Combat.trouver(p.nom)?.pv > 0 : ficheParNom(Partie.d.fiches || [], p.nom)?.pv > 0));
   },
 
+  // Cases des ennemis qui barrent le passage : on ne traverse pas la case d'une créature hostile, sauf si elle a deux tailles
+  // d'écart, si l'on vole, si l'on est incorporel, ou si le joueur tente une acrobatie. Un ennemi qui bouge en même temps ne barre rien.
+  tailleDe(nom) {
+    const f = ficheParNom(Partie.d.fiches || [], nom); if (f) return /halfelin|gnome/.test(sansAccentsG(f.race || f.peuple || "")) ? 1 : 2;
+    const e = Combat.trouver(nom), m = e && Combat.modele(e.modele), t = (String(m?.type || "").match(/de taille (TP|TG|Gig|G|P|M)/i) || [])[1];
+    return { TP: 0, P: 1, M: 2, G: 3, TG: 4, GIG: 5 }[String(t || "M").toUpperCase()] ?? 2;
+  },
+  bloqueurs(nom, T, carte, anciens, positions, phrase = "") {
+    const s = new Set(), f = ficheParNom(Partie.d.fiches || [], nom), act = Partie.d.derniereAction || "";
+    if (!T || !Combat.vivants().length || /\b(acrobat|roul|saut|bondi|vole|glisse|faufil|plonge|telep|travers|entre les jambes)/.test(phrase + " " + (f && act.startsWith(sansAccentsG(f.nom) + " :") ? act : ""))) return s;
+    const m = !f && Combat.modele(Combat.trouver(nom)?.modele); if (m && (/\bvol\b/.test(sansAccentsG(m.vitesse || "")) || /incorporel/.test(sansAccentsG(JSON.stringify(m.traits || m))))) return s;
+    const t = this.tailleDe(nom), petit = f && /halfelin/.test(sansAccentsG(f.race || f.peuple || ""));
+    for (const h of this.hostiles(nom, anciens)) {
+      if (!Number.isFinite(h.x)) continue;
+      const th = this.tailleDe(h.nom); if (Math.abs(th - t) >= 2 || (petit && th > t)) continue;
+      const a = this.celluleDe(h, carte), q = this.pion(h.nom, positions), b = q && !q.ordre && Number.isFinite(q.x) ? this.celluleDe(q, carte) : q?.ordre && !q.ordre.reste ? null : a;
+      if (b && b.c === a.c && b.r === a.r) s.add(a.r * T.cols + a.c);
+    }
+    return s;
+  },
+  // Téléportation (Pas brumeux, Porte dimensionnelle…) : ni chemin, ni vitesse, ni attaque d'opportunité. Portée en mètres, ou 0
+  teleporte(nom, phrase) {
+    if (this._doigt || !Combat.vivants().length) return 0;
+    const f = ficheParNom(Partie.d.fiches || [], nom), act = Partie.d.derniereAction || "", re = /\b(pas brumeux|foulee brumeuse|teleporte\w*|porte dimensionnelle)\b/;
+    const m = f ? act.startsWith(sansAccentsG(f.nom) + " :") && act.match(re) : String(phrase).match(re);
+    if (!m || (f && Partie.d.teleFait === `${f.nom}|${Partie.d.noAction || 0}`)) return 0;
+    return m[1] === "porte dimensionnelle" ? 150 : 9;
+  },
+
   // Nouvelles positions envoyées par le MJ : déplacements limités à la vitesse, cases alignées, attaques d'opportunité
   deplacer(nomCarte, positions, texte, tourDe, notes, etages = []) {
     positions = this.garderEtages(nomCarte, positions, etages, texte);
@@ -594,6 +623,18 @@ const Grille = {
         if (e && e.pv <= 0) continue;
         if (e && ennemisCites.has(e) && !ficheParNom(Partie.d.fiches || [], q.nom)) continue;   // ancien double du même monstre
         positions.push({ ...q });
+      }
+    }
+    // Hors combat aussi, un PERSONNAGE oublié par le MJ garde son pion : à sa place sur la même carte (ou à son étage),
+    // près du groupe quand toute la scène change de lieu, sauf si le récit dit qu'il reste en arrière
+    else if (avant.positions?.length && !Combat.vivants().length && positions.some(p => this.estPJ(p))) {
+      const cites = new Set(positions.map(p => sansAccentsG(p.nom))), tt = sansAccentsG(texte || "");
+      const oublies = avant.positions.filter(q => { const f = ficheParNom(Partie.d.fiches || [], q.nom); return f && !cites.has(sansAccentsG(q.nom)) && !cites.has(sansAccentsG(f.nom)) && !(f.etats || []).some(e => /^mort/i.test(e)); });
+      if (avant.nom === nomCarte) for (const q of oublies) positions.push({ ...q });
+      else if (oublies.length && this.memeLieu(avant.nom, nomCarte)) { const A = this.ailleurs(); A[avant.nom] = [...(A[avant.nom] || []).filter(q => !oublies.some(o => o.nom === q.nom)), ...oublies.map(q => ({ ...q }))]; }
+      else for (const q of oublies) {
+        if (new RegExp(`${sansAccentsG(q.nom).split(" ")[0]}[^.!?]{0,80}\\b(reste|attend|demeure|garde|refuse|est (retenu|captur|prisonni))`).test(tt)) continue;
+        positions.push({ nom: q.nom, type: "pj", ordre: { contact: positions.find(p => this.estPJ(p)).nom } });
       }
     }
     // Positions décrites par des mots (zone=A14, contact=Gobelin 2, vers=…, porte=…) : l'application choisit la case
@@ -654,8 +695,26 @@ const Grille = {
       const A = this.celluleDe(ancien, nomCarte), B = this.celluleDe(p, nomCarte);
       if (A.c === B.c && A.r === B.r) continue;
       // Chemin réel : contourne les murs, passe les portes non verrouillées, terrain difficile ×2
-      const ch = T ? this.chemin(T, A, B, phrase) : null;
+      const tele = enCombat && T ? this.teleporte(p.nom, phrase) : 0;
+      if (tele) {
+        const dist = q => Math.max(Math.abs(q.c - A.c), Math.abs(q.r - A.r)) * CASE;
+        if (dist(B) > tele + 0.01) {
+          const prises = new Set(positions.filter(q => q !== p && Number.isFinite(q.x)).map(q => { const x = this.celluleDe(q, nomCarte); return x.r * T.cols + x.c; })), n = Math.floor(tele / CASE);
+          let but = null;
+          for (let c = A.c - n; c <= A.c + n; c++) for (let r = A.r - n; r <= A.r + n; r++) if (this.caseLibre(T, nomCarte, c, r) && !prises.has(r * T.cols + c)) { const e = Math.hypot(c - B.c, r - B.r); if (!but || e < but.e) but = { c, r, e }; }
+          if (but) Object.assign(p, this.centreDe(but.c, but.r, nomCarte));
+          notes.push(`${p.nom} se téléporte de ${metresTexte(tele)} au plus`);
+        }
+        const fp = ficheParNom(Partie.d.fiches || [], p.nom); if (fp) Partie.d.teleFait = `${fp.nom}|${Partie.d.noAction || 0}`;
+        continue;
+      }
+      const barrage = enCombat && T ? this.bloqueurs(p.nom, T, nomCarte, avant.positions, positions, phrase) : null;
+      this._evite = barrage?.size ? barrage : null;
+      let ch = null; try { ch = T ? this.chemin(T, A, B, phrase) : null; } finally { this._evite = null; }
       let cases = ch ? ch.cases : null;
+      // Barré par un ennemi : il avance par le chemin normal et s'arrête devant celui qui bloque
+      const direct = ch && !ch.atteint && barrage?.size ? this.chemin(T, A, B, phrase) : null, barre = !!direct?.atteint;
+      if (barre) { const i = direct.cases.findIndex(q => barrage.has(q.r * T.cols + q.c)); cases = i > 0 ? direct.cases.slice(0, i) : direct.cases.slice(0, 1); }
       // Personnage emmené de force (capturé, ligoté, jeté dans une cellule…) hors combat : il ne marche pas, on le pose où dit le MJ
       const emmene = ch && !ch.atteint && !enCombat && this.estPJ(p) && (/\b(ligot|captur|prisonni|enferm|enchain|emprisonn|transport|traine|emmene|jete|jetes|hisse|portes? par|porte jusqu)/.test(t)
         || (ficheParNom(Partie.d.fiches || [], p.nom)?.etats || []).some(e => /^(stable|inconscient|ligote|entrave)/i.test(e)));
@@ -664,7 +723,7 @@ const Grille = {
         // Arrêt au plus près, mais pas sur la case d'un autre pion (sinon tout le groupe s'empile au même endroit)
         const occupees = new Set(positions.filter(q => q !== p).map(q => { const x = this.celluleDe(q, nomCarte); return x.r * T.cols + x.c; }));
         let i = cases.length - 1;
-        while (i > 0 && occupees.has(cases[i].r * T.cols + cases[i].c)) i--;
+        while (i > 0 && (occupees.has(cases[i].r * T.cols + cases[i].c) || !this.caseLibre(T, nomCarte, cases[i].c, cases[i].r))) i--;
         cases = cases.slice(0, i + 1);
         const der = cases[cases.length - 1];
         Object.assign(p, this.centreDe(der.c, der.r, nomCarte));
@@ -698,22 +757,41 @@ const Grille = {
             }
           }
         }
-        notes.push(`${p.nom} ne peut pas atteindre l'endroit voulu (mur, porte verrouillée, vide ou dénivelé à escalader) : arrêt au plus près${secrete ? ` — le passage se fait par « ${secrete.nom} », pas encore découverte : si le récit la fait trouver et ouvrir, écris [PORTE] ${secrete.nom} | ouverte [/PORTE]` : ""}${verrou ? ` — le chemin est barré par « ${verrou.nom} », VERROUILLÉE : ${p.nom} reste de ce côté tant qu'elle n'est pas ouverte (clé, crochetage, force…) ; quand le récit l'ouvre, écris [PORTE] ${verrou.nom} | ouverte [/PORTE]` : ""}`);
+        if (barre) notes.push(`${p.nom} ne peut pas passer : un ennemi lui barre le chemin (on ne traverse pas la case d'un ennemi) : arrêt au plus près`);
+        else notes.push(`${p.nom} ne peut pas atteindre l'endroit voulu (mur, porte verrouillée, vide ou dénivelé à escalader) : arrêt au plus près${secrete ? ` — le passage se fait par « ${secrete.nom} », pas encore découverte : si le récit la fait trouver et ouvrir, écris [PORTE] ${secrete.nom} | ouverte [/PORTE]` : ""}${verrou ? ` — le chemin est barré par « ${verrou.nom} », VERROUILLÉE : ${p.nom} reste de ce côté tant qu'elle n'est pas ouverte (clé, crochetage, force…) ; quand le récit l'ouvre, écris [PORTE] ${verrou.nom} | ouverte [/PORTE]` : ""}`);
       }
       const d = cases ? cases[cases.length - 1].cout : this.distance(ancien, p, nomCarte);
       if (!d) continue;
       let parcouru = d;
       const v = enCombat ? this.vitesse(p.nom) : null;
+      if (enCombat && this.coutRelever(p.nom) && (this._doigt || (Partie.d.derniereAction || "").startsWith(sansAccentsG(ficheParNom(Partie.d.fiches || [], p.nom)?.nom || p.nom) + " :"))) {
+        const c = this.relever(p.nom);
+        if (c) notes.push(`${p.nom} se relève (${metresTexte(c)} de son déplacement)`);
+        else { p.x = ancien.x; p.y = ancien.y; notes.push(`${p.nom} est à terre et n'a plus assez de déplacement pour se relever`); continue; }
+      }
       if (enCombat && !this.estPJ(p)) this.noterElan(p.nom, ancien, nomCarte);
       if (v != null) {
         // Foncer (action) double le déplacement
-        const fonce = /\b(fonce|foncer|se rue|court|sprint|cours)/.test(phrase) || this.aFonce(p.nom);
-        const max = v * (fonce ? 2 : 1), deja = budgets[k] || 0;
+        // … mais c'est une ACTION : « je fonce sur l'ogre et je l'attaque » ne donne pas le double déplacement ET l'attaque
+        const deja = budgets[k] || 0, ff = ficheParNom(Partie.d.fiches || [], p.nom), aF = this.aFonce(p.nom);
+        let fonce = aF || /\b(fonce|foncer|se rue|court|sprint|cours)/.test(phrase);
+        if (fonce && !aF && deja + d > v + 0.01) {
+          const act = Partie.d.derniereAction || "";
+          if (ff && Combat.tourEnCours(ff.nom)) {
+            if (act.startsWith(sansAccentsG(ff.nom) + " :") && /\b(attaqu\w*|frapp\w*|lance|tire|poignard\w*|cogne|tranche|mords?|griffe)\b/.test(act.slice(act.indexOf(" :") + 2))) fonce = false;
+            else if (Combat.utiliserAction(ff.nom)) { Partie.d.fonce = { nom: ff.nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 }; notes.push(`${ff.nom} utilise son ACTION pour Foncer (déplacement doublé)`); }
+            else fonce = false;
+          } else if (!ff && new RegExp(`\\[(?:ATTAQUE|CAPACITE)\\]\\s*${p.nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\|`, "i").test(texte)) fonce = false;
+        }
+        const max = v * (fonce ? 2 : 1);
         if (deja + d > max + 0.01) {
           const reste = Math.max(0, max - deja);
           const difficile = cases && cases.some((x, i) => i && x.cout - cases[i - 1].cout > CASE + 0.01);
           if (cases) {
             cases = cases.filter(x => x.cout <= reste + 0.01);
+            // … et pas sur la case d'un autre pion : une case plus tôt sur son chemin (sinon il était poussé au-delà de sa vitesse)
+            const prises = new Set(positions.filter(q => q !== p && Number.isFinite(q.x)).map(q => { const x = this.celluleDe(q, nomCarte); return x.r * T.cols + x.c; }));
+            while (cases.length > 1 && (prises.has(cases[cases.length - 1].r * T.cols + cases[cases.length - 1].c) || !this.caseLibre(T, nomCarte, cases[cases.length - 1].c, cases[cases.length - 1].r))) cases.pop();
             const der = cases[cases.length - 1];
             Object.assign(p, this.centreDe(der.c, der.r, nomCarte));
             parcouru = der.cout;
@@ -726,6 +804,7 @@ const Grille = {
         }
         budgets[k] = deja + parcouru;
       }
+      if (enCombat && cases) p._chemin = cases.map(x => ({ c: x.c, r: x.r }));
       // Ce qui se passe sur le trajet : portes ouvertes, pièges, chutes, et ce qu'il voit en chemin
       if (cases && T) {
         const fiche = ficheParNom(Partie.d.fiches || [], p.nom);
@@ -827,8 +906,13 @@ const Grille = {
     }
     // (un déplacement raccourci par la vitesse ou un mur peut finir sur la case d'un autre)
     if (T) this.separerPions(T, nomCarte, positions, avant.nom === nomCarte ? avant.positions || [] : []);
+    for (const p of positions) delete p._chemin;
     // Début du tour d'un personnage joueur : son déplacement repart de zéro
-    if (tourDe) delete budgets[sansAccentsG(ficheParNom(Partie.d.fiches || [], tourDe)?.nom || tourDe)];
+    if (tourDe) {
+      const kt = sansAccentsG(ficheParNom(Partie.d.fiches || [], tourDe)?.nom || tourDe), od = Partie.d.ordresDep?.[kt];
+      if (od && budgets[kt] > 0) od.fait = true;   // déplacement déjà fait : si le MJ répète sa réponse, le pion ne repart pas
+      delete budgets[kt];
+    }
     // Escaliers vers un autre étage (autre carte)
     if (T) {
       const e = this.changerEtage(nomCarte, T, positions, avant, enCombat, etages, texte);
@@ -1205,15 +1289,15 @@ Object.assign(Grille, {
     const cout = new Float32Array(n).fill(Infinity), prec = new Int32Array(n).fill(-1);
     // Poids de recherche = coût réel + détour : on évite d'ouvrir une porte fermée quand on peut la contourner
     // (le coût réel, lui, sert au budget de déplacement)
-    const poids = new Float32Array(n).fill(Infinity), DETOUR_PORTE = 4 * CASE;
+    const poids = new Float32Array(n).fill(Infinity), DETOUR_PORTE = this._doigt ? 0.01 : 4 * CASE;   // (case touchée sur le téléphone : la distance affichée est la distance comptée)
     const portesCases = new Set((T.objets || []).filter(o => o.type === "porte" && this.etatPorte(T, o) === "fermee").map(o => o.r * cols + o.c));
     // Piège connu (visible ou déjà repéré, encore actif) : on le contourne quand c'est possible, comme le ferait un joueur prudent
     const piegesCases = new Set((T.objets || []).filter(o => o.type === "piege" && this.trouve(T, o) && !T.etat?.desamorces?.includes(o.id)
-      && (o.repete || !T.etat?.declenches?.includes(o.id))).map(o => o.r * cols + o.c)), DETOUR_PIEGE = 6 * CASE;
+      && (o.repete || !T.etat?.declenches?.includes(o.id))).map(o => o.r * cols + o.c)), DETOUR_PIEGE = this._doigt ? 1000 : 6 * CASE;
     // Trou apparu pendant la partie (plancher effondré) : on peut le franchir d'un saut si le MJ le raconte
     const saute = /saute|bondit|bond\b|elan/.test(texte), trou = (c, r) => saute && !!T.etat?.vides?.includes(r * cols + c);
     const passable = (c, r) => { const t = this.typeCase(T, c, r); return (t !== "#" && t !== "L" && t !== "v") || trou(c, r); };
-    const depart = A.r * cols + A.c;
+    const depart = A.r * cols + A.c, evite = this._evite;
     if (A.c < 0 || A.r < 0 || A.c >= cols || A.r >= rows) return null;
     cout[depart] = 0; poids[depart] = 0;
     const arrivee = B.c >= 0 && B.r >= 0 && B.c < cols && B.r < rows ? B.r * cols + B.c : -1;
@@ -1236,6 +1320,7 @@ Object.assign(Grille, {
         const dh = this.hauteur(T, cc, rr) - this.hauteur(T, c, r);
         if (Math.abs(dh) > 1.5 && !grimpe && this.typeCase(T, cc, rr) !== "s" && this.typeCase(T, c, r) !== "s") continue;
         const j = rr * cols + cc;
+        if (evite && j !== arrivee && evite.has(j)) continue;                       // la case d'un ennemi ne se traverse pas
         let pas = (trou(cc, rr) ? 2 : TYPES_TERRAIN[this.typeCase(T, cc, rr)]?.cout || 1) * CASE;
         if (dh > 1.5) pas *= 2;
         let detour = (portesCases.has(j) && j !== B.r * cols + B.c ? DETOUR_PORTE : 0) + (piegesCases.has(j) && j !== B.r * cols + B.c ? DETOUR_PIEGE : 0);
@@ -1346,11 +1431,29 @@ Object.assign(Grille, {
   // Mètres de déplacement qui restent ce round (vitesse moins ce qui a déjà été parcouru)
   // Action Foncer déjà prise ce tour-ci : déplacement doublé
   aFonce(nom) { const d = Partie.d.fonce; return !!d && d.nom === nom && d.round === (Partie.d.round || 0) && d.combat === (Partie.d.combatNo || 0) && !!Combat.vivants().length; },
+  // Personnage à terre : se relever coûte la moitié de sa vitesse (compté dès qu'il bouge ou dit « je me relève »)
+  coutRelever(nom) {
+    const f = ficheParNom(Partie.d.fiches || [], nom); if (!f || !(f.pv > 0) || !(f.etats || []).some(e => /^a terre/.test(sansAccentsG(e)))) return 0;
+    return Math.floor((this.vitesse(f.nom) || 0) / 2 / CASE) * CASE;
+  },
+  relever(nom) {
+    const f = ficheParNom(Partie.d.fiches || [], nom), c = this.coutRelever(nom), k = sansAccentsG(f?.nom || nom), v = (this.vitesse(nom) || 0) * (this.aFonce(nom) ? 2 : 1);
+    if (Partie.d.mouvementsRound !== (Partie.d.round || 0)) { Partie.d.mouvements = {}; Partie.d.mouvementsRound = Partie.d.round || 0; }
+    const M = (Partie.d.mouvements ||= {}); if (!c || (M[k] || 0) + c > v + 0.01) return false;
+    M[k] = (M[k] || 0) + c; f.etats = f.etats.filter(e => !/^a terre/.test(sansAccentsG(e))); return c;
+  },
   resteDeplacement(nom) {
     const v0 = this.vitesse(nom), v = v0 == null ? null : v0 * (this.aFonce(nom) ? 2 : 1);
     if (v == null) return 0;
     const deja = Partie.d.mouvementsRound === (Partie.d.round || 0) ? (Partie.d.mouvements || {})[sansAccentsG(nom)] || 0 : 0;
-    return Math.max(0, v - deja);
+    return Math.max(0, v - deja - this.coutRelever(nom));
+  },
+  // Surbrillance (TV et téléphone) : les pièges déjà repérés sont contournés ; la distance affichée est celle du détour
+  atteignables(T, A, max, bloquees = new Set()) {
+    const pieges = (T.objets || []).filter(o => o.type === "piege" && this.trouve(T, o) && !T.etat?.desamorces?.includes(o.id) && (o.repete || !T.etat?.declenches?.includes(o.id))).map(o => o.r * T.cols + o.c);
+    const tout = this.accessibles(T, A, max, bloquees); if (!pieges.length) return tout;
+    for (const [k, v] of this.accessibles(T, A, max, new Set([...bloquees, ...pieges]))) tout.set(k, v);
+    return tout;
   },
   // Cases atteignables depuis A avec max mètres (mêmes règles que chemin(), sans escalade) : Map indice → coût
   accessibles(T, A, max, bloquees = new Set()) {
@@ -1421,7 +1524,7 @@ Object.assign(Grille, {
     if (reste > 0) {
       if (T) {
         const bloquees = new Set(ennemis.map(x => { const q = this.celluleDe(x.p, nom); return q.r * T.cols + q.c; }));
-        cases = this.accessibles(T, A, reste, bloquees);
+        cases = this.atteignables(T, A, reste, bloquees);
         const occupees = new Set(positions.filter(p => p !== moi).map(p => { const q = this.celluleDe(p, nom); return q.r * T.cols + q.c; }));
         // Ni case occupée, ni eau profonde (sauf s'il nage déjà), ni case encore dans le brouillard
         const nage = this.typeCase(T, A.c, A.r) === "e", brume = vis && vis.T === T && this.brumeActive();
@@ -1670,6 +1773,9 @@ Object.assign(Grille, {
     const occ = new Set();
     for (const p of positions.filter(p => !partage(p) && Number.isFinite(p.x)).sort((a, b) => immobile(a) - immobile(b) || (this.estPJ(b) ? 1 : 0) - (this.estPJ(a) ? 1 : 0))) {
       if (!occ.has(cle(p))) { occ.add(cle(p)); continue; }
+      // Deux pions arrivent sur la même case en combat : le second s'arrête un peu plus tôt sur son chemin
+      const avantC = [...(p._chemin || [])].reverse().find(q => !occ.has(q.r * T.cols + q.c) && this.caseLibre(T, carte, q.c, q.r));
+      if (avantC) { Object.assign(p, this.centreDe(avantC.c, avantC.r, carte)); occ.add(cle(p)); continue; }
       const d = this.celluleDe(p, carte), vus = new Set([cle(p)]), file = [{ ...d, n: 0 }];
       let but = null;
       const brut = { ...d };
@@ -1704,20 +1810,25 @@ Object.assign(Grille, {
     if (E[k]?.round !== round || E[k]?.combat !== combat || E[k]?.carte !== carte) E[k] = { round, combat, carte, x: p.x, y: p.y };
     E[k].tour = Partie.d.tours || 0;
   },
-  approcher(nomE, nomF) {
+  // (essai : vérifie seulement si c'est possible, sans rien déplacer)
+  approcher(nomE, nomF, essai = false) {
     const { nom: carte, positions } = this.carte(), T = this.aDisposition(carte) ? this.terrain(carte) : null;
     const p = T && this.pion(nomE, positions || []), q = T && this.pion(nomF, positions || []);
     if (!p || !q) return null;
     // S'il quittait l'allonge d'un autre personnage, il y aurait une attaque d'opportunité : on laisse le MJ décider
     const A = this.celluleDe(p, carte), occ = new Set(positions.filter(x => x !== p).map(x => { const c = this.celluleDe(x, carte); return c.r * T.cols + c.c; }));
-    const but = this.contactAccessible(T, carte, this.celluleDe(q, carte), occ, A) || this.caseAuContact(T, carte, this.celluleDe(q, carte), occ, A, false);
-    const ch = but && this.chemin(T, A, but, "");
+    const bl = this.bloqueurs(nomE, T, carte, positions, positions); this._evite = bl.size ? bl : null;
+    let but, ch; try {
+      but = this.contactAccessible(T, carte, this.celluleDe(q, carte), occ, A) || this.caseAuContact(T, carte, this.celluleDe(q, carte), occ, A, false);
+      ch = but && this.chemin(T, A, but, "");
+    } finally { this._evite = null; }
     if (!ch?.atteint) return null;
     const contact = (c, x) => { const z = this.celluleDe(x, carte); return Math.max(Math.abs(z.c - c.c), Math.abs(z.r - c.r)) <= 1; };
     const pjA = !!ficheParNom(Partie.d.fiches || [], nomE);
     if (positions.some(x => (pjA ? Combat.trouver(x.nom)?.pv > 0 && x.nom !== nomF : ficheParNom(Partie.d.fiches || [], x.nom)?.pv > 0) && contact(A, x) && !contact(but, x))) return null;
     const cout = ch.cases[ch.cases.length - 1].cout, k = sansAccentsG(p.nom), budgets = (Partie.d.mouvements ||= {});
     if ((budgets[k] || 0) + cout > (this.vitesse(nomE) || 0) + 0.01) return null;
+    if (essai) return cout;
     budgets[k] = (budgets[k] || 0) + cout;
     this.noterElan(p.nom, p, carte);
     const xy = this.centreDe(but.c, but.r, carte);
@@ -2046,6 +2157,30 @@ Object.assign(Grille, {
     }
     return mieux && { c: mieux.c, r: mieux.r };
   },
+  // Créature qui fuit avec sa réaction (Murmures dissonants) : le plus loin possible, par un vrai chemin. Les personnages quittés ont leur attaque d'opportunité.
+  fuirDe(nom, de) {
+    const { nom: carte, positions } = this.carte(), T = this.aDisposition(carte) && this.terrain(carte), p = this.pion(nom, positions || []), q = this.pion(de, positions || []);
+    if (!T || !p || !q || !Number.isFinite(p.x) || !Number.isFinite(q.x)) return null;
+    const A = this.celluleDe(p, carte), Z = this.celluleDe(q, carte), D = (x, y) => Math.max(Math.abs(x.c - y.c), Math.abs(x.r - y.r)), v = this.vitesse(nom) || 0;
+    const autres = positions.filter(x => x !== p && ((Combat.trouver(x.nom)?.pv ?? ficheParNom(Partie.d.fiches || [], x.nom)?.pv ?? 1) > 0)), occ = new Set(autres.map(x => { const z = this.celluleDe(x, carte); return z.r * T.cols + z.c; }));
+    let m = null;
+    for (const [k, cout] of this.accessibles(T, A, v, this.bloqueurs(nom, T, carte, positions, positions))) {
+      const z = { c: k % T.cols, r: (k / T.cols) | 0 }; if (occ.has(k) || !this.caseLibre(T, carte, z.c, z.r)) continue;
+      const s = D(z, Z) - cout / 100; if (D(z, Z) > D(A, Z) && (!m || s > m.s)) m = { ...z, s, cout };
+    }
+    if (!m) return null;
+    const xy = this.centreDe(m.c, m.r, carte), jets = [], reactions = (Partie.d.reactions ||= {}), round = Partie.d.round || 0;
+    for (const f of Partie.d.fiches || []) {
+      const h = this.pion(f.nom, positions), k = sansAccentsG(f.nom); if (!h || !(f.pv > 0) || reactions[k] === round || (f.etats || []).some(e => /inconscient|paralys|etourdi|neutralis|petrifi|^mort/.test(sansAccentsG(e)))) continue;
+      const hz = this.celluleDe(h, carte), al = this.allonge(f.nom); if (D(hz, A) * CASE > al + 0.01 || D(hz, m) * CASE <= al + 0.01) continue;
+      const arme = (f.inventaire || []).concat("mains nues").map(o => calculerAttaque(f, `Attaque à ${o}`)).find(c => c && !c.distance && !c.sort);
+      if (arme) { reactions[k] = round; jets.push({ perso: f.nom, nom: `Attaque d'opportunité (réaction) : ${arme.arme}`, expr: signe(arme.attaque), cible: p.nom }); }
+    }
+    for (const l of new Set([positions, Partie.d.dernier?.positions, Partie.d.carteCombat?.positions])) { const x = l && this.pion(nom, l); if (x) { Object.assign(x, xy); delete x.decale; } }
+    Partie.d.pousses = { ...(Partie.d.pousses || {}), [sansAccentsG(nom)]: Partie.d.tourActe || 0 };
+    try { Carte.dessiner($("canvas"), carte, positions).catch(() => {}); } catch { /* pas d'écran */ }
+    return { m: m.cout, jets };
+  },
   // Créature repoussée d'une case (bousculade) : l'application déplace le pion, à l'opposé de celui qui pousse. Aucune attaque d'opportunité.
   pousser(nom, par) {
     const { nom: carte, positions } = this.carte(), T = this.aDisposition(carte) && this.terrain(carte), p = this.pion(nom, positions || []), q = this.pion(par, positions || []);
@@ -2069,14 +2204,43 @@ Object.assign(Grille, {
     for (const p of positions) {
       const o = p.ordre, f = o && (o.loin || o.vers) && ficheParNom(Partie.d.fiches || [], p.nom); if (!f) continue;
       const n = sansAccentsG(f.nom), cle = `${o.loin ? "loin" : "vers"}|${sansAccentsG(o.loin || o.vers)}`, avant = (Partie.d.ordresDep ||= {})[n];
-      if (avant && avant.no === no && avant.cles.includes(cle) && (Partie.d.mouvements || {})[n] > 0) { p.ordre = { reste: true }; continue; }
-      Partie.d.ordresDep[n] = { no, cles: avant?.no === no ? [...avant.cles, cle] : [cle] };
+      if (avant && avant.no === no && avant.cles.includes(cle) && ((Partie.d.mouvements || {})[n] > 0 || avant.fait || avant.round !== (Partie.d.round || 0))) { p.ordre = { reste: true }; continue; }
+      Partie.d.ordresDep[n] = { no, round: Partie.d.round || 0, fait: avant?.no === no && !!avant.fait, cles: avant?.no === no ? [...avant.cles, cle] : [cle] };
     }
+    this.ordresRepetes(positions);
     // Le MJ redéplace celui que l'application vient de repousser, pendant le même tour : il reste où il est
     for (const p of positions) if (p.nom && Partie.d.pousses && Partie.d.pousses[sansAccentsG(p.nom)] === (Partie.d.tourActe || 0) && Number.isFinite(ancien(p.nom)?.x)) { delete p.x; delete p.y; p.ordre = { reste: true }; }
     const act = Partie.d.derniereAction || "", f = (Partie.d.fiches || []).find(x => act.startsWith(sansAccentsG(x.nom) + " :")), p = f && this.pion(f.nom, positions), a = f && ancien(f.nom);
     if (!p || !a || !Number.isFinite(a.x) || p.nom !== f.nom || (typeof joueurAgit !== "undefined" && !joueurAgit)) return;
     if (/\b(sans (bouger|me deplacer|avancer)|je reste (ici|la|sur place|ou je suis)|je ne bouge pas)\b/.test(act)) { delete p.x; delete p.y; p.ordre = { reste: true }; return; }
+    // « Je recule derrière Brokk », « de l'autre côté de l'ogre » : l'application choisit la case du bon côté (le MJ écrivait « vers=Brokk » : il ne bougeait pas)
+    const drm = act.match(/\b(?:derriere|de l.autre cote d\w*)\s+([^.,;]*)/);
+    if (drm && !((Partie.d.mouvements || {})[sansAccentsG(f.nom)] > 0) && Partie.d.derriereFait !== `${no}|${act}`
+      && !/\b(attaqu\w*|frapp\w*|tir\w*|lanc\w*|poignard\w*)\b/.test(this.teleporte(f.nom, "") ? "" : act.slice(act.indexOf(" :") + 2, drm.index))) {
+      const mot = drm[1], tousN = [...Combat.vivants().map(e => e.nom), ...(Partie.d.fiches || []).filter(x => x !== f && x.pv > 0).map(x => x.nom)].filter(n => Number.isFinite(ancien(n)?.x));
+      const dans = (t, n) => { const k = sansAccentsG(n); return t.includes(k) || t.includes(k.replace(/\s*\d+$/, "")) || (ficheParNom(Partie.d.fiches || [], n) && new RegExp(`\\b${k.split(" ")[0]}\\b`).test(t)); };
+      const pres = l => l.sort((x, y) => (this.entre(f.nom, x) ?? 999) - (this.entre(f.nom, y) ?? 999))[0];
+      const de = pres(tousN.filter(n => dans(mot, n))) || (/^(lui|elle)\b/.test(mot) ? pres(tousN.filter(n => dans(act.slice(act.indexOf(" :") + 2), n))) : null);
+      if (de) { Partie.d.derriereFait = `${no}|${act}`; delete p.x; delete p.y; p.ordre = { derriere: de }; return; }
+    }
+    // « Je fais deux pas vers la droite », « j'avance de 6 mètres vers le nord » : la direction est celle de la carte affichée (nord en haut)
+    const dm = act.match(/\b(?:vers (?:la |le |l.)?|a (?:la |l.)?|au )(nord|sud|droite|gauche|haut|bas|(?<=l.)est|(?<=l.)ouest)(?:[- ](est|ouest))?\b(?!\s+(?:d[eu]s?\b|d.))/);
+    if (dm && /\b(pas|avanc\w*|recul\w*|deplac\w*|vais|bouge\w*|march\w*|decal\w*|cour[st]\b|fonce\w*|glisse\w*)\b/.test(act) && !((Partie.d.mouvements || {})[sansAccentsG(f.nom)] > 0) && Partie.d.derriereFait !== `${no}|${act}`
+      && !/\b(attaqu\w*|frapp\w*|tire|lance|poignard\w*)\b/.test(act.slice(act.indexOf(" :") + 2, dm.index))) {
+      const V = { nord: [0, -1], haut: [0, -1], sud: [0, 1], bas: [0, 1], est: [1, 0], droite: [1, 0], ouest: [-1, 0], gauche: [-1, 0] }, v = V[dm[1]], w = V[dm[2]] || [0, 0], dx = v[0] || w[0], dy = v[1];
+      const NB = { un: 1, une: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6 }, np = act.match(/\b(\d+|une?|deux|trois|quatre|cinq|six) (?:pas|cases?)\b/), nm = act.match(/(\d+(?:[.,]\d+)?)\s*(?:m\b|metres?)/);
+      const carte = this.carte().nom, T = this.terrain(carte), A = this.celluleDe(a, carte), pasMax = Math.floor(((this.vitesse(f.nom) ?? 9) * (this.aFonce(f.nom) ? 2 : 1)) / CASE + 0.01);
+      const n = Math.min(pasMax, np ? (NB[np[1]] || +np[1]) : nm ? Math.max(1, Math.round(parseFloat(nm[1].replace(",", ".")) / CASE)) : 2);
+      const occ = new Set((this.carte().positions || []).filter(q => q.nom !== f.nom).map(q => { const x = this.celluleDe(q, carte); return x.c + "," + x.r; }));
+      let but = null;
+      for (let i = n; i > 0 && !but; i--) { const q = { c: A.c + dx * i, r: A.r + dy * i }; if (!this.caseLibre(T, carte, q.c, q.r) || occ.has(q.c + "," + q.r)) continue; const ch = this.chemin(T, A, q, ""); if (ch?.atteint && ch.cases.length - 1 <= i + 1) but = q; }
+      Partie.d.derriereFait = `${no}|${act}`;
+      if (but) { delete p.ordre; Object.assign(p, this.centreDe(but.c, but.r, carte)); } else { delete p.x; delete p.y; p.ordre = { reste: true }; notes.push(`${f.nom} ne peut pas aller de ce côté : le passage est bouché`); }
+      return;
+    }
+    // Il vient de pousser l'ennemi : il ne le suit que s'il l'a dit (le MJ écrivait « vers=Ogre » après la bousculade)
+    const suivi = p.ordre && (p.ordre.vers || p.ordre.contact);
+    if (suivi && Partie.d.pousses?.[sansAccentsG(Combat.trouver(suivi)?.nom || suivi)] === (Partie.d.tourActe || 0) && !/\b(sui[st]|avanc\w*|approch\w*|deplac\w*|poursui\w*|colle)\b/.test(act)) { delete p.x; delete p.y; p.ordre = { reste: true }; return; }
     // Sort ou tir à distance, sans parler de bouger : le MJ ne le colle pas à l'ennemi (« contact=Ogre » pour un Rayon traçant)
     const versEnnemi = p.ordre && Combat.trouver(p.ordre.contact || p.ordre.vers || "");
     if (versEnnemi && !/\b(approch\w*|avanc\w*|recul\w*|deplac\w*|cour[st]\w*|fonce\w*|charg\w*|m.eloign\w*|vais|va|bouge\w*|rejoin\w*|contourn\w*|saut\w*|mont\w*|descend\w*|grimp\w*|fui\w*|contact|melee|corps a corps|rapproch\w*|cible|portee|place|mets|cache|glisse\w*|marche\w*|pas)\b/.test(act)) {
@@ -2092,6 +2256,10 @@ Object.assign(Grille, {
       if (p.ordre?.loin) { delete p.x; delete p.y; p.ordre = { reste: true }; delete Partie.d.ordresDep?.[sansAccentsG(f.nom)]; }
       return;
     }
+    // (le même recul n'est pas refait si un round a passé entre-temps, quand le MJ répond après les dés)
+    const rf = Partie.d.reculFait, dejaRecule = rf?.no === no && rf.act === act && rf.round !== (Partie.d.round || 0);
+    if (!dabord && dejaRecule) { if (p.ordre) { delete p.x; delete p.y; p.ordre = { reste: true }; } return; }
+    if (!dabord && !dejaRecule) Partie.d.reculFait = { no, act, round: Partie.d.round || 0 };
     if ((!dabord && (Partie.d.mouvements || {})[sansAccentsG(f.nom)] > 0) || p.ordre?.loin || (dabord && du.fait)) return;
     if (dabord) du.fait = true;
     // Il dit où il va (« je recule vers Lila », « derrière le rocher ») : c'est au MJ de le placer
@@ -2104,6 +2272,20 @@ Object.assign(Grille, {
     if (!vise && !o.reste && Number.isFinite(p.x) && Number.isFinite(p.y)) { const z = ancien(de.nom), carte = this.carte().nom; if (z && (this.distance(p, z, carte) ?? 0) > (this.distance(a, z, carte) ?? 0)) return; }
     const n = parseFloat((m[1].match(/(\d+(?:[.,]\d+)?)\s*(?:m\b|metres?)/) || [])[1]?.replace(",", "."));
     delete p.x; delete p.y; p.ordre = { loin: de.nom, ...(n > 0 ? { m: String(n) } : {}) };
+  },
+  // Le MJ recopie à chaque réponse l'ordre d'un ennemi (« Gnoll 3: vers=Robin, m=3 ») : il avançait de 3 m à chaque message, pendant le tour
+  // des personnages, et recevait des attaques d'opportunité. Un ordre identique ne compte que si l'ennemi agit dans ce message ou si son tour vient de passer.
+  ordresRepetes(positions) {
+    if (this._doigt) return;   // déplacement touché sur un téléphone : pas une réponse du MJ
+    const O = this._tourMJ || {}, avant = Partie.d.ordresEnnemis || {}, neuf = {};
+    for (const p of positions) {
+      const o = p.ordre, f = o && ficheParNom(Partie.d.fiches || [], p.nom), e = f || (o && Combat.trouver(p.nom)); if (!e || o.reste) continue;
+      const n = sansAccentsG(e.nom), cle = JSON.stringify(o); neuf[n] = cle;
+      // Personnage qui n'est pas celui qui vient d'agir : l'ordre recopié est celui de son tour d'avant (« Robin: loin=Gnoll, m=9 » le faisait encore reculer au tour de Ragnar)
+      if (f) { if (avant[n] === cle && !(Partie.d.derniereAction || "").startsWith(n + " :")) p.ordre = { reste: true }; continue; }
+      if (avant[n] === cle && O.connu && !O.agissent.has(n) && !O.passes.has(n)) p.ordre = { reste: true };
+    }
+    Partie.d.ordresEnnemis = neuf;
   },
   resoudrePositions(nomCarte, positions, texte, avant, notes) {
     const T = this.tactique(nomCarte) && this.aDisposition(nomCarte) ? this.terrain(nomCarte) : null;
@@ -2124,10 +2306,31 @@ Object.assign(Grille, {
     for (const p of positions) if (!p.ordre && aXY(p)) occ.add(cle(p));
     const poser = (p, x) => { Object.assign(p, this.centreDe(x.c, x.r, nomCarte)); occ.add(x.r * T.cols + x.c); };
     const cellDe = nom => { const q = positions.find(p => p.nom !== undefined && sansAccentsG(p.nom) === sansAccentsG(nom) && aXY(p) && !p.ordre) || this.pion(nom, positions.filter(p => aXY(p) && !p.ordre)) || ancien(nom); return q ? this.celluleDe(q, nomCarte) : null; };
+    // En combat, celui qui est DÉJÀ au contact de sa cible (immobile) garde sa case : le MJ réécrit « contact=Ogre » pour tout le monde à
+    // chaque réponse, un nouvel arrivant prenait sa case, il était repoussé plus loin et recevait une attaque d'opportunité
+    if (Combat.vivants().length) {
+      const acteur = Partie.d.derniereAction || "", contourne = /\b(contourn\w*|autre cote|de position|tourne autour)\b/.test(acteur);
+      const cibleP = p => { const v = p.ordre.contact || p.ordre.vers; return positions.find(z => z !== p && sansAccentsG(z.nom) === sansAccentsG(v)) || this.pion(v, positions.filter(z => z !== p)); };
+      const restent = new Set(positions.filter(p => {
+        const a = p.ordre && (p.ordre.contact || p.ordre.vers) && ancien(p.nom); if (!a || (contourne && acteur.startsWith(sansAccentsG(p.nom) + " :"))) return false;
+        const q = cibleP(p), za = q && ancien(q.nom); if (!za) return false;
+        const A = this.celluleDe(a, nomCarte), Z = this.celluleDe(za, nomCarte);
+        return Math.max(Math.abs(A.c - Z.c), Math.abs(A.r - Z.r)) === 1 && !occ.has(A.r * T.cols + A.c) && !(T.segs && this.bloqueSeg(T, A.c - 0.5, A.r - 0.5, Z.c - 0.5, Z.r - 0.5, "marche"));
+      }));
+      // … tant que sa cible ne bouge pas elle-même (deux adversaires qui se visent l'un l'autre restent tous les deux)
+      for (let encore = true; encore;) {
+        encore = false;
+        for (const p of restent) {
+          const q = cibleP(p), fixe = q.ordre ? restent.has(q) : aXY(q) && cle(q) === cle(ancien(q.nom));
+          if (!fixe) { restent.delete(p); encore = true; }
+        }
+      }
+      for (const p of restent) { const a = ancien(p.nom); p.x = a.x; p.y = a.y; if (a.decale) p.decale = a.decale; occ.add(cle(p)); delete p.ordre; p._parOrdre = true; }
+    }
     // Ordres simples d'abord (zone, porte, escalier, objet), puis ceux qui visent un autre pion
-    const ordre = p => p.ordre && (p.ordre.contact || p.ordre.vers) ? 1 : 0;
+    const ordre = p => p.ordre && (p.ordre.contact || p.ordre.vers || p.ordre.derriere) ? 1 : 0;
     // … et un pion qui en suit un autre (« vers=Torvin ») passe après lui, pour aller vers sa NOUVELLE place
-    const cibleDe = p => sansAccentsG(p.ordre.contact || p.ordre.vers || "");
+    const cibleDe = p => sansAccentsG(p.ordre.contact || p.ordre.vers || p.ordre.derriere || "");
     const restants = positions.filter(p => p.ordre).sort((a, b) => ordre(a) - ordre(b)), trie = [];
     while (restants.length) {
       const i = restants.findIndex(p => !ordre(p) || !restants.some(q => q !== p && sansAccentsG(q.nom) === cibleDe(p)));
@@ -2135,6 +2338,9 @@ Object.assign(Grille, {
     }
     for (const p of trie) {
       const o = p.ordre, a = ancien(p.nom), depuis = a ? this.celluleDe(a, nomCarte) : null;
+      const phraseP = (sansAccentsG(texte).match(new RegExp(`${sansAccentsG(p.nom).split(" ")[0].replace(/[^a-z0-9]/g, ".")}[^.]{0,120}`, "g")) || []).join(" ");
+      const bl = depuis && (o.contact || o.vers || o.derriere) ? this.bloqueurs(p.nom, T, nomCarte, anciens, positions, phraseP) : null;
+      this._evite = bl?.size ? bl : null;
       let x = null, quoi = "";
       if (o.zone || o.salle) {
         // « zone=Council Hall » : le nom du lieu lui-même (nom de la carte) désigne sa salle principale
@@ -2184,6 +2390,23 @@ Object.assign(Grille, {
         const ob = this.trouverObjet(T, o.porte || o.objet, o.porte ? ["porte"] : null);
         if (ob) x = this.caseAuContact(T, nomCarte, ob, occ, depuis, false);
         quoi = ob ? "" : `${o.porte ? "porte" : "objet"} « ${o.porte || o.objet} » introuvable`;
+      } else if (o.derriere) {
+        // Du côté opposé : derrière un allié par rapport à l'ennemi le plus proche de lui, ou derrière un ennemi par rapport à soi
+        const Z = cellDe(o.derriere), hostile = !!Combat.trouver(o.derriere) && !ficheParNom(Partie.d.fiches || [], o.derriere), tele = this.teleporte(p.nom, phraseP);
+        const D = (q, z) => Math.max(Math.abs(q.c - z.c), Math.abs(q.r - z.r)), reste = Math.max(0, (this.vitesse(p.nom) ?? 9) * (this.aFonce(p.nom) ? 2 : 1) - ((Partie.d.mouvements || {})[sansAccentsG(p.nom)] || 0));
+        const face = Z && (hostile ? depuis : this.hostiles(p.nom, anciens).map(h => cellDe(h.nom)).filter(Boolean).sort((a, b) => D(a, Z) - D(b, Z))[0]);
+        if (Z && depuis && face) {
+          const acc = tele ? null : this.accessibles(T, depuis, reste, this.bloqueurs(p.nom, T, nomCarte, anciens, positions, phraseP)), dx = Z.c - face.c, dy = Z.r - face.r, L = Math.hypot(dx, dy) || 1;
+          let mieux = null;
+          for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
+            const q = { c: Z.c + dc, r: Z.r + dr }, k = q.r * T.cols + q.c, s = (dc * dx + dr * dy) / L; if (!(s > 0.3) || !this.caseLibre(T, nomCarte, q.c, q.r) || occ.has(k)) continue;
+            if (T.segs && this.bloqueSeg(T, Z.c - 0.5, Z.r - 0.5, q.c - 0.5, q.r - 0.5, "marche")) continue;
+            if (!(q.c === depuis.c && q.r === depuis.r) && (tele ? D(q, depuis) * CASE > tele + 0.01 : !acc.has(k))) continue;
+            const n = s / Math.hypot(dc, dr) - (acc?.get(k) || 0) / 200; if (!mieux || n > mieux.n) mieux = { ...q, n };
+          }
+          if (mieux) x = { c: mieux.c, r: mieux.r };
+        }
+        if (!x && Z) x = (hostile && depuis && D(depuis, Z) <= 1) ? depuis : this.contactAccessible(T, nomCarte, Z, occ, depuis) || (depuis && !occ.has(depuis.r * T.cols + depuis.c) ? depuis : null);
       } else if (o.loin) {
         // Recul : la case libre à sa portée la plus éloignée de cette créature, sans finir au contact d'un autre ennemi
         const cible = cellDe(o.loin), v = this.vitesse(p.nom) ?? 9, dit = parseFloat(String(o.m || "").replace(",", ".")), m = Math.min(dit > 0 ? dit : 6 /* « je recule », sans distance : quelques pas */, Math.max(0, v * (this.aFonce(p.nom) ? 2 : 1) - ((Partie.d.mouvements || {})[sansAccentsG(p.nom)] || 0)));
@@ -2192,7 +2415,7 @@ Object.assign(Grille, {
           const ennemis = this.hostiles(p.nom, anciens).map(h => cellDe(h.nom)).filter(Boolean), dist = (q, z) => Math.max(Math.abs(q.c - z.c), Math.abs(q.r - z.r));
           let mieux = { c: depuis.c, r: depuis.r, s: -1 };
           for (const [k, cout] of this.accessibles(T, depuis, m, new Set(ennemis.map(z => z.r * T.cols + z.c)))) {
-            const q = { c: k % T.cols, r: (k / T.cols) | 0 }; if (occ.has(k) || !this.caseLibre(T, nomCarte, q.c, q.r)) continue;
+            const q = { c: k % T.cols, r: (k / T.cols) | 0 }; if (occ.has(k) || !this.caseLibre(T, nomCarte, q.c, q.r) || dist(q, cible) < dist(depuis, cible)) continue;
             const s = dist(q, cible) + Math.min(4, ...ennemis.map(z => dist(q, z))) * 1.5 - cout / 100; if (s > mieux.s) mieux = { ...q, s };
           }
           x = { c: mieux.c, r: mieux.r };
@@ -2227,8 +2450,9 @@ Object.assign(Grille, {
           && Math.max(Math.abs(x.c - depuis.c), Math.abs(x.r - depuis.r)) * CASE > 9) {
         notes.push(`${p.nom} regarde « ${o.zone || o.salle || o.objet || o.porte || o.contact || o.vers} » de loin sans s'y rendre : pion laissé à sa place (pour l'en approcher, écris vers=<lieu>, m=<mètres>)`);
         x = null; quoi = "";
-        p.x = a.x; p.y = a.y; occ.add(cle(p)); delete p.ordre; p._parOrdre = true; continue;
+        this._evite = null; p.x = a.x; p.y = a.y; occ.add(cle(p)); delete p.ordre; p._parOrdre = true; continue;
       }
+      this._evite = null;
       if (x) poser(p, x);
       else {
         // Ordre impossible : position donnée en %, sinon position précédente, sinon près du groupe

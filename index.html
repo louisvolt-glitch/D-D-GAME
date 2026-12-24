@@ -544,17 +544,17 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=dcf36f2d"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=51396cc0"></script>
+<script src="web/moteur.js?v=cc78fc37"></script>
 <script src="web/regles.js?v=dd258691"></script>
-<script src="web/combat.js?v=4c6fc11f"></script>
+<script src="web/combat.js?v=d06cfb67"></script>
 <script src="web/journal.js?v=8a9773fb"></script>
-<script src="web/grille.js?v=bc511af9"></script>
+<script src="web/grille.js?v=9e41aba3"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=21c37551"></script>
+<script src="web/telephones.js?v=fef23ce4"></script>
 <script src="web/aide.js?v=d16f7fb0"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -767,6 +767,9 @@ function htmlLigneDe(x) {
   if (cache) return `<div class="ligne-de cache">${echapper(t)} : 🎲 <b>?</b></div>`;
   if (/^INITIATIVE : /.test(t)) return `<div class="ligne-de">⚡ ${echapper(t.replace(/ Fais-[\s\S]*$/, ""))}</div>`;
   const m = t.match(/^(.*?) a déjà (?:fait \d+ attaques?|utilisé son action) ce tour.*IMPOSSIBLE/);
+  // (sort, potion, esquive… refusés : on nomme ce qui est refusé, au lieu de parler d'une attaque)
+  const quoi = !/a déjà fait/.test(t) && t.match(/ce tour\s*:\s*(.+?) est IMPOSSIBLE/);
+  if (m && quoi) return `<div class="ligne-de rate">✋ ${echapper(m[1])} a déjà utilisé son action ce tour : ${echapper(quoi[1])}, ce sera pour un autre tour.</div>`;
   if (m) return `<div class="ligne-de rate">✋ ${echapper(m[1])} a déjà joué ce round : pas d'attaque de plus.</div>`;
   const cls = /COUP CRITIQUE|CRITIQUE AUTOMATIQUE/.test(t) ? "critique" : /→ (1 naturel, )?RATÉ|\bRATÉ\b|réussit|RÉUSSI/.test(t) ? "rate" : /TOUCHÉ|ÉCHEC|échoue/.test(t) ? "touche" : "";
   let h = echapper(t)
@@ -3546,7 +3549,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "24 décembre 2026 à 9 h 49 #0ab97677";
+const VERSION_TABLE = "24 décembre 2026 à 11 h 38 #84a10a56";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

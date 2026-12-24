@@ -1768,6 +1768,15 @@ function arbitrerTour(brute, ordre, tourDe) {
     if (reste && !tp.autres && proche <= 1.6 + (Grille.resteDeplacement(tp.nom) || 0)) return { garde: true, tour: ancien, demande: tourDe, reste };
     // Son dé d'attaque est demandé dans ce même message : son tour continue au moins jusqu'au résultat (l'attaque était perdue)
     if (siens) return { garde: true, tour: ancien, demande: tourDe, reste: -1 };
+    // Son attaque vient d'être refusée (trop loin) : il a encore son action, le MJ passait au suivant
+    if (Partie.d.refusAttaque && Partie.d.refusAttaque === `${Partie.d.combatNo || 0}.${Partie.d.round || 0}.${net(tp.nom)}` && !siens && !tp.autres && !tp.attaques && !/\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "")) {
+      Partie.d.refusAttaque = null; return { garde: true, tour: ancien, demande: tourDe, reste: 0 };
+    }
+    // Moine : après son action Attaquer, il a toujours un coup à mains nues en action bonus ; le MJ passait souvent au suivant (une seule fois par tour)
+    const cleB = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}.${net(tp.nom)}`;
+    if (n >= par && !tp.bonus && !tp.autres && proche <= 1.6 && Partie.d.gardeBonus !== cleB && /moine/.test(net(ficheParNom(Partie.d.fiches || [], tp.nom)?.classe || "")) && !/\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "")) {
+      Partie.d.gardeBonus = cleB; return { garde: true, tour: ancien, demande: tourDe, reste: 0, bonus: true };
+    }
     // Il n'a utilisé que son action bonus (Rage, Second souffle, inspiration, sort bonus…) : il lui reste son action
     const blocsDe = type => [...brute.matchAll(new RegExp(`\\[${type}\\]([\\s\\S]*?)\\[\\/${type}\\]`, "gi"))].map(m => m[1].split("|").map(x => x.trim())).filter(b => net(b[0] || "") === net(tp.nom));
     const sorts = blocsDe("SORT"), acts = blocsDe("ACTION"), res = blocsDe("RESSOURCE");
@@ -1887,6 +1896,19 @@ function analyserReponse(brute) {
   // Lieu sans carte : l'ancienne carte n'est plus celle du groupe. Sinon ses pions, ses distances et les notes du livre
   // de ce lieu restent envoyés au MJ, qui ramène la scène là-bas (ex. combat des catacombes raconté dans la cuisine de l'abbaye)
   if (lu.bloc && lu.nomCarte === "aucune" && Partie.d.carteCombat) Partie.d.carteCombat = null;
+  // « Je me relève » : l'application enlève « À terre » et compte la moitié du déplacement
+  if (joueurAgit && Combat.vivants().length && /\b(me releve|me remets? (debout|sur (mes )?pieds))\b/.test(Partie.d.derniereAction || "")) {
+    const fr = (Partie.d.fiches || []).find(f => (Partie.d.derniereAction || "").startsWith(sansAccentsMJ(f.nom) + " :")), c = fr && Grille.relever(fr.nom);
+    if (c) notifications.push(`🧍 ${fr.nom} se relève (${metresTexte(c)} de son déplacement)`);
+  }
+  // Ennemis qui agissent dans ce message, et ceux dont le tour passe entre l'ancien [TOUR] et le nouveau (voir Grille.ordresRepetes)
+  {
+    const agissent = new Set([...brute.matchAll(/\[(ATTAQUE|CAPACITE|BOUSCULER|ACTION|SORT)\]([\s\S]*?)\[\/\1\]/gi)].map(m => sansAccentsMJ(Combat.trouver(m[2].split("|")[0].trim())?.nom || "")));
+    const ini = (Combat.ordreInitiative() || []).map(x => sansAccentsMJ(Combat.trouver(x.nom)?.nom || ficheParNom(Partie.d.fiches || [], x.nom)?.nom || x.nom)), ou = n => ini.indexOf(sansAccentsMJ(ficheParNom(Partie.d.fiches || [], n)?.nom || Combat.trouver(n)?.nom || n || ""));
+    const vieux = tpAvant?.nom || Partie.d.dernier?.aides?.tour || "", i = ou(vieux), j = ou(tourDe), passes = new Set();
+    if (i >= 0 && j >= 0 && (i !== j || nouveauTourMemePJ)) { let k = i; do { k = (k + 1) % ini.length; passes.add(ini[k]); } while (k !== j); }
+    Grille._tourMJ = { connu: i >= 0 && j >= 0, agissent, passes };
+  }
   const grille = lu.bloc && lu.nomCarte !== "aucune" ? Grille.deplacer(lu.nomCarte, lu.positions, brute.slice(0, lu.index), debutTourPJ, notesGrille, etages) : null;
   for (const n of etages) notifications.push(`🪜 ${n}`);
   // Groupe sur plusieurs étages : l'écran montre l'étage du personnage dont c'est le tour
@@ -1957,6 +1979,19 @@ function analyserReponse(brute) {
     }
     if (typeJet(j.nom) !== "attaque" || /sort/i.test(j.nom)) return true;
     const f = ficheParNom(Partie.d.fiches || [], j.perso); if (!f) return true;
+    // Cible hors de portée, même en s'approchant : on le dit AVANT de lancer le dé (le joueur lançait pour rien, parfois deux fois de suite)
+    const cibleJ = !/opportunit|reaction/.test(sansAccentsMJ(j.nom)) && j.cible && Combat.trouver(j.cible);
+    if (cibleJ && cibleJ.pv > 0 && Combat.tourEnCours(f.nom)) {
+      const calc = calculerAttaque(f, j.nom), arme = calc?.arme || j.nom;
+      const loinJ = (calc?.distance ?? /\b(arc|arbalete|fronde|flechette|distance|lance|jette|trait|rayon|decharge|projectile)\b/.test(sansAccentsMJ(j.nom))) || Grille.doitLancer(f.nom, cibleJ.nom, arme);
+      const po = Grille.porteeArme(f.nom, cibleJ.nom, arme, loinJ), reste = Grille.resteDeplacement(f.nom) || 0;
+      if (po?.impossible && (loinJ || !Grille.approcher(f.nom, cibleJ.nom, true))) {
+        const msg = `${f.nom} ne peut pas attaquer ${cibleJ.nom} : ${po.texte}. Son action n'est pas dépensée${reste >= 1.5 ? `, il lui reste ${metresTexte(reste)} de déplacement` : ", mais il n'a plus de déplacement"} : rends-lui la main et demande-lui ce qu'il fait`;
+        if (!resultatsCombat.includes(msg)) { resultatsCombat.push(msg); Telephones.evenement?.(f.nom, "refus", `${po.texte[0].toUpperCase() + po.texte.slice(1)}.`); }
+        Partie.d.refusAttaque = `${Partie.d.combatNo || 0}.${Partie.d.round || 0}.${sansAccentsMJ(f.nom)}`;
+        return false;
+      }
+    }
     const k = sansAccentsMJ(f.nom), max = attaquesParAction(f) * (fougueCeTour.has(k) ? 2 : 1) + 1;
     parPerso[k] = (parPerso[k] || 0) + 1;
     if (parPerso[k] > max) { Partie.d.noteMJ = `${f.nom} ne peut faire que ${attaquesParAction(f)} attaque(s) par action Attaquer (+1 avec une action bonus) : jets d'attaque en trop retirés.`; return false; }
@@ -1965,6 +2000,8 @@ function analyserReponse(brute) {
     if (tp) {
       if (fougueCeTour.has(k)) tp.actionsMax = 2;
       if ((tp.attaques || 0) + 1 > Combat.attaquesPermises(f.nom)) { Partie.d.noteMJ = `${f.nom} a déjà utilisé son action (et son action bonus) ce tour : « ${j.nom} » retiré. Il peut encore se déplacer ou finir son tour.`; return false; }
+      // « … en action bonus » (coup de pied du moine, seconde arme) alors qu'il lui reste une attaque de son action : c'est l'action bonus qui est prise
+      if (!tp.bonus && tp.attaques && (tp.attaques || 0) % Combat.parAction(f.nom) && Combat.attaqueBonusPossible(f.nom) && ((joueurAgit && (Partie.d.derniereAction || "").startsWith(k + " :") && /action bonus/.test(Partie.d.derniereAction)) || /bonus/.test(sansAccentsMJ(j.nom)))) { tp.bonus = true; return true; }
       tp.attaques = (tp.attaques || 0) + 1;
       if (tp.attaques > Combat.parAction(f.nom) * Math.max(0, (tp.actionsMax || 1) - (tp.autres || 0))) tp.bonus = true;   // attaque de l'action bonus (seconde arme…)
     }
@@ -1994,8 +2031,8 @@ function analyserReponse(brute) {
   // Tours sautés (voir arbitrerTour) : on demande au MJ de les faire jouer, dans l'ordre. Ceux que ce message a mis hors de combat ne comptent plus.
   if (saut?.garde && saut.reste < 0) { /* attend simplement le dé */ }
   else if (saut?.garde) {
-    notifications.push(saut.reste ? `⚔️ ${tourDe} peut encore faire ${saut.reste} attaque${saut.reste > 1 ? "s" : ""} (sinon : « Finir mon tour »)` : `⚔️ ${tourDe} a encore son action (sinon : « Finir mon tour »)`);
-    Partie.d.noteMJ = [Partie.d.noteMJ, `${tourDe} avait encore ${saut.reste ? `${saut.reste} attaque(s)` : "son action"} : l'application lui a laissé son tour. Attends sa décision.`].filter(Boolean).join(" ");
+    notifications.push(saut.bonus ? `👊 ${tourDe} peut encore donner un coup à mains nues en action bonus (sinon : « Finir mon tour »)` : saut.reste ? `⚔️ ${tourDe} peut encore faire ${saut.reste} attaque${saut.reste > 1 ? "s" : ""} (sinon : « Finir mon tour »)` : `⚔️ ${tourDe} a encore son action (sinon : « Finir mon tour »)`);
+    Partie.d.noteMJ = [Partie.d.noteMJ, `${tourDe} avait encore ${saut.bonus ? "son action bonus (un coup à mains nues)" : saut.reste ? `${saut.reste} attaque(s)` : "son action"} : l'application lui a laissé son tour. Attends sa décision.`].filter(Boolean).join(" ");
   } else if (saut) {
     const reste = saut.sautes.filter(peutJouer);
     if (!reste.length) { tourDe = saut.demande; aides.tour = tourDe; }
