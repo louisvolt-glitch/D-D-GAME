@@ -647,6 +647,7 @@ const Grille = {
       }
     }
     // Positions décrites par des mots (zone=A14, contact=Gobelin 2, vers=…, porte=…) : l'application choisit la case
+    const enChiffres = new Set(positions.filter(p => !p.ordre && Number.isFinite(p.x) && Number.isFinite(p.y)).map(p => p.nom));
     this.resoudrePositions(nomCarte, positions, texte, avant, notes);
     const enCombat = Combat.vivants().length > 0;
     const res = { positions, attaques: [], jets: [] };
@@ -687,6 +688,24 @@ const Grille = {
       for (const p of positions) {
         const a = this.pion(p.nom, anciens), d = this.celluleDe(p, nomCarte);
         if (a?.decale && a.decale.c === d.c && a.decale.r === d.r) { p.x = a.x; p.y = a.y; p.decale = a.decale; }
+      }
+      // Ennemis qui surgissent, placés en chiffres par le MJ juste de l'autre côté d'un mur (le groupe au jardin, les belettes dans le hall) :
+      // personne ne pouvait les attaquer. Ils apparaissent du même côté que le groupe, à la même distance (sauf embuscade annoncée)
+      if (enCombat && T.segs && !/\b(derriere (la|une|l.) ?(porte|mur|cloison)|de l'autre cote|embusqu|guett|piece voisine|a l'interieur|depuis l'etage)/.test(sansAccentsG(texte || "").replace(/[’`]/g, "'"))) {
+        const groupe = positions.filter(p => this.estPJ(p)).map(p => this.celluleDe(p, nomCarte)), occ = new Set(positions.map(p => { const q = this.celluleDe(p, nomCarte); return q.r * T.cols + q.c; }));
+        for (const p of positions) {
+          if (!groupe.length || !enChiffres.has(p.nom) || !vientDArriver(p) || !(Combat.trouver(p.nom)?.pv > 0)) continue;
+          const q = this.celluleDe(p, nomCarte), ecart = g => Math.max(Math.abs(g.c - q.c), Math.abs(g.r - q.r)), pres = groupe.reduce((a, b) => ecart(b) < ecart(a) ? b : a), D = ecart(pres);
+          if (D > 5 || groupe.some(g => ecart(g) <= 8 && !this.bloqueSeg(T, g.c - 0.5, g.r - 0.5, q.c - 0.5, q.r - 0.5, "vue"))) continue;
+          let but = null; const v = Math.max(1, D);
+          for (const [k, m] of this.atteignables(T, pres, (v + 3) * CASE)) {
+            const c = k % T.cols, r = (k / T.cols) | 0, d = Math.max(Math.abs(c - pres.c), Math.abs(r - pres.r));
+            if (occ.has(k) || d < Math.min(v, 2) || !libre(c, r) || this.bloqueSeg(T, pres.c - 0.5, pres.r - 0.5, c - 0.5, r - 0.5, "vue")) continue;
+            const note = Math.abs(d - v) * 3 + Math.hypot(c - q.c, r - q.r) + Math.max(0, m / CASE - d) * 2; if (!but || note < but.note) but = { c, r, note, k };
+          }
+          if (!but) continue;
+          occ.delete(q.r * T.cols + q.c); occ.add(but.k); Object.assign(p, this.centreDe(but.c, but.r, nomCarte)); delete p.decale;
+        }
       }
       this.separerPions(T, nomCarte, positions, anciens);
     }
@@ -893,6 +912,8 @@ const Grille = {
         const hp = this.pion(h.nom, positions) || h;
         const allonge = this.allonge(h.nom);
         if (this.distance(ancien, hp, nomCarte) > allonge || this.distance(p, hp, nomCarte) <= allonge) continue;
+        // Un mur ou une porte fermée les séparait déjà : il ne l'avait pas « à portée » (l'attaque impossible était annoncée au MJ pour rien)
+        if (T?.segs) { const u = this.celluleDe(ancien, nomCarte), v = this.celluleDe(hp, nomCarte); if (this.bloqueSeg(T, u.c - 0.5, u.r - 0.5, v.c - 0.5, v.r - 0.5, "vue")) continue; }
         const reactions = (Partie.d.reactions ||= {}), kh = sansAccentsG(h.nom), round = Partie.d.round || 0;
         if (kh in reactions && reactions[kh] === round) continue;
         reactions[kh] = round;
@@ -951,7 +972,7 @@ const Grille = {
   // Portée d'une attaque d'arme : { impossible, desavantage, texte }
   porteeArme(attaquant, cible, nomArme, distanceArme) {
     const d = this.entre(attaquant, cible);
-    if (d == null) return null;
+    if (d == null) return Combat.vivants().length && this.autreEtage(attaquant, cible) ? { impossible: true, texte: `${attaquant} et ${cible} ne sont pas au même étage : il faut d'abord prendre l'escalier ou l'échelle` } : null;
     const ldv = this.ligneDeVue(attaquant, cible);
     if (!ldv.vue) return { impossible: true, texte: ldv.etage ? `${attaquant} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${attaquant} ne voit pas ${cible} (mur ou porte fermée entre eux)${this.enVue(attaquant)}` };
     const res = this._porteeArme(attaquant, cible, nomArme, distanceArme, d);
@@ -988,6 +1009,7 @@ const Grille = {
   },
   porteeSort(lanceur, cible, porteeTexte) {
     const d = this.entre(lanceur, cible);
+    if (d == null && porteeTexte && Combat.vivants().length && this.autreEtage(lanceur, cible)) return `${lanceur} et ${cible} ne sont pas au même étage : il faut d'abord prendre l'escalier ou l'échelle`;
     if (d == null || !porteeTexte) return null;
     if (sansAccentsG(lanceur) !== sansAccentsG(cible)) { const l = this.ligneDeVue(lanceur, cible); if (!l.vue) return l.etage ? `${lanceur} et ${cible} ne sont pas au même étage (l'un des deux est sur une autre carte)` : `${lanceur} ne voit pas ${cible} (mur ou porte fermée entre eux)${this.enVue(lanceur)}`; }
     const max = this.metresSort(porteeTexte);
@@ -1706,7 +1728,9 @@ Object.assign(Grille, {
   ligneDeVue(nomA, nomB) {
     const { nom, positions } = this.carte();
     const T = this.aDisposition(nom) && this.terrain(nom);
-    if ((!this.pion(nomA, positions || []) && this.carteDe(nomA)) || (!this.pion(nomB, positions || []) && this.carteDe(nomB))) return { vue: false, abri: 0, etage: true };
+    if (this.autreEtage(nomA, nomB)) return { vue: false, abri: 0, etage: true };
+    // Tous les deux sur le même autre étage
+    if (!this.pion(nomA, positions || []) && this.carteDe(nomA)) return this.surSonEtage(nomA, () => this.ligneDeVue(nomA, nomB));
     const a = T && this.pion(nomA, positions), b = T && this.pion(nomB, positions);
     if (!a || !b) return { vue: true, abri: 0 };
     const A = this.celluleDe(a, nom), B = this.celluleDe(b, nom);
@@ -2039,6 +2063,16 @@ Object.assign(Grille, {
     Partie.d.carteCombat = { nom: carte, positions: pos };
     return true;
   },
+  // Fait agir quelqu'un sur SON étage : quand l'écran montre un autre étage, ses distances et sa vue étaient fausses (« pas au même étage » que sa cible, pourtant à côté de lui)
+  surSonEtage(nom, fn) {
+    const ici = this.carte().nom, k = nom && !this.pion(nom, this.carte().positions || []) ? this.carteDe(nom) : null;
+    if (!k || k === ici) return fn();
+    this.basculer(k); try { return fn(); } finally { this.basculer(ici); }
+  },
+  autreEtage(nomA, nomB) {
+    const { nom, positions } = this.carte(), ou = n => this.pion(n, positions || []) ? nom : this.carteDe(n), a = ou(nomA), b = ou(nomB);
+    return !!a && !!b && a !== b;
+  },
   // Où est ce personnage s'il n'est pas sur la carte affichée ?
   carteDe(nom) {
     const A = this.ailleurs();
@@ -2358,6 +2392,10 @@ Object.assign(Grille, {
       const s = typeof sortAnnonce === "function" && sortAnnonce(f, act), S = s && Combat.sort(s), loin = S && parseFloat(String(S.portee).replace(",", ".")) >= 9 && !this.porteeSort(f.nom, versEnnemi.nom, S.portee);
       if (loin || (!s && /\b(arc|arbalete|fleches?|carreaux?|fronde)\b/.test(act))) { delete p.x; delete p.y; p.ordre = { reste: true }; return; }
     }
+    // « J'avance vers le gobelin 1 et je l'attaque » : il va au contact si son déplacement suffit (le MJ écrivait « vers=…, m=3 » : arrêté trop loin, l'attaque était refusée)
+    if (versEnnemi && p.ordre.vers && parseFloat(p.ordre.m) > 0 && /\b(approch\w*|avanc\w*|cour[st]?|fonce\w*|charg\w*|vais|rapproch\w*|jette|precipite|elance)\b.*\b(attaqu\w*|frapp\w*|cogn\w*|tranch\w*|poignard\w*)\b/.test(act)
+      && !/\b(arc|arbalete|fleches?|carreaux?|fronde|distance|tire|lance (?:un|une|le|la|mon|ma) |recul\w*|m.eloign\w*|jusqu\w*|metres?|pas)\b/.test(act.slice(act.indexOf(" :") + 2))
+      && sansAccentsG(versEnnemi.nom).split(" ").filter(w => w.length > 2).some(w => act.includes(w))) p.ordre = { contact: versEnnemi.nom };
     const m = act.match(/(?:\bm.eloigne|\b(?:je|et|puis|ensuite) recule|\ben reculant|\bbats? en retraite|prends? (?:mes|de la|des|un peu de) distances?)\b([^.;]*)/);
     if (!m) return;
     // « J'attaque l'ogre PUIS je m'éloigne » : l'attaque d'abord, le recul à la réponse suivante (sinon il est déjà trop loin pour frapper)
@@ -2388,7 +2426,9 @@ Object.assign(Grille, {
   // des personnages, et recevait des attaques d'opportunité. Un ordre identique ne compte que si l'ennemi agit dans ce message ou si son tour vient de passer.
   ordresRepetes(positions) {
     if (this._doigt) return;   // déplacement touché sur un téléphone : pas une réponse du MJ
-    const O = this._tourMJ || {}, avant = Partie.d.ordresEnnemis || {}, neuf = {};
+    const O = this._tourMJ || {}, avant = Partie.d.ordresEnnemis || {};
+    // (l'ordre d'un pion resté sur place une réponse n'est pas oublié : recopié à la réponse suivante, il le faisait reculer encore, au tour d'un autre)
+    const no = Partie.d.combatNo || 0, neuf = Partie.d.ordresCombat === no ? { ...avant } : {}; Partie.d.ordresCombat = no;
     for (const p of positions) {
       const o = p.ordre, f = o && ficheParNom(Partie.d.fiches || [], p.nom), e = f || (o && Combat.trouver(p.nom)); if (!e || o.reste) continue;
       const n = sansAccentsG(e.nom), cle = JSON.stringify(o); neuf[n] = cle;
@@ -2487,21 +2527,30 @@ Object.assign(Grille, {
       } else if (o.escalier || o.passage) {
         p._viaEscalier = true;   // seul un ordre « escalier= » fait changer d'étage un PNJ ou un ennemi
         let ob = this.trouverObjet(T, o.escalier || o.passage, ["passage"]);
+        let depart = null;
         // Nom de l'escalier de DÉPART (« Escalier vers la cave » alors qu'on est déjà dans la cave) : on arrive par l'escalier relié
         if (!ob) {
           const liens = T.objets.filter(x => x.type === "passage" && x.lien);
-          ob = liens.find(x => { const [c2, n2] = x.lien.split(">").map(v => v.trim()); const T2 = c2 !== nomCarte && this.aDisposition(c2) && this.terrain(c2); const o2 = T2 && this.trouverObjet(T2, o.escalier || o.passage, ["passage"]); return o2 && sansAccentsG(o2.nom) === sansAccentsG(n2 || ""); })
+          depart = ob = liens.find(x => { const [c2, n2] = x.lien.split(">").map(v => v.trim()); const T2 = c2 !== nomCarte && this.aDisposition(c2) && this.terrain(c2); const o2 = T2 && this.trouverObjet(T2, o.escalier || o.passage, ["passage"]); return o2 && sansAccentsG(o2.nom) === sansAccentsG(n2 || ""); });
+          ob = ob
             || this.objetApproche(T, o.escalier || o.passage, "passage")
-            || (avant.nom && avant.nom !== nomCarte ? liens.find(x => x.lien.split(">")[0].trim() === avant.nom) : null) || null;
+            || (avant.nom && avant.nom !== nomCarte ? liens.find(x => x.lien.split(">")[0].trim() === avant.nom) : null)
+            // (il arrive d'un étage où le reste du groupe est resté)
+            || (!depuis ? liens.find(x => this.ailleurs()[x.lien.split(">")[0].trim()]?.some(q => this.estPJ(q))) : null) || null;
         }
-        if (ob && this.lienExterne(ob, nomCarte)) p._versPassage = ob;
-        if (ob) x = this.caseAuContact(T, nomCarte, ob, occ, depuis, true);
+        // Le MJ recopie l'ordre du message d'avant (« escalier=Escalier vers l'étage ») pour ceux qui viennent d'arriver à l'étage :
+        // l'escalier est déjà pris, ils restent en haut (ils redescendaient aussitôt, puis le combat les séparait), sauf si un joueur demande à repartir
+        // (« on monte », puis un jet de dés : la suite du même message recopie encore l'escalier)
+        const nEsc = sansAccentsG(p.nom), cEsc = sansAccentsG(o.escalier || o.passage), dejaPris = (Partie.d.escPris ||= {})[nEsc], noE = Partie.d.noAction || 0;
+        if (depart && depuis && (dejaPris?.no === noE && dejaPris.cle === cEsc || !/\b(re)?(descend|mont)\w*|\bgrimp\w*|\bretourn\w*|\bescalier|\bechelle|\bredesc\w*|\bfui[st]?\b|\benfui\w*|\brepart\w*|\bressor\w*|\brejoin\w*/.test(Partie.d.derniereAction || ""))) { ob = null; x = depuis; delete p._viaEscalier; }
+        else if (ob && this.lienExterne(ob, nomCarte)) p._versPassage = ob;
+        if (ob) { x = this.caseAuContact(T, nomCarte, ob, occ, depuis, true); Partie.d.escPris[nEsc] = { no: noE, cle: cEsc }; }
         // « escalier=Escalier secret vers les grottes » qui est en fait le nom d'une salle de la carte : on y va
-        const zEsc = !ob && this.trouverZone(T, o.escalier || o.passage);
+        const zEsc = !ob && !x && this.trouverZone(T, o.escalier || o.passage);
         if (zEsc) x = this.caseDansZone(T, nomCarte, zEsc, occ, depuis && this.zoneProche(T, depuis.c, depuis.r) === zEsc ? depuis : null);
-        quoi = ob || zEsc ? "" : `escalier « ${o.escalier || o.passage} » introuvable`;
+        quoi = ob || zEsc || x ? "" : `escalier « ${o.escalier || o.passage} » introuvable`;
       } else if (o.porte || o.objet) {
-        const ob = this.trouverObjet(T, o.porte || o.objet, o.porte ? ["porte"] : null);
+        const ob = this.trouverObjet(T, o.porte || o.objet, o.porte ? ["porte"] : null) || (o.porte ? this.porteApprochee(T, o.porte) : null);
         if (ob) x = this.caseAuContact(T, nomCarte, ob, occ, depuis, false);
         quoi = ob ? "" : `${o.porte ? "porte" : "objet"} « ${o.porte || o.objet} » introuvable`;
       } else if (o.derriere) {
@@ -2523,7 +2572,9 @@ Object.assign(Grille, {
         if (!x && Z) x = (hostile && depuis && D(depuis, Z) <= 1) ? depuis : this.contactAccessible(T, nomCarte, Z, occ, depuis) || (depuis && !occ.has(depuis.r * T.cols + depuis.c) ? depuis : null);
       } else if (o.loin) {
         // Recul : la case libre à sa portée la plus éloignée de cette créature, sans finir au contact d'un autre ennemi
-        const cible = cellDe(o.loin), v = this.vitesse(p.nom) ?? 9, dit = parseFloat(String(o.m || "").replace(",", ".")), m = Math.min(dit > 0 ? dit : 6 /* « je recule », sans distance : quelques pas */, Math.max(0, v * (this.aFonce(p.nom) ? 2 : 1) - ((Partie.d.mouvements || {})[sansAccentsG(p.nom)] || 0)));
+        // (la chose fuie peut être un pion, mais aussi une porte, un objet ou une salle : « loin=Porte 53 »)
+        const lieuL = !cellDe(o.loin) && (this.trouverObjet(T, o.loin) || this.trouverZone(T, o.loin));
+        const cible = cellDe(o.loin) || (lieuL ? { c: lieuL.c, r: lieuL.r } : null), v = this.vitesse(p.nom) ?? 9, dit = parseFloat(String(o.m || "").replace(",", ".")), m = Math.min(dit > 0 ? dit : 6 /* « je recule », sans distance : quelques pas */, Math.max(0, v * (this.aFonce(p.nom) ? 2 : 1) - ((Partie.d.mouvements || {})[sansAccentsG(p.nom)] || 0)));
         if (!cible || !depuis) quoi = `pion « ${o.loin} » introuvable`;
         else {
           const ennemis = this.hostiles(p.nom, anciens).map(h => cellDe(h.nom)).filter(Boolean), dist = (q, z) => Math.max(Math.abs(q.c - z.c), Math.abs(q.r - z.r));
@@ -2561,8 +2612,10 @@ Object.assign(Grille, {
       // Filet de sécurité : le récit dit que le personnage voit, scrute ou remarque l'endroit « au loin »,
       // sans dire qu'il s'y rend : il reste où il était (on place un pion là où il est, pas là où il regarde)
       if (x && a && this.estPJ(p) && !(o.vers && parseFloat(o.m) > 0) && this.regardeDeLoin(p.nom, texte)
+          // (le joueur a dit que le groupe y va : « on part vers le repaire »)
+          && !/\b(on|nous) (y )?(part|va|avance|approche|entre|fonce|marche|file|navigue|se rend|se dirige|court|rejoint|partons|allons|avancons|entrons)\b/.test(Partie.d.derniereAction || "")
           && Math.max(Math.abs(x.c - depuis.c), Math.abs(x.r - depuis.r)) * CASE > 9) {
-        notes.push(`${p.nom} regarde « ${o.zone || o.salle || o.objet || o.porte || o.contact || o.vers} » de loin sans s'y rendre : pion laissé à sa place (pour l'en approcher, écris vers=<lieu>, m=<mètres>)`);
+        notes.push(`${p.nom} regarde « ${o.zone || o.salle || o.objet || o.porte || o.contact || o.vers || o.escalier || o.passage || "cet endroit"} » de loin sans s'y rendre : pion laissé à sa place (pour l'en approcher, écris vers=<lieu>, m=<mètres>)`);
         x = null; quoi = "";
         this._evite = null; p.x = a.x; p.y = a.y; occ.add(cle(p)); delete p.ordre; p._parOrdre = true; continue;
       }
@@ -2697,11 +2750,19 @@ Object.assign(Grille, {
       }
     }
   },
+  // « Porte de la grue » pour « Porte de la plateforme de la grue (D4 vers D5) » : la seule porte visible qui a les mêmes mots (jamais un passage secret, jamais « Porte 7 »)
+  porteApprochee(T, txt) {
+    const mots = x => sansAccentsG(x).split(/[^a-z0-9]+/).filter(m => (m.length >= 4 || /\d/.test(m)) && !/^(portes?|double|grande?|petite?|lourde?|vers|dans|avec|bois|fermee|ouverte|verrouillee|menant|donnant)$/.test(m)).map(m => m.replace(/(s|x)$/, ""));
+    const v = mots(txt); if (!v.length) return null;
+    const l = T.objets.filter(o => o.type === "porte" && this.trouve(T, o) && (m => v.every(x => m.includes(x)))(mots(o.nom)));
+    return l.length === 1 ? l[0] : null;
+  },
   porte(nomPorte, etat, carte = this.carte().nom) {
     const T = this.terrain(carte);
     if (!T) return null;
     const n = sansAccentsG(nomPorte), e = /verrou/.test(sansAccentsG(etat)) ? "verrouillee" : /ouvr|ouvert|enfonc|brise|defonc/.test(sansAccentsG(etat)) ? "ouverte" : "fermee";
     const portes = T.objets.filter(o => o.type === "porte" && sansAccentsG(o.nom) === n);
+    if (!portes.length) { const q = this.porteApprochee(T, nomPorte); if (q) portes.push(q); }
     for (const o of portes) { (T.etat.portes ||= {})[o.id] = e; if (o.cache) (T.etat.trouves ||= []).push(o.id); }
     return portes.length ? `${portes[0].nom} : ${{ fermee: "fermée", verrouillee: "verrouillée", ouverte: "ouverte" }[e]}` : null;
   },

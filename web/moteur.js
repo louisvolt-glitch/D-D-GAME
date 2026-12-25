@@ -1704,7 +1704,7 @@ function extraireSuivi(texte, notifications) {
     return "";
   });
 
-  texte = texte.replace(/\[(JS|ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi, (_, quoi, c) => {
+  texte = texte.replace(/\[(JS|ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi, (_, quoi, c) => Grille.surSonEtage((n => ficheParNom(d.fiches, n)?.nom || Combat.trouver(n)?.nom)(c.split("|")[0].trim()), () => {
     const q = quoi.toUpperCase();
     if (q === "ACTION") { for (const l of c.split(/[;\n]+/).filter(x => x.trim())) { const r = Combat.actionSpeciale(l); if (r.texte) resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); } return ""; }
     if (q === "BOUSCULER") { const r = Combat.bousculer(c); resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); return ""; }
@@ -1714,7 +1714,7 @@ function extraireSuivi(texte, notifications) {
     const r = q === "ATTAQUE" ? Combat.attaque(c) : Combat.capacite(c);
     resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j));
     return "";
-  });
+  }));
   texte = texte.replace(bloc("FIN_COMBAT"), () => {
     if (typeof Journal !== "undefined") Journal.finCombat(Combat.ennemis());
     const vaincus = Combat.ennemis().filter(e => e.pv <= 0);
@@ -1901,10 +1901,13 @@ const peutJouer = n => {
 };
 function arbitrerTour(brute, ordre, tourDe) {
   const ancien = Partie.d.dernier?.aides?.tour || "", net = sansAccentsMJ;
-  if (!ordre || !tourDe || !ancien || net(tourDe) === net(ancien)) return null;
+  // L'initiative vient d'être lancée : l'ordre se lit depuis le premier. (Celui qui explorait avant le combat servait de repère :
+  // le premier de l'initiative perdait son tour, et le dernier jouait à sa place)
+  const debut = !!ordre && !!tourDe && /(?:^|[:;]\s)[^;:]{1,40} — Initiative\b/.test(messageCourant) && (Partie.d.round || 0) <= 1 && !Partie.d.tourPJ?.attaques && !Partie.d.tourPJ?.autres;
+  if (!ordre || !tourDe || (!debut && (!ancien || net(tourDe) === net(ancien)))) return null;
   // Le personnage qui joue a encore une attaque et un ennemi à sa portée : son tour n'est pas fini, même si le MJ passe au suivant
   const tp = Partie.d.tourPJ;
-  if (tp && !tp.fini && net(tp.nom) === net(ancien) && peutJouer(tp.nom)) {
+  if (!debut && tp && !tp.fini && net(tp.nom) === net(ancien) && peutJouer(tp.nom)) {
     const siens = [...brute.matchAll(/\[(JET|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi)].filter(m => net(m[2].split("|")[0].trim()) === net(tp.nom) && (m[1] === "BOUSCULER" || /empoign/.test(net(m[2])) || m[1] === "JET" && /attaque/.test(net(m[2])) && !/opportunit/.test(net(m[2])))).length;
     const par = Combat.parAction(tp.nom), n = (tp.attaques || 0) + siens, reste = n % par ? par - n % par : 0;
     const proche = Math.min(99, ...Combat.vivants().map(e => Grille.entre(tp.nom, e.nom) ?? 1.5));
@@ -1935,7 +1938,7 @@ function arbitrerTour(brute, ordre, tourDe) {
       && res.every(b => /^rage|second souffle|inspiration/.test(net(b[1] || "")));
     if (bonusSeul) return { garde: true, tour: ancien, demande: tourDe, reste: 0 };
   }
-  const noms = ordre.map(x => x.nom), i = noms.findIndex(n => net(n) === net(ancien)), j = noms.findIndex(n => net(n) === net(tourDe));
+  const noms = ordre.map(x => x.nom), i = debut ? noms.length - 1 : noms.findIndex(n => net(n) === net(ancien)), j = noms.findIndex(n => net(n) === net(tourDe));
   if (i < 0 || j < 0) return null;
   const passes = []; for (let k = (i + 1) % noms.length; k !== j; k = (k + 1) % noms.length) passes.push(noms[k]);
   const ontAgi = new Set([...brute.matchAll(/\[(ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi)].map(m => net(m[2].split("|")[0].trim())));
@@ -1954,7 +1957,7 @@ function arbitrerTour(brute, ordre, tourDe) {
   // Déjà signalé et le MJ insiste : on le laisse faire plutôt que de tourner en rond
   const cle = `${Partie.d.round || 0}|${sautes.join(",")}`; if (Partie.d.dernierSaut === cle) return null;
   const dernier = passes.slice(0, passes.indexOf(sautes[0])).filter(agi).pop();
-  return { sautes, noms, demande: tourDe, cle, tour: dernier || (Combat.trouver(ancien) ? noms[i] : sautes[0]) };
+  return { sautes, noms, demande: tourDe, cle, tour: dernier || (!debut && Combat.trouver(ancien) ? noms[i] : sautes[0]) };
 }
 function consigneSaut(sautes, saut) {
   const s = sautes.length > 1, p = sautes.findIndex(n => !Combat.trouver(n)), ennemis = p < 0 ? sautes : sautes.slice(0, p), suivant = p < 0 ? saut.demande : sautes[p];
@@ -2087,7 +2090,7 @@ function analyserReponse(brute) {
     // Même remarque qu'au message précédent (le MJ replace le pion au même endroit) : on ne la répète pas à l'écran
     const dejaVues = new Set(Partie.d.notesGrillePrec || []);
     // Les corrections techniques destinées au MJ (coordonnées, noms de zone, consignes « utilise… ») ne s'affichent pas aux joueurs
-    const pourMJ = n => /utilise |zone=|coordonn|inconnue sur cette carte|n'existe pas sur cette carte|noms? exacts?|l'application a pris/i.test(n);
+    const pourMJ = n => /utilise |zone=|coordonn|inconnue sur cette carte|n'existe pas sur cette carte|noms? exacts?|l'application a pris|écris |introuvable|pion laissé|sur un autre étage : pour changer/i.test(n);
     for (const n of notesGrille) if (!dejaVues.has(n) && !pourMJ(n)) notifications.push(`📏 ${n}`);
     Partie.d.notesGrillePrec = notesGrille.slice();
     if (notesGrille.length) Partie.d.noteMJ = [Partie.d.noteMJ, ...notesGrille.map(n => n + " (l'application a corrigé sa position sur la carte)")].filter(Boolean).join(" ");
@@ -2721,7 +2724,7 @@ function avecEtat(prompt) {
   const chute = aTerre.length && !groupeATerre ? `\n[À TERRE MAIS VIVANTS] ${aTerre.map(f => `${f.nom} (0 PV, ${(f.etats || []).some(e => /stable/i.test(e)) ? "stable" : `inconscient, ${f.jetsMort?.succes || 0} succès et ${f.jetsMort?.echecs || 0} échecs contre la mort`})`).join(", ")} : pas mort. L'application s'occupe des jets contre la mort.` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
   const milieu = Partie.d.sousLEau ? "\nMILIEU : le groupe est SOUS L'EAU (règles du combat sous-marin appliquées par l'application). Écris [MILIEU] hors de l'eau [/MILIEU] dès qu'il en sort." : "";
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depSeul}${depTel}${zoneTel}${sortImpossible()}${contextePrix(Partie.d.derniereAction || "")}${secretsMJ}\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depSeul}${depTel}${zoneTel}${sortImpossible()}${contextePrix(Partie.d.derniereAction || "")}${secretsMJ}\n[CE QUE DIT UN JOUEUR] Le joueur décide ce que son personnage TENTE, jamais ce qui existe ni ce qui est déjà arrivé. S'il affirme un fait que l'histoire n'a pas établi (« on repart avec le coffre » alors que personne ne l'a trouvé, « le bateau coule », « le chef est mort »), ne le valide pas : raconte ce qui est vraiment là, puis demande-lui ce qu'il fait. Un objet important reste à l'endroit prévu par le livre et ne s'obtient qu'en y allant.\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Relecture : mots anglais glissés dans le récit ----------
@@ -2858,6 +2861,8 @@ function recitContredit(brute, action) {
   const phrases = recit.split(/(?<=[.!?])\s+/), res = String(action);
   const debout = [...res.matchAll(/([^;:.()→]+?) : \d+ dégâts[^;]*?→ (\d+)\/(\d+) PV, ENCORE DEBOUT/g)].map(m => ({ nom: m[1].trim(), pv: m[2], max: m[3] })), tombes = [...res.matchAll(/([^;:.()→]+?) : \d+ dégâts[^;]*?→ 0 PV, hors de combat/g)].map(m => m[1].trim());
   const CHUTE = /s'(?:effondre|ecroule|affale)\b|avant de s'(?:effondrer|ecrouler)|\bterrassee?\b|\bsuccombe\b|\bsans vie\b|\bmeurt\b|rend (?:son dernier|l'ame)|\btombe (?:raide )?morte?\b|\bcadavre\b/, NIE = /\b(?:sans|manque|faillit?|failli|pres|refuse|menace|presque|ne|n'|pas encore|semble|sur le point|comme s)\b[^.]{0,40}$/;
+  // Sort résisté ou coup raté : l'ennemi visé n'a pas « ENCORE DEBOUT » dans les résultats, mais il est bien vivant (« il s'effondre, carbonisé »)
+  if (!tombes.length) for (const e of Combat.vivants()) if (res.includes(e.nom) && !debout.some(x => memeNom(x.nom, e.nom)) && new RegExp(`${ech(e.nom)}[^;/]*(?:RÉUSSIE|\\brate\\b)|\\brate ${ech(e.nom)}`).test(res)) debout.push({ nom: e.nom, pv: e.pv, max: e.pvMax });
   // (seulement quand rien d'autre n'est tombé : « le gnoll s'effondre » pourrait parler d'un autre)
   if (debout.length && !tombes.length && !/à terre|INCONSCIENT|paralys|endormi|inconscient/i.test(res)) for (const e of debout) {
     const vivant = Combat.trouver(e.nom); if (!vivant || !(vivant.pv > 0) || /terre/.test(sansAccentsMJ((vivant.etats || []).join()))) continue;
@@ -2983,12 +2988,15 @@ function noterVoyage(action) {
   const noms = new Set();
   let tous = false, bouge = false;
   for (const { nom, texte } of morceaux) {
-    const t = sansAccentsMJ(texte).replace(/[’]/g, "'");
+    // (« je monte la garde » n'est pas monter l'escalier)
+    const t = sansAccentsMJ(texte).replace(/[’]/g, "'").replace(/\b(re)?mont\w* (?=(la|bonne) garde|le camp|la tente|un plan)/g, "garde ");
     if (BOUGE.test(t)) bouge = true;
     const reste = /\b(reste|restez|restent|rester|attend\w*|surveill\w*|garde\w* la|bouge pas|bougez pas)\b/.test(t);
     const seul = /\b(seule?|sans (vous|les autres|eux))\b/.test(t) || (reste && !/\b(on|nous) (ne )?rest/.test(t));
     if (!seul && (/\b(on|nous)\s+(y\s+)?(va|monte|descend|remonte|redescend|grimpe|gravit|prend|emprunte|rejoin|suit|sort|entre|retourne|allons|montons|descendons|remontons|redescendons|prenons|empruntons|rejoignons|suivons|sortons|entrons|retournons|continu)/.test(t)
-      || /\b(tout le monde|tout le groupe|le groupe|tous ensemble|tous les (deux|trois|quatre|cinq|six)|suivez[- ]moi|venez|allons-y|montons|descendons|remontons|redescendons)\b/.test(t))) tous = true;
+      // (« une blague pour détendre tout le monde » : seulement avec un verbe de déplacement)
+      || BOUGE.test(t.replace(/\bsuis\b(?! (moi|le|la|les))/g, "")) && !/\bje (suis|accompagne|rejoins) (tout )?(le groupe|tout le monde)/.test(t) && /\b(tout le monde|tout le groupe|le groupe|tous ensemble|tous les (deux|trois|quatre|cinq|six))\b/.test(t)
+      || /\b(suivez[- ]moi|venez|allons-y|montons|descendons|remontons|redescendons)\b/.test(t))) tous = true;
     if (!table || (BOUGE.test(t) && !(reste && !/\bje (monte|descend|remonte|redescend|vais)/.test(t)))) noms.add(nom);
     // Compagnon emmené : « avec Brokk », « je porte Brokk »
     for (const m of t.matchAll(/\b(?:avec|et|port\w*|emmen\w*|train\w*|aid\w*|soutien\w*|tir\w*)\s+([^.;!?]{2,40})/g))

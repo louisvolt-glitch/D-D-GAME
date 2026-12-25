@@ -10,8 +10,16 @@ const NOMS_CARAC_LONGS = { force: "FOR", dexterite: "DEX", constitution: "CON", 
   for: "FOR", dex: "DEX", con: "CON", int: "INT", sag: "SAG", cha: "CHA" };
 
 const Combat = {
+  // Ni arme, ni armure, ni bouclier : seulement des armes naturelles (loup, araignée…). Fiche inconnue ou doute : on laisse faire.
+  sansMetal(e) {
+    const m = this.modele(e.modele || e.nom), att = (m?.actions || []).filter(a => a.attaque);
+    if (!att.length || /armure|maille|ecailles|harnois|bouclier|clout|broigne|cuirasse|plate|rapiece/.test(sansAccentsC(m.caDetail || "").replace(/armure naturelle/g, ""))) return false;
+    if (/construct|artificiel|elementaire/.test(sansAccentsC(m.type || ""))) return false;
+    return att.every(a => /^(griffe|morsure|corne|sabot|queue|tentacule|bec|serre|dard|coup|pseudopode|crocs?|defense|patte|toucher|gifle|poing|etreinte|constriction|ecrasement|charge|belier|toile|langue|crachat|aile|pince)/.test(sansAccentsC(a.nom)));
+  },
   // Monstre du SRD à partir d'un nom (« gobelins », « Gobelin 2 », « dragon rouge adulte »…)
   modele(nom) {
+    if (!nom) return null;   // allié du groupe (acolyte, garde…) : ni fiche ni profil de monstre ; sans ce contrôle, la réponse du MJ était perdue
     let n = sansAccentsC(nom).replace(/(?:\s*#?\d+|\s+[ivx]+)$/, "").trim();
     if (INDEX_MONSTRES.has(n)) return INDEX_MONSTRES.get(n);
     const singulier = n.split(" ").map(m => m.length > 3 ? m.replace(/(s|x)$/, "") : m).join(" ");
@@ -1682,7 +1690,12 @@ Object.assign(Combat, {
       if (z) { ciblesTxt = z.cibles.join(", "); noteCibles += z.note; centreZone = z.centre; }
     }
     // Plus d'emplacement assez haut : refusé AVANT de dépenser l'action (elle était perdue pour rien)
-    const dejaActif = s && s.concentration && /^(appel de la foudre|rayon de lune|trait ensorcele|caresse du vampire)$/.test(sansAccentsC(s.nom)) && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`));
+    // Métal brûlant : ré-appliqué aux tours suivants par une action bonus, sur le même objet chauffé (une autre cible = un nouveau sort)
+    const metalB = !!s && /^metal brulant$/.test(sansAccentsC(s.nom)), cibleM = metalB ? (ciblesTxt || "").split(/[,;&]| et /)[0].trim() : "";
+    const nomM = metalB ? this.trouver(cibleM)?.nom || ficheParNom(Partie.d.fiches || [], cibleM)?.nom || cibleM : "";
+    const dejaActif = s && s.concentration && (/^(appel de la foudre|rayon de lune|trait ensorcele|caresse du vampire)$/.test(sansAccentsC(s.nom)) || metalB && !!nomM && f.metalChauffe === nomM) && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`));
+    if (metalB && this.trouver(cibleM) && this.sansMetal(this.trouver(cibleM)))
+      return { texte: `${nomM} ne tient ni ne porte aucun objet en métal : ${s.nom} n'aurait aucun effet sur lui. Aucun emplacement ni action dépensés : ${f.nom} peut faire autre chose.` };
     if (niveauSort > 0 && !dejaActif && !(/rituel/i.test(option || "") && s?.rituel)) {
       const e = this.lireEmplacements(f), voulu = Math.max(niveauSort, parseInt(nivTxt, 10) || niveauSort);
       if (Object.keys(e.niveaux).length + (e.pacte ? 1 : 0) > 0 && !(e.pacte && e.pacte.reste > 0 && e.pacte.niveau >= niveauSort) && !Object.keys(e.niveaux).some(n => +n >= voulu && e.niveaux[n].reste > 0))
@@ -1690,7 +1703,7 @@ Object.assign(Combat, {
     }
     if (enReaction) this.utiliserReaction(f.nom);
     else {
-      const bonusSort = /bonus/.test(sansAccentsC(s?.temps || "")) || this.accelere === f.nom, longSort = /minute|heure/.test(sansAccentsC(s?.temps || "")) && !/^1 action/.test(sansAccentsC(s?.temps || ""))   /* Croissance végétale : « 1 action ou 8 heures » */;
+      const bonusSort = /bonus/.test(sansAccentsC(s?.temps || "")) || this.accelere === f.nom || (metalB && dejaActif), longSort = /minute|heure/.test(sansAccentsC(s?.temps || "")) && !/^1 action/.test(sansAccentsC(s?.temps || ""))   /* Croissance végétale : « 1 action ou 8 heures » */;
       // Incantation d'une minute ou plus : dix rounds de suite sans rien faire d'autre, donc pas en plein combat
       if (longSort && this.vivants().length && this.tourEnCours(f.nom))
         return { texte: `${s.nom} demande ${s.temps} d'incantation : IMPOSSIBLE en plein combat (${f.nom} devrait y passer toutes ses actions). Aucun emplacement ni action dépensés : il peut faire autre chose.` };
@@ -1700,16 +1713,16 @@ Object.assign(Combat, {
         return { texte: `${f.nom} a déjà lancé ${bonusSort ? tp.sortNiveau : tp.sortBonus} ce tour : avec un sort en action bonus, l'autre sort du tour ne peut être qu'un tour de magie. ${s ? s.nom : nomSortDemande} est IMPOSSIBLE ce tour-ci (aucun emplacement dépensé, son ${bonusSort ? "action bonus" : "action"} lui reste).` };
       if (!longSort && !this.utiliserAction(f.nom, bonusSort ? "bonus" : "action"))
         return { texte: `${f.nom} a déjà utilisé son ${bonusSort ? "action bonus" : "action"} ce tour : ${s ? s.nom : nomSortDemande} est IMPOSSIBLE maintenant (aucun emplacement dépensé). Il peut encore se déplacer${bonusSort ? " ou agir" : " ou utiliser son action bonus"}.` };
-      if (tp && !longSort) { if (bonusSort) tp.sortBonus = s ? s.nom : nomSortDemande; else if (niveauSort > 0 && !dejaActif) tp.sortNiveau = s ? s.nom : nomSortDemande; }
+      if (tp && !longSort && !(metalB && dejaActif)) { if (bonusSort) tp.sortBonus = s ? s.nom : nomSortDemande; else if (niveauSort > 0 && !dejaActif) tp.sortNiveau = s ? s.nom : nomSortDemande; }
     }
     // Emplacement de sort (rituel : aucun, mais 10 minutes de plus)
     let niv = niveauSort;
     // Sort déjà actif qu'on réutilise à un tour suivant (Appel de la foudre, Rayon de lune, Trait ensorcelé) : une action, sans emplacement
-    const relance = s && s.concentration && /^(appel de la foudre|rayon de lune|trait ensorcele|caresse du vampire)$/.test(sansAccentsC(s.nom))
-      && (f.etats || []).some(e => sansAccentsC(e) === sansAccentsC(`Concentration : ${s.nom}`));
+    const relance = dejaActif;
+    if (metalB) f.metalChauffe = nomM;
     if (relance) {
       niv = f.niveauConcentration || niveauSort;
-      lignes.push(`${f.nom} utilise de nouveau ${s.nom}, déjà actif (son action, aucun emplacement dépensé)`);
+      lignes.push(`${f.nom} utilise de nouveau ${s.nom}, déjà actif (son action${metalB ? " bonus" : ""}, aucun emplacement dépensé)`);
       if (/^trait ensorcele$/.test(sansAccentsC(s.nom))) {
         const c = this.trouver(String(ciblesTxt || "").split(/[,;&]| et /)[0]?.trim() || "");
         const n = lancerJetMJ({ nom: "dégâts", expr: "1d12" }).total;
@@ -1774,7 +1787,7 @@ Object.assign(Combat, {
       lignes.push(`${s.nom} : jet d'attaque de sort ${signe(l.attaque)} contre ${cibles.join(", ") || "la cible"}${des ? ` (dégâts ${des} ${this.typeDuSort(s)} si ça touche)` : ""}`);
     } else if (s.sauvegarde) {
       const carac = NOMS_CARAC_LONGS[sansAccentsC(s.sauvegarde)], total = des ? lancerJetMJ({ nom: "dégâts", expr: des }).total : 0;
-      lignes.push(`${s.nom} : sauvegarde de ${s.sauvegarde} DD ${l.dd}${des ? ` ; ${total} dégâts ${this.typeDuSort(s)} (${des})${s.moitie ? ", la moitié en cas de réussite" : ""}` : ""}`);
+      lignes.push(`${s.nom} : sauvegarde de ${s.sauvegarde} DD ${l.dd}${des ? ` ; ${total} dégâts ${this.typeDuSort(s)} (${des})${s.moitie ? ", la moitié en cas de réussite" : metalB ? ", subis dans tous les cas (la sauvegarde évite seulement de lâcher l'objet)" : ""}` : ""}`);
       let affecte = false;
       // Façonneur de sorts (magicien évocateur, niveau 2) : jusqu'à 1 + niveau du sort alliés réussissent d'office et n'ont aucun dégât
       let epargnes = this.faconne(f, s) ? 1 + niv : 0;
@@ -1786,8 +1799,9 @@ Object.assign(Combat, {
           const r = this.sauvegardeMonstre(e, carac, l.dd, true);
           if (!r.reussi) affecte = true;
           lignes.push(r.texte);
-          const n = r.reussi ? (s.moitie ? Math.floor(total / 2) : 0) : total;
+          const n = r.reussi && !metalB ? (s.moitie ? Math.floor(total / 2) : 0) : total;
           if (n) lignes.push(this.degats(e.nom, n, this.typeDuSort(s), true).texte);
+          if (metalB && !r.reussi && e.pv > 0) lignes.push(`${e.nom} lâche l'objet brûlant s'il le peut (une arme tombe à ses pieds) ; s'il s'agit de son armure, il a le désavantage à ses attaques et à ses tests jusqu'au prochain tour de ${f.nom}`);
           if (!r.reussi && e.pv > 0 && /^moquerie cruelle$/.test(sansAccentsC(s.nom))) {
             const etatM = "Moquerie cruelle (désavantage à sa prochaine attaque)"; this.poserEtat(e, etatM); this.ajouterEffet({ cible: e.nom, etat: etatM, lanceur: f.nom, sort: s.nom, fin: { quand: "fin", de: e.nom } });
             lignes.push(`${e.nom} aura le désavantage à sa prochaine attaque (compté par l'application)`);
