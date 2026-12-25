@@ -1135,6 +1135,13 @@ Object.assign(Combat, {
       const t = `${reussi ? "RÉUSSIE" : "RATÉE"} (DD ${e.dd}) : ${reussi ? `${f.nom} garde son maximum de PV` : this.reduireMax(f, e.drain)}`;
       return { bon: reussi, texte: t, pourMJ: t };
     }
+    if (e.trappe) {
+      const T = Grille.aDisposition(e.trappe.carte) ? Grille.terrain(e.trappe.carte) : null, o = T?.objets.find(x => x.id === e.trappe.id); if (reussi && o) Grille.poserTrappe(o, e.trappe.carte, "brisee");
+      const t = `${reussi ? "RÉUSSI" : "RATÉ"} (DD ${e.dd}) : « ${e.trappe.nom} » ${reussi ? "cède, le passage est ouvert" : "tient bon"}`; return { bon: reussi, texte: t, pourMJ: t };
+    }
+    if (e.passage) {
+      const s = reussi ? "" : Grille.forcerPassage(f, e.passage), t = `${reussi ? "RÉUSSI" : "RATÉ"} (DD ${e.dd}) : ${reussi ? `${f.nom} tient bon, ${e.passage.ennemi} ne passe pas` : s || `${f.nom} est bousculé`}`; return { bon: reussi, texte: t, pourMJ: t };
+    }
     if (e.eteindre) {
       if (reussi) this.eteindre(ficheParNom(Partie.d.fiches || [], e.eteindre) || this.trouver(e.eteindre));
       const t = `${reussi ? "RÉUSSI" : "RATÉ"} (DD ${e.dd}) : ${e.eteindre} ${reussi ? "n'est plus en feu" : "brûle toujours"}`;

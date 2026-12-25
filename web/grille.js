@@ -590,6 +590,15 @@ const Grille = {
     const v = this.vitesse(f.nom) ?? 9; let reste = v * (this.aFonce(f.nom) ? 2 : 1) - (B[cle] || 0);
     if (m.d > reste + 0.01 && !this.aFonce(f.nom) && /\b(fonce\w*|cour[st]?|sprint\w*)\b/.test(act) && !/\b(attaqu\w*|frapp\w*)\b/.test(act) && Combat.tourEnCours(f.nom) && Combat.utiliserAction(f.nom)) { Partie.d.fonce = { nom: f.nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 }; reste += v; }
     if (reste < CASE) { notes.push(`${f.nom} n'a plus de déplacement ce tour-ci : il est encore à ${metresTexte(m.d)} de « ${m.o.nom} »`); return null; }
+    const barre = this.barrage(f.nom, m.o, k); if (barre && m.d <= reste + 0.01) { notes.push(`${f.nom} ne peut pas passer : ${barre.texte}`); return null; }
+    if (m.d <= reste + 0.01 && this.trappe(m.o, k)?.etat === "fermee") this.poserTrappe(m.o, k, "ouverte");
+    if (this.monteeDe(f.nom, m.o, k)) m.d = 0;
+    const g = m.d <= reste + 0.01 ? this.gravir(f.nom, m.o, k, reste - m.d) : null;
+    if (g && !g.fini) {
+      const occ = new Set(this.ailleurs()[k].filter(q => q !== pion).map(q => { const x = this.celluleDe(q, k); return x.r * T.cols + x.c; })), but = m.d ? m.ch.cases.filter(q => !occ.has(q.r * T.cols + q.c)).pop() : null; if (but) { Object.assign(pion, this.centreDe(but.c, but.r, k)); delete pion.decale; }
+      B[cle] = (B[cle] || 0) + m.d + g.cout; notes.push(`${f.nom} est dans « ${m.o.nom} » : encore ${metresTexte(g.reste)}, il arrivera à son prochain tour`); return null;
+    }
+    if (g) { m.d += g.cout; reste = Math.max(reste, m.d); this.noterFuite(k); }
     if (m.d <= reste + 0.01) {
       const T2 = this.terrain(nomCarte), o2 = T2.objets.find(x => x.type === "passage" && sansAccentsG(x.nom) === sansAccentsG(m.l.nom)) || T2.objets.find(x => this.lienExterne(x, nomCarte)?.carte === k), la = nomCarte === this.carte().nom ? this.carte().positions || [] : this.ailleurs()[nomCarte] || [];
       const cell = this.arrivees(nomCarte, o2, new Set(la.filter(q => Number.isFinite(q.x)).map(q => { const x = this.celluleDe(q, nomCarte); return x.r * T2.cols + x.c; })), 1)[0]; if (!cell) return null;
@@ -637,6 +646,12 @@ const Grille = {
       const loin = positions.filter(p => Object.entries(A).some(([k, l]) => k !== nomCarte && l.some(q => ici(q.nom) === ici(p.nom))));
       if (loin.length) {
         positions = positions.filter(p => !loin.includes(p));
+        // Ennemi que le MJ place directement à l'étage du groupe : il doit prendre le passage, avec son déplacement
+        for (const p of [...loin]) {
+          const e = !ficheParNom(Partie.d.fiches || [], p.nom) && Combat.trouver(p.nom); if (!e || !(e.pv > 0)) continue;
+          const deja = Partie.d.poursuites?.[ici(e.nom)]; loin.splice(loin.indexOf(p), 1); if (deja && deja.no === (Partie.d.noAction || 0) && deja.combat === (Partie.d.combatNo || 0)) continue;
+          const r = this.poursuivreUn(e.nom, true); if (r) { etages.push(r.texte); if (r.jets) this._jetsPoursuite = [...(this._jetsPoursuite || []), ...r.jets]; Partie.d.noteMJ = [Partie.d.noteMJ, `${r.texte}.`].filter(Boolean).join(" "); } else notes.push(`${e.nom} est sur un autre étage : pour changer d'étage, il faut prendre un escalier`);
+        }
         for (const p of [...loin]) { const n0 = notes.length, x = this.rejoindreAutreCarte(p, nomCarte, notes); if (x) positions.push(x); if (x || notes.length > n0) loin.splice(loin.indexOf(p), 1); }
         if (loin.length) notes.push(`${loin.map(p => p.nom).join(", ")} ${loin.length > 1 ? "sont" : "est"} sur un autre étage : pour changer d'étage, il faut prendre un escalier`);
       }
@@ -1002,6 +1017,7 @@ const Grille = {
       if (etages.length) Partie.d.noteMJ = [Partie.d.noteMJ, ...etages.map(n => n + ".")].filter(Boolean).join(" ");
       nomCarte = e.nom; res.positions = positions = e.positions;
     }
+    if (this._jetsPoursuite) { res.jets.push(...this._jetsPoursuite); this._jetsPoursuite = null; }
     Partie.d.carteCombat = { nom: nomCarte, positions };
     res.nomCarte = nomCarte;
     const T2 = nomCarte === T?.carte ? T : this.aDisposition(nomCarte) && this.terrain(nomCarte);
@@ -1013,6 +1029,8 @@ const Grille = {
   nouveauRound() {
     Partie.d.round = (Partie.d.round || 0) + 1;
     Partie.d.mouvements = {};
+    // (poursuite faite dans ce même message : son déplacement compte déjà pour ce tour)
+    for (const [k, p] of Object.entries(Partie.d.poursuites || {})) if (p.no === (Partie.d.noAction || 0) && p.combat === (Partie.d.combatNo || 0)) Partie.d.mouvements[k] = p.m;
   },
 
   // Ennemis que ce combattant voit d'où il est (pour que le MJ choisisse une cible possible au lieu de redemander la même)
@@ -1830,7 +1848,7 @@ Object.assign(Grille, {
     const passages = T.objets.filter(o => o.type === "passage" && vu.has(o.r * T.cols + o.c) && this.trouve(T, o));
     const internes = passages.filter(o => !this.lienExterne(o, nom)), externes = passages.filter(o => this.lienExterne(o, nom));
     if (internes.length) lignes.push("Passages visibles : " + internes.slice(0, 8).map(o => `${o.nom}${o.lien ? ` (mène à ${o.lien})` : ""}, ${ou(o.c, o.r)}`).join(" ; ") + ". Pour l'emprunter, écris escalier=<nom du passage d'arrivée> (ou zone=<salle d'arrivée>) : l'application vérifie le trajet.");
-    if (externes.length) lignes.push("Escaliers vers un autre étage (autre carte) : " + externes.slice(0, 8).map(o => { const l = this.lienExterne(o, nom); return `${o.nom} (vers ${this.titreCarte(l.carte)}, ${ou(o.c, o.r)})`; }).join(" ; ") + ". Pour le prendre, écris escalier=<nom de l'escalier> pour ce pion dans [CARTE] : l'application change elle-même de carte et pose les pions à l'arrivée. Chaque personnage ne change d'étage que si SON joueur le demande (ou si le groupe dit « on y va tous ») : ne fais jamais suivre les autres d'office, ils restent où ils sont.");
+    if (externes.length) lignes.push("Escaliers vers un autre étage (autre carte) : " + externes.slice(0, 8).map(o => { const l = this.lienExterne(o, nom); const n = this.naturePassage(o, nom), tr = this.trappe(o, nom)?.etat, cm = n.genre === "echelle" ? n.m * 2 : n.m; return `${o.nom} (vers ${this.titreCarte(l.carte)}, ${ou(o.c, o.r)}${Combat.vivants().length && cm ? `, ${metresTexte(cm)} de déplacement pour ${n.genre === "echelle" ? "grimper" : "monter ou descendre"}` : ""}${tr && tr !== "ouverte" ? `, trappe ${{ fermee: "fermée", bloquee: "BLOQUÉE", brisee: "brisée" }[tr]}` : ""})`; }).join(" ; ") + ". Pour le prendre, écris escalier=<nom de l'escalier> pour ce pion dans [CARTE] : l'application change elle-même de carte et pose les pions à l'arrivée. Chaque personnage ne change d'étage que si SON joueur le demande (ou si le groupe dit « on y va tous ») : ne fais jamais suivre les autres d'office, ils restent où ils sont.");
     const A = this.ailleurs(), autres = Object.entries(A).filter(([, l]) => l.length);
     if (autres.length) lignes.push("AUTRES ÉTAGES (pions qui ne sont pas sur cette carte) : " + autres.map(([k, l]) => `${this.titreCarte(k)} (carte ${k}) : ${l.map(p => { const T2 = this.aDisposition(k) && this.terrain(k), c = T2 && this.celluleDe(p, k), z = c && this.zoneProche(T2, c.c, c.r); return `${p.nom} (${z ? `en ${z.nom}` : `x=${Math.round(p.x)}, y=${Math.round(p.y)}`}, type=${p.type || "pnj"})`; }).join(", ")}`).join(" ; ") + ". Ils ne voient pas ce qui se passe ici et ne peuvent pas être attaqués d'ici. Un bloc [CARTE] ne décrit qu'une carte : pour faire agir ou bouger ces pions, écris [CARTE: leur carte] avec leurs positions (l'application garde les autres où ils sont). Le groupe est séparé : raconte seulement ce que perçoit le personnage qui agit, et n'y fais pas apparaître les autres. L'écran affiche l'étage du personnage qui agit ou dont c'est le tour ([TOUR]).");
     const portes = T.objets.filter(o => o.type === "porte" && vu.has(o.r * T.cols + o.c) && this.trouve(T, o));
@@ -2195,6 +2213,215 @@ Object.assign(Grille, {
   aDesEtages() { const k = this.carte().nom, T = k && this.aDisposition(k) ? this.terrain(k) : null; return this.groupeSepare() || !!T?.objets.some(o => this.lienExterne(o, k)); },
   groupeSepare() { return Object.values(this.ailleurs()).some(l => l.some(p => this.estPJ(p))); },
   // Pions arrivés sur un passage vers une autre carte pendant ce tour : changement d'étage
+  // ---------- Monter, descendre, trappes, poursuite d'un étage à l'autre (combat) ----------
+  carteOu(nom) { const k = this.carte(); return this.pion(nom, k.positions || []) ? k.nom : this.carteDe(nom); },
+  pionsDe(carte) { const k = this.carte(); return k.nom === carte ? k.positions || [] : this.ailleurs()[carte] || []; },
+  // Les deux bouts d'un passage : l'objet sur cette carte, et celui de l'autre carte
+  autreBout(o, carte) {
+    const l = this.lienExterne(o, carte), T2 = l && this.aDisposition(l.carte) ? this.terrain(l.carte) : null;
+    return T2 && (T2.objets.find(x => x.type === "passage" && sansAccentsG(x.nom) === sansAccentsG(l.nom)) || T2.objets.find(x => this.lienExterne(x, l.carte)?.carte === carte)) || null;
+  },
+  clePassage(o, carte) { const l = this.lienExterne(o, carte), o2 = this.autreBout(o, carte); return [`${carte}>${sansAccentsG(o.nom)}`, `${l?.carte}>${sansAccentsG(o2?.nom || l?.nom || "")}`].sort().join("|"); },
+  // Escalier : 3 m de déplacement. Échelle ou trappe : 3 m à grimper, comptés double. Porte, sentier, tunnel, monte-charge : rien de plus.
+  naturePassage(o, carte) {
+    const t = sansAccentsG(`${o.nom} ${this.autreBout(o, carte)?.nom || this.lienExterne(o, carte)?.nom || ""}`), h = parseFloat((t.match(/(\d+) m plus bas/) || [])[1] || 3);
+    const genre = /fond marin|inonde/.test(t) && !/escalier/.test(t) ? "plat" : /echelle/.test(t) ? "echelle" : /escalier|colimacon|marches/.test(t) ? "escalier" : /trappe|ecoutille|\btrou\b|puits/.test(t) ? "echelle" : "plat";
+    return { genre, m: genre === "plat" ? 0 : h, fermable: /trappe|ecoutille/.test(t), etroit: genre !== "plat" && !/grand escalier/.test(t) };
+  },
+  grimpeBien(nom) {
+    const f = ficheParNom(Partie.d.fiches || [], nom);
+    if (f) return /escalade|vol\b/.test(sansAccentsG(beteDe(f)?.vitesse || "")) || (f.capacites || []).some(c => /monte-en-l.air|pattes d.araignee|grimpeur/.test(sansAccentsG(c))) || (f.etats || []).some(e => /^(vol|en vol|levitation|pattes d.araignee)/.test(sansAccentsG(e)));
+    return /escalade|\bvol\b|climb|\bfly/.test(sansAccentsG(Combat.modele((Combat.trouver(nom) || Combat.allie?.(nom))?.modele)?.vitesse || ""));
+  },
+  // Montée commencée au tour d'avant : ce qui reste à grimper
+  monteeDe(nom, o, carte) {
+    const m = Partie.d.montees?.[sansAccentsG(nom)]; if (!m || m.combat !== (Partie.d.combatNo || 0) || m.cle !== this.clePassage(o, carte) || m.carte !== carte) return null;
+    const p = this.pion(nom, this.pionsDe(carte)), c = p && this.celluleDe(p, carte); return c && Math.max(Math.abs(c.c - o.c), Math.abs(c.r - o.r)) <= 1 ? m : null;
+  },
+  coutMontee(nom, o, carte) {
+    const m = this.monteeDe(nom, o, carte); if (m) return m.reste;
+    const n = this.naturePassage(o, carte); return n.genre === "echelle" && !this.grimpeBien(nom) ? n.m * 2 : n.m;
+  },
+  // Grimpe avec ce qu'il lui reste : { fini, cout } ; sinon il finira à son prochain tour
+  gravir(nom, o, carte, dispo) {
+    const du = this.coutMontee(nom, o, carte), S = (Partie.d.montees ||= {}), k = sansAccentsG(nom);
+    if (dispo + 0.01 >= du) { delete S[k]; return { fini: true, cout: du }; }
+    const cout = Math.max(0, Math.floor(dispo / CASE + 0.01) * CASE); S[k] = { cle: this.clePassage(o, carte), carte, reste: du - cout, combat: Partie.d.combatNo || 0 };
+    return { fini: false, cout, reste: du - cout };
+  },
+  // Trappe : { etat: "fermee" | "bloquee" | "brisee", cote: carte d'où on l'a bloquée, dd }. Sans rien : ouverte
+  trappe(o, carte) { return this.naturePassage(o, carte).fermable ? Partie.d.trappes?.[this.clePassage(o, carte)] || { etat: "ouverte" } : null; },
+  poserTrappe(o, carte, etat, dd = 15) { (Partie.d.trappes ||= {})[this.clePassage(o, carte)] = { etat, cote: carte, dd }; },
+  // Ce qui empêche de passer : trappe bloquée, ou quelqu'un d'hostile debout dans un passage large d'une case (deux tailles d'écart : on passe)
+  barrage(nom, o, carte) {
+    const t = this.trappe(o, carte), l = this.lienExterne(o, carte), m = Combat.modele(Combat.trouver(nom)?.modele);
+    if (m && /incorporel/.test(sansAccentsG(JSON.stringify(m.traits || "")))) return null;
+    if (t?.etat === "bloquee") return { trappe: t, texte: t.cote === carte ? `« ${o.nom} » est bloquée : il faut d'abord la débloquer` : `« ${o.nom} » est bloquée de l'autre côté : il faut la forcer (Force DD ${t.dd})` };
+    if (!this.naturePassage(o, carte).etroit) return null;
+    const o2 = this.autreBout(o, carte), taille = this.tailleDe(nom);
+    for (const [k, x] of [[carte, o], [l?.carte, o2]]) if (k && x) for (const h of this.hostiles(nom, this.pionsDe(k))) {
+      if (!Number.isFinite(h.x) || Math.abs(this.tailleDe(h.nom) - taille) >= 2) continue;
+      const c = this.celluleDe(h, k); if (c.c === x.c && c.r === x.r) return { qui: h.nom, carte: k, o: x, texte: `${h.nom} barre le passage « ${o.nom} »` };
+    }
+    return null;
+  },
+  // Trappe à portée de main (sur la case ou à côté)
+  trappeProche(nom, mots = "") {
+    const carte = this.carteOu(nom), T = carte && this.aDisposition(carte) ? this.terrain(carte) : null, p = T && this.pion(nom, this.pionsDe(carte)); if (!p) return null;
+    const A = this.celluleDe(p, carte), l = T.objets.filter(o => this.lienExterne(o, carte) && this.trouve(T, o) && this.naturePassage(o, carte).fermable && Math.max(Math.abs(o.c - A.c), Math.abs(o.r - A.r)) <= 1);
+    const o = l.find(o => mots && mots.includes(sansAccentsG(o.nom))) || l.sort((a, b) => Math.hypot(a.c - A.c, a.r - A.r) - Math.hypot(b.c - A.c, b.r - A.r))[0];
+    return o ? { o, carte, t: this.trappe(o, carte) } : null;
+  },
+  interactionLibre(nom) { const i = Partie.d.interaction; return !Combat.vivants().length || !(i && i.nom === nom && i.round === (Partie.d.round || 0) && i.combat === (Partie.d.combatNo || 0)); },
+  // Ce qu'il peut faire de cette trappe. Fermer ou ouvrir : l'interaction gratuite du tour. Bloquer, débloquer, forcer : une action
+  gestesTrappe(nom, x = this.trappeProche(nom)) {
+    if (!x) return [];
+    const { t, carte } = x, tp = Combat.tourEnCours(nom), libre = this.interactionLibre(nom), act = !tp || Combat.actionsUtilisees(tp) < (tp.actionsMax || 1);
+    if (t.etat === "ouverte") return libre ? ["fermer", ...(act ? ["bloquer"] : [])] : [];
+    if (t.etat === "fermee") return [...(libre ? ["ouvrir"] : []), ...(act ? ["bloquer"] : [])];
+    return t.etat === "bloquee" && act ? [t.cote === carte ? "debloquer" : "forcer"] : [];
+  },
+  manierTrappe(nom, geste, x = this.trappeProche(nom)) {
+    if (!x) return { ok: false, texte: `${nom} n'est pas à côté d'une trappe : il faut être sur sa case ou juste à côté` };
+    const { o, carte, t } = x, enCombat = Combat.vivants().length > 0, voulu = { fermer: "fermee", ouvrir: "ouverte", bloquer: "bloquee", debloquer: "ouverte" }[geste];
+    if (t.etat === "brisee") return { ok: false, texte: `« ${o.nom} » a été brisée : elle ne ferme plus` };
+    if (voulu === t.etat) return { ok: true, deja: true, texte: `« ${o.nom} » est déjà ${{ fermee: "fermée", ouverte: "ouverte", bloquee: "bloquée" }[voulu]}` };
+    if (geste === "ouvrir" && t.etat === "bloquee") geste = t.cote === carte ? "debloquer" : "forcer";
+    if (geste === "fermer" && t.etat === "bloquee") return { ok: true, deja: true, texte: `« ${o.nom} » est déjà bloquée` };
+    const dessus = [[carte, o], [this.lienExterne(o, carte).carte, this.autreBout(o, carte)]].flatMap(([k, z]) => z ? this.pionsDe(k).filter(q => { if (!Number.isFinite(q.x)) return false; const c = this.celluleDe(q, k); return c.c === z.c && c.r === z.r; }) : []);
+    if (/^(fermer|bloquer)$/.test(geste) && dessus.length) return { ok: false, texte: `${dessus[0].nom} est dans l'ouverture : impossible de fermer « ${o.nom} »` };
+    if (!this.gestesTrappe(nom, x).includes(geste)) return { ok: false, texte: /^(fermer|ouvrir)$/.test(geste) || (geste === "bloquer" && t.etat === "ouverte" && !this.interactionLibre(nom)) ? `${nom} a déjà manié un objet ce tour-ci : « ${o.nom} » attendra son prochain tour` : `${nom} a déjà utilisé son action : impossible de ${geste === "debloquer" ? "débloquer" : geste} « ${o.nom} » ce tour-ci` };
+    if (enCombat && (/^(fermer|ouvrir)$/.test(geste) || (geste === "bloquer" && t.etat === "ouverte"))) Partie.d.interaction = { nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 };
+    if (enCombat && !/^(fermer|ouvrir)$/.test(geste)) Combat.utiliserAction(nom);
+    if (geste === "forcer") {
+      const f = ficheParNom(Partie.d.fiches || [], nom);
+      return { ok: true, texte: `${nom} essaie de forcer « ${o.nom} » (Force DD ${t.dd})`, jets: [{ perso: f.nom, nom: `Athlétisme pour forcer « ${o.nom} » (DD ${t.dd})`, expr: signe(Combat.bonusComp(f, ["athletisme"])), effet: { dd: t.dd, carac: "FOR", source: "la trappe", trappe: { carte, id: o.id, nom: o.nom } } }] };
+    }
+    this.poserTrappe(o, carte, voulu);
+    return { ok: true, texte: { fermer: `${nom} ferme « ${o.nom} »`, ouvrir: `${nom} ouvre « ${o.nom} »`, bloquer: `${nom} ferme et bloque « ${o.nom} » : il faudra la forcer (Force DD 15) pour passer`, debloquer: `${nom} débloque et ouvre « ${o.nom} »` }[geste] };
+  },
+  gesteDit(t) {
+    if (!/\b(trappe|ecoutille)\b/.test(t) || /\b(ne|pas|si|quand)\b[^,.;]*\b(ferm|bloqu|ouvr)/.test(t)) return null;
+    return /\b(debloqu|deverrouill|debarricad)/.test(t) ? "debloquer" : /\b(bloqu|verrouill|barricad|coinc|cadenass|condamn)\w*|\b(pouss|tir|met[st]?|pose|deplac|traine|renvers)\w*[^,.;]*\bsur la (trappe|ecoutille)/.test(t) ? "bloquer" : /\b(re)?ferm\w*|\brabat\w*|\bclaqu\w*/.test(t) ? "fermer" : /\b(forc|defonc|enfonc)\w*/.test(t) ? "forcer" : /\b(r?ouvr|soulev)\w*/.test(t) ? "ouvrir" : null;
+  },
+  // Joueur sans téléphone : « je monte et je ferme la trappe derrière moi » (fait après son déplacement)
+  trappeDite(notifications) {
+    const act = Partie.d.derniereAction || "", f = (Partie.d.fiches || []).find(x => act.startsWith(sansAccentsG(x.nom) + " :")), g = f && f.pv > 0 && this.gesteDit(act.slice(act.indexOf(" :")));
+    if (!/^(fermer|bloquer|debloquer)$/.test(g || "") || !this.trappeProche(f.nom, act)) return;
+    const r = this.manierTrappe(f.nom, g); if (r.deja) { if (g === "bloquer" && Combat.vivants().length) Combat.utiliserAction(f.nom); return; }
+    notifications.push(`🪜 ${r.texte}`); Partie.d.noteMJ = [Partie.d.noteMJ, `${r.texte}${r.ok ? " (déjà fait par l'application)" : " : ne raconte pas qu'il y arrive"}.`].filter(Boolean).join(" ");
+  },
+  // Reste-t-il une case libre à l'arrivée ? (nid-de-pie, petit palier)
+  placeArrivee(o, carte) {
+    const l = this.lienExterne(o, carte); if (!l || !this.aDisposition(l.carte)) return true;
+    const T2 = this.terrain(l.carte), occ = new Set(this.pionsDe(l.carte).filter(q => Number.isFinite(q.x)).map(q => { const x = this.celluleDe(q, l.carte); return x.r * T2.cols + x.c; }));
+    const q = this.arrivees(l.carte, this.autreBout(o, carte), new Set(occ), 1)[0]; return !!q && !occ.has(q.r * T2.cols + q.c);
+  },
+  // Pose des pions à l'arrivée d'un passage, sur l'autre carte ; rend la description du lieu d'arrivée
+  arriverPar(o, carte, pions) {
+    const lien = this.lienExterne(o, carte), T2 = this.aDisposition(lien.carte) ? this.terrain(lien.carte) : null, o2 = this.autreBout(o, carte);
+    if (o2 && !this.trouve(T2, o2)) (T2.etat.trouves ||= []).push(o2.id);   // on en sort : il est découvert
+    const la = this.carte().nom === lien.carte ? (this.carte().positions || []) : (this.ailleurs()[lien.carte] ||= []), occ = new Set();
+    if (T2) for (const q of la) { const x = this.celluleDe(q, lien.carte); occ.add(x.r * T2.cols + x.c); }
+    const cases = T2 ? this.arrivees(lien.carte, o2, occ, pions.length) : [];
+    pions.forEach((p, i) => { const q = { ...p, ...(cases[i] ? this.centreDe(cases[i].c, cases[i].r, lien.carte) : { x: 50, y: 50 }) }; delete q.decale; delete q.ordre; la.push(q); });
+    const z = T2 && cases[0] && this.zoneProche(T2, cases[0].c, cases[0].r);
+    return `${this.titreCarte(lien.carte)} (carte ${lien.carte})${o2 ? `, par ${o2.nom}` : ""}${z ? `, en ${z.nom}` : ""}`;
+  },
+  // Nombre d'étages à franchir pour aller de « carte » à l'une des cartes voulues (Infinity si aucun chemin)
+  etagesJusqua(carte, buts, sauf) {
+    const vus = new Set([carte, sauf]); let file = [carte];
+    for (let n = 0; n < 5 && file.length; n++) {
+      if (file.some(k => buts.has(k))) return n;
+      const suite = []; for (const k of file) for (const o of this.aDisposition(k) ? this.terrain(k).objets : []) { const l = this.lienExterne(o, k); if (l && !vus.has(l.carte) && this.trouve(this.terrain(k), o)) { vus.add(l.carte); suite.push(l.carte); } }
+      file = suite;
+    }
+    return Infinity;
+  },
+  // Un personnage a quitté cet étage pendant le combat : les ennemis restés là savent par où il est parti
+  noterFuite(carte) { const c = Partie.d.combatNo || 0, F = Partie.d.fuites?.combat === c ? Partie.d.fuites : (Partie.d.fuites = { combat: c, cartes: [] }); if (!F.cartes.includes(carte)) F.cartes.push(carte); },
+  // Tour d'un ennemi resté seul à son étage : il suit le groupe par le passage le plus proche. null = il ne poursuit pas ;
+  // sinon { texte, action: il lui reste son action, arrive }
+  poursuivreUn(nom, force = false) {
+    const e = Combat.trouver(nom), carte = e && this.carteOu(e.nom), T = carte && this.aDisposition(carte) ? this.terrain(carte) : null; if (!T || !(e.pv > 0)) return null;
+    if ((e.etats || []).some(x => /^(en fuite|rendu|effray|charm|inconscient|endormi|cache|a terre)/.test(sansAccentsG(x)))) return null;
+    if (!force && !(Partie.d.fuites?.combat === (Partie.d.combatNo || 0) && Partie.d.fuites.cartes.includes(carte))) return null;
+    const debout = n => (ficheParNom(Partie.d.fiches || [], n)?.pv ?? Combat.allie?.(n)?.pv ?? 0) > 0, buts = new Set([this.carte().nom, ...Object.keys(this.ailleurs())].filter(k => k && this.pionsDe(k).some(p => ficheParNom(Partie.d.fiches || [], p.nom)?.pv > 0)));
+    if (!buts.size || this.pionsDe(carte).some(p => debout(p.nom))) return null;   // quelqu'un à combattre sur place
+    const v = this.vitesse(e.nom) || 0, m = Combat.modele(e.modele) || {}, bete = /^\s*(b[êe]te|beast|vase|ooze|plante|plant)\b/i.test(m.type || ""), liste = this.pionsDe(carte), p = this.pion(e.nom, liste);
+    if (!v || !p || !Number.isFinite(p.x) || this.tailleDe(e.nom) >= 4) return null;
+    const A = this.celluleDe(p, carte), occ = new Set(liste.filter(q => q !== p && Number.isFinite(q.x)).map(q => { const c = this.celluleDe(q, carte); return c.r * T.cols + c.c; }));
+    let w = null;
+    for (const o of T.objets) {
+      const l = this.lienExterne(o, carte); if (!l || !this.trouve(T, o)) continue;
+      const n = this.naturePassage(o, carte); if (n.genre === "echelle" && bete && !this.grimpeBien(e.nom)) continue;   // un loup ne grimpe pas à l'échelle
+      const loin = this.etagesJusqua(l.carte, buts, carte); if (!Number.isFinite(loin)) continue;
+      const monte = this.monteeDe(e.nom, o, carte), ch = monte ? { atteint: true, cases: [{ ...A, cout: 0 }] } : this.chemin(T, A, { c: o.c, r: o.r }, ""); if (!ch?.atteint) continue;
+      const d = ch.cases[ch.cases.length - 1].cout, h = this.coutMontee(e.nom, o, carte), note = loin * 1000 + d + h; if (!w || note < w.note) w = { o, l, ch, d, h, note };
+    }
+    if (!w || !this.placeArrivee(w.o, carte)) return null;
+    const { o, l, ch, d, h } = w, B = (Partie.d.mouvements ||= {}), k = sansAccentsG(e.nom), compte = x => { (Partie.d.poursuites ||= {})[k].m = B[k] = x; };
+    (Partie.d.poursuites ||= {})[k] = { no: Partie.d.noAction || 0, combat: Partie.d.combatNo || 0, m: 0 };
+    const avancer = max => { const c = ch.cases.filter(q => q.cout <= max + 0.01 && (q.cout === 0 || (!occ.has(q.r * T.cols + q.c) && this.caseLibre(T, carte, q.c, q.r)))).pop(); if (c && c.cout > 0) { Object.assign(p, this.centreDe(c.c, c.r, carte)); delete p.decale; } return c?.cout || 0; };
+    const passer = dispo => {
+      if (d >= dispo) { const x = avancer(dispo); compte(x); return { action: false, texte: `${e.nom} court vers « ${o.nom} » à la poursuite du groupe (encore ${metresTexte(Math.max(CASE, d - x))})` }; }
+      avancer(d); const g = this.gravir(e.nom, o, carte, dispo - d); compte(d + g.cout);
+      if (!g.fini) return { action: false, texte: `${e.nom} poursuit le groupe : il est dans « ${o.nom} » et finira de passer à son prochain tour` };
+      const ou = this.arriverPar(o, carte, [p]), i = liste.indexOf(p); if (i >= 0) liste.splice(i, 1); if (!liste.length && this.ailleurs()[carte]) delete this.ailleurs()[carte]; this.noterFuite(carte);
+      return { action: d + h <= v + 0.01, arrive: true, texte: `${e.nom} suit par « ${o.nom} » et arrive sur ${ou}` };
+    };
+    const b = this.barrage(e.nom, o, carte), t = this.trappe(o, carte), fermee = t?.etat === "fermee";
+    if ((b?.trappe || (fermee && bete)) && d <= v + 0.01) {
+      // Il force la trappe : son action, un vrai jet de Force
+      const dd = b?.trappe ? t.dd : 10, d20 = 1 + Math.floor(Math.random() * 20), bo = Combat.bonusComp(e, ["athletisme"]), ok = d20 + bo >= dd, jet = `Force : ${d20} ${signe(bo)} = ${d20 + bo} contre DD ${dd}`;
+      if (!ok) { compte(avancer(d)); return { action: false, texte: `${e.nom} essaie de forcer « ${o.nom} » (${jet}) : RATÉ, la trappe tient` }; }
+      this.poserTrappe(o, carte, "brisee"); const r = passer(v); return { ...r, action: false, texte: `${e.nom} force « ${o.nom} » (${jet}) : RÉUSSI, la trappe est brisée. ${r.texte}` };
+    }
+    if (b?.qui && d + h <= v + 0.01) {
+      // Quelqu'un barre le passage : il essaie de le bousculer (son action ; le joueur lance son dé pour tenir)
+      const f = ficheParNom(Partie.d.fiches || [], b.qui); if (!f) return null;
+      avancer(d); compte(d); const d20 = 1 + Math.floor(Math.random() * 20), bo = Combat.bonusComp(e, ["athletisme"]), dd = d20 + bo;
+      return { action: false, texte: `${e.nom} essaie de bousculer ${f.nom}, qui barre « ${o.nom} » : ${d20} ${signe(bo)} = ${dd}`, jets: [{ perso: f.nom, nom: `Athlétisme ou Acrobaties pour tenir le passage contre ${e.nom} (DD ${dd})`, expr: signe(Combat.bonusComp(f, ["athletisme", "acrobaties"])), effet: { dd, carac: "FOR", source: `la bousculade de ${e.nom}`, passage: { ennemi: e.nom, carte, id: o.id } } }] };
+    }
+    if (b) { const x = avancer(Math.min(d, v * 2)); compte(x); return { action: false, texte: `${e.nom} court vers « ${o.nom} » à la poursuite du groupe` }; }
+    if (fermee) { if (bete) return passer(Math.min(v * 2, d)); if (d < v * 2) this.poserTrappe(o, carte, "ouverte"); }
+    return passer(d + h <= v + 0.01 ? v : v * 2);
+  },
+  // Le personnage a perdu l'épreuve : il est poussé d'une case et l'ennemi passe
+  forcerPassage(f, x) {
+    const T = this.aDisposition(x.carte) ? this.terrain(x.carte) : null, o = T?.objets.find(q => q.id === x.id), e = Combat.trouver(x.ennemi), ou = this.carteOu(f.nom), T2 = ou && this.aDisposition(ou) ? this.terrain(ou) : null;
+    if (!o || !T2 || !(e?.pv > 0)) return "";
+    if (ou !== x.carte && !this.placeArrivee(o, x.carte)) return "";
+    const liste = this.pionsDe(ou), p = this.pion(f.nom, liste), z = ou === x.carte ? o : this.autreBout(o, x.carte), prises = new Set(liste.filter(q => q !== p).map(q => { const c = this.celluleDe(q, ou); return c.r * T2.cols + c.c; })), c = z && this.arrivees(ou, z, prises, 1)[0];
+    if (c) { Object.assign(p, this.centreDe(c.c, c.r, ou)); delete p.decale; }
+    const de = this.pionsDe(x.carte), q = this.pion(e.nom, de); if (!q) return "";
+    if (Partie.d.montees) delete Partie.d.montees[sansAccentsG(e.nom)];
+    const la = this.arriverPar(o, x.carte, [q]); de.splice(de.indexOf(q), 1); if (!de.length && this.ailleurs()[x.carte]) delete this.ailleurs()[x.carte];
+    const cc = this.carte(); if (Partie.d.dernier) { Partie.d.dernier.nomCarte = cc.nom; Partie.d.dernier.positions = cc.positions; }
+    return `${f.nom} est repoussé et ${e.nom} passe : il arrive sur ${la}`;
+  },
+  // Ennemis dont le tour vient de passer : ceux qui n'ont plus personne à combattre à leur étage suivent le groupe.
+  // Rend { brute (sans leurs attaques impossibles), finis (ils ont joué) }
+  poursuites(brute, ordre, tourDe, saut, notifications) {
+    const finis = new Set(), net = sansAccentsG, noms = (ordre || []).map(x => x.nom), ancien = Partie.d.dernier?.aides?.tour || "";
+    if (!Combat.vivants().length || saut?.garde || !tourDe || Partie.d.fuites?.combat !== (Partie.d.combatNo || 0)) return { brute, finis };
+    const i = noms.findIndex(n => net(n) === net(ancien)), j = noms.findIndex(n => net(n) === net(tourDe)); if (i < 0 || j < 0 || (i === j && !(Partie.d.tourPJ?.fini || /\b(fini\w*|passe|termine\w*)\b/.test(Partie.d.derniereAction || "") || /\[(ATTAQUE|CAPACITE)\]/i.test(brute)))) return { brute, finis };
+    const recit = net((brute.match(/\[narrateur\][\s\S]*?\[\/narrateur\]/gi) || []).join(" ")), arret = saut?.sautes?.find(n => !Combat.trouver(n));
+    for (let k = (i + 1) % noms.length; k !== j; k = (k + 1) % noms.length) {
+      const n = noms[k], e = Combat.trouver(n); if (arret && net(n) === net(arret)) break;
+      if (!e || !(e.pv > 0) || Partie.d.poursuites?.[net(e.nom)]?.no === (Partie.d.noAction || 0) && Partie.d.poursuites[net(e.nom)].combat === (Partie.d.combatNo || 0)) continue;
+      // Une raison de rester, dite par le MJ ; ou il lui a déjà donné un ordre d'escalier
+      const court = net(e.nom).replace(/\s*\d+$/, "").split(" ")[0].replace(/[^a-z0-9]/g, ".");
+      if (new RegExp(`\\b${court}\\b[^.!?]{0,90}\\b(reste (en bas|en haut|sur place|la|a l.etage)|renonce|abandonne|monte la garde|garde (la|le|l.)|refuse de|n.ose pas|s.enfuit|prend la fuite)`).test(recit)) continue;
+      if (new RegExp(`^\\s*-\\s*${e.nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:[^\\n]*(escalier|passage)\\s*=`, "im").test(brute)) continue;
+      const r = this.poursuivreUn(e.nom); if (!r) continue;
+      notifications.push(`👣 ${r.texte.replace(/ \(carte [\w.-]+\)/g, "")}`); if (r.jets) jetsCombat.push(...r.jets);
+      Partie.d.noteMJ = [Partie.d.noteMJ, `Déjà fait par l'application : ${r.texte}. ${r.action ? `Il lui reste son action : s'il a quelqu'un à portée, [ATTAQUE].` : "Son tour est fini : raconte-le, sans attaque."}`].filter(Boolean).join(" ");
+      if (!r.action) { finis.add(net(e.nom)); brute = brute.replace(/\[(ATTAQUE|CAPACITE|BOUSCULER)\]([\s\S]*?)\[\/\1\]/gi, (tout, q, c) => Combat.trouver(c.split("|")[0].trim()) === e ? "" : tout); }
+      const cc = this.carte(); if (Partie.d.dernier && Partie.d.dernier.nomCarte === cc.nom) Partie.d.dernier.positions = cc.positions;
+    }
+    return { brute, finis };
+  },
   changerEtage(nomCarte, T, positions, avant, enCombat, notes, texte = "") {
     const partis = [];
     // En combat, un pion posé sur un escalier ou une écoutille ne change d'étage que si le récit dit qu'il y passe
@@ -2211,12 +2438,15 @@ Object.assign(Grille, {
       if (p._prendre) { const o = p._prendre; delete p._prendre; const f = ficheParNom(Partie.d.fiches || [], p.nom); if (Math.max(Math.abs(o.c - c), Math.abs(o.r - r)) <= 1 && (f?.pv ?? 1) > 0) { partis.push({ p, o, lien: this.lienExterne(o, nomCarte) }); continue; } }
       // Hors combat, « escalier=… » suffit s'il est arrivé juste à côté (plusieurs personnages ne tiennent pas sur la même marche)
       const vise = !enCombat && p._versPassage && Math.max(Math.abs(p._versPassage.c - c), Math.abs(p._versPassage.r - r)) <= 2 ? p._versPassage : null;
-      const o = T.objets.find(x => x.c === c && x.r === r && this.lienExterne(x, nomCarte)) || vise;
+      // Montée commencée au tour d'avant (« je continue de grimper ») : il est encore à côté du passage
+      const suite = enCombat && !this._doigt && Partie.d.montees?.[sansAccentsG(p.nom)] && T.objets.find(x => this.lienExterne(x, nomCarte) && Math.max(Math.abs(x.c - c), Math.abs(x.r - r)) <= 1 && Partie.d.montees[sansAccentsG(p.nom)].cle === this.clePassage(x, nomCarte) && Partie.d.montees[sansAccentsG(p.nom)].combat === (Partie.d.combatNo || 0));
+      if (suite && this.estPJ(p)) { const act = Partie.d.derniereAction || "", f = ficheParNom(Partie.d.fiches || [], p.nom); if (f && act.startsWith(sansAccentsG(f.nom) + " :") && Partie.d.monteeNo !== (Partie.d.noAction || 0) && /\b((re)?mont|grimp|continu|(re)?descend|fini[st]? de|escalier|echelle|trappe)/.test(act.slice(act.indexOf(" :")))) { Partie.d.monteeNo = Partie.d.noAction || 0; partis.push({ p, o: suite, lien: this.lienExterne(suite, nomCarte) }); } continue; }
+      const o = suite || T.objets.find(x => x.c === c && x.r === r && this.lienExterne(x, nomCarte)) || vise;
       if (!o || !this.trouve(T, o)) continue;
       const ancien = avant.nom === nomCarte && this.pion(p.nom, avant.positions || []);
       if (!ancien) continue;
       const A = this.celluleDe(ancien, nomCarte);
-      if (A.c === c && A.r === r && !vise) continue;       // déjà dessus avant ce tour : il n'a pas pris l'escalier
+      if (A.c === c && A.r === r && !vise && !suite) continue;       // déjà dessus avant ce tour : il n'a pas pris l'escalier
       // (hors combat aussi : « Sariel recule d'un pas » ne doit pas faire remonter tout le groupe par l'escalier)
       // (l'ordre « escalier=… » du MJ suffit : « vous descendez l'escalier » ne cite pas chaque personnage)
       if (!yPasse(p) && !p._viaEscalier) continue;
@@ -2228,7 +2458,22 @@ Object.assign(Grille, {
       partis.push({ p, o, lien: this.lienExterne(o, nomCarte) });
     }
     for (const p of positions) { delete p._viaEscalier; delete p._versPassage; }
+    // Trappe bloquée, passage barré, et (en combat) la hauteur à monter, comptée dans le déplacement
+    for (const x of [...partis]) {
+      const nom = x.p.nom, k = sansAccentsG(nom), retire = n => { partis.splice(partis.indexOf(x), 1); notes.push(n); };
+      const chute = new RegExp(`${k.split(" ")[0].replace(/[^a-z0-9]/g, ".")}[^.!?]{0,120}\\b(tomb\\w*|chut\\w*|bascul\\w*|pouss\\w*|projet\\w*|jet(e|ee|te) (dans|par)|emporte\\w*|entrain\\w*|teleport\\w*)`).test(tx);
+      const b = chute && !x.p._doigt ? null : this.barrage(nom, x.o, nomCarte);
+      if (b) { retire(`${nom} ne peut pas passer : ${b.texte}`); continue; }
+      if (this.trappe(x.o, nomCarte)?.etat === "fermee") { this.poserTrappe(x.o, nomCarte, "ouverte"); notes.push(`${nom} ouvre ${x.o.nom}`); }
+      if (enCombat && !this.placeArrivee(x.o, nomCarte)) { retire(`${nom} ne peut pas passer : il n'y a plus de place de l'autre côté de « ${x.o.nom} »`); continue; }
+      if (!enCombat || chute) { if (Partie.d.montees) delete Partie.d.montees[k]; continue; }
+      const M = (Partie.d.mouvements ||= {}), v = this.vitesse(nom) ?? 9, frappe = new RegExp(`\\[(ATTAQUE|CAPACITE)\\]\\s*${nom.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*\\|`, "i").test(texte);
+      const dispo = this.estPJ(x.p) ? this.resteDeplacement(nom) : Math.max(0, v * (frappe ? 1 : 2) - (M[k] || 0));
+      const g = this.gravir(nom, x.o, nomCarte, dispo); M[k] = (M[k] || 0) + g.cout;
+      if (!g.fini) retire(`${nom} est dans ${x.o.nom} : il lui reste ${metresTexte(g.reste)} à ${this.naturePassage(x.o, nomCarte).genre === "echelle" ? "grimper" : "monter ou descendre"}, il finira à son prochain tour (pas encore à l'autre étage)`);
+    }
     if (!partis.length) return { positions, nom: nomCarte };
+    if (enCombat && partis.some(x => this.estPJ(x.p))) this.noterFuite(nomCarte);
     const A = this.ailleurs();
     const arriver = (lien, pions) => {
       const T2 = this.aDisposition(lien.carte) ? this.terrain(lien.carte) : null;
@@ -2869,6 +3114,10 @@ Object.assign(Grille, {
     if (!T) return null;
     const n = sansAccentsG(nomPorte), e = /verrou/.test(sansAccentsG(etat)) ? "verrouillee" : /ouvr|ouvert|enfonc|brise|defonc/.test(sansAccentsG(etat)) ? "ouverte" : "fermee";
     const portes = T.objets.filter(o => o.type === "porte" && sansAccentsG(o.nom) === n);
+    if (!portes.length && /trappe|ecoutille/.test(n)) {
+      const l = T.objets.filter(o => this.lienExterne(o, carte) && this.trouve(T, o) && this.naturePassage(o, carte).fermable), o = l.find(o => sansAccentsG(o.nom) === n) || l.find(o => sansAccentsG(o.nom).includes(n)) || (l.length === 1 ? l[0] : null);
+      if (o) { const t = this.trappe(o, carte), etatT = { fermee: "fermee", verrouillee: "bloquee", ouverte: /brise|defonc|enfonc/.test(sansAccentsG(etat)) ? "brisee" : "ouverte" }[e]; if (t.etat === etatT || t.etat === "brisee") return null; this.poserTrappe(o, carte, etatT); return `${o.nom} : ${{ fermee: "fermée", bloquee: "bloquée", ouverte: "ouverte", brisee: "brisée" }[etatT]}`; }
+    }
     if (!portes.length) { const q = this.porteApprochee(T, nomPorte); if (q) portes.push(q); }
     for (const o of portes) { (T.etat.portes ||= {})[o.id] = e; if (o.cache) (T.etat.trouves ||= []).push(o.id); }
     return portes.length ? `${portes[0].nom} : ${{ fermee: "fermée", verrouillee: "verrouillée", ouverte: "ouverte" }[e]}` : null;
@@ -2923,6 +3172,9 @@ Object.assign(Grille, {
       const revele = o.type === "piege" ? ["declenches", "desamorces", "reperes"].some(k => T.etat[k]?.includes(o.id)) : !!T.etat.trouves?.includes(o.id);
       if (o.type === "passage" ? !this.trouve(T, o) : o.type === "porte" ? T.etat.portes?.[o.id] !== "verrouillee" || !this.trouve(T, o) : !revele) continue;
       c.fillText(o.type === "porte" ? "🔒" : ICONES_OBJETS[o.type] || "📍", x(o.c) + px / 2, y(o.r) + py / 2);
+      // Trappe fermée : barre rouge ; bloquée : cadenas
+      const tr = o.type === "passage" && this.lienExterne(o, nom) && this.trappe(o, nom)?.etat;
+      if (tr === "bloquee") c.fillText("🔒", x(o.c) + px / 2, y(o.r) + py / 2); else if (tr === "fermee") { c.save(); c.strokeStyle = "#e0483a"; c.lineWidth = Math.max(2, px / 9); c.beginPath(); c.moveTo(x(o.c) + px * .12, y(o.r) + py / 2); c.lineTo(x(o.c) + px * .88, y(o.r) + py / 2); c.stroke(); c.restore(); }
     }
     c.restore();
     if (!this.brumeActive()) return vis;

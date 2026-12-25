@@ -489,6 +489,7 @@ const REGLES = [
   ["Ce que je peux faire à mon tour", "Un déplacement, une action (attaquer, lancer un sort, esquiver, aider, foncer…) et parfois une action bonus, si un sort ou une capacité le dit. Pour bouger, touche une case bleue de la carte. Tu peux bouger avant et après ton action : dans ce cas, coche « Je veux aussi bouger après mon action ». Les étiquettes en haut de l'écran montrent ce qu'il te reste."],
   ["La réaction", "Une seule par round, même pendant le tour des autres : une attaque d'opportunité, le sort Bouclier, un Contresort… Elle revient au début de ton tour."],
   ["L'attaque d'opportunité", "Quand tu t'éloignes d'un ennemi au contact, il peut te frapper au passage. Pour l'éviter, dis « je me désengage » : cela prend ton action (une action bonus pour un roublard). Toi aussi, tu peux frapper un ennemi qui s'éloigne."],
+  ["Changer d'étage", "Touche le signe 🪜 de la carte. Un escalier compte 3 m de déplacement, une échelle ou une trappe 6 m. S'il te manque des mètres, tu arrives à ton prochain tour. Ce n'est pas une action : ton tour continue. Les ennemis peuvent te suivre. À côté d'une trappe, tu peux la fermer (gratuit) ou la bloquer (action) : ils devront la forcer. Debout sur la case d'un escalier étroit, tu barres le passage."],
   ["Hors de portée", "Une arme de mêlée touche à 1,5 m, une arme d'hast à 3 m. Un arc ou un sort a une portée maximale. Trop loin ? Déplace-toi d'abord sur la carte, ou choisis une autre arme."],
   ["Je ne vois pas la cible", "Un mur, une porte fermée ou un autre étage bloque les tirs et presque tous les sorts. Déplace-toi pour avoir une vue dégagée."],
   ["L'abri", "Une cible derrière un obstacle bas a +2 en défense. Tu peux aussi t'abriter pour en profiter."],
@@ -619,15 +620,18 @@ const pages = {
 let image = null, choix = null, mouvement = 0;
 const lireCases = () => new Map((etat.carte?.cases || "").split(";").filter(Boolean).map(t => { const [c, r, m] = t.split(",").map(Number); return [`${c},${r}`, { c, r, m }]; }));
 const metres = n => String(Math.round(n * 10) / 10).replace(".", ",") + " m";
+const GESTES = { fermer: "Fermer (gratuit)", ouvrir: "Ouvrir (gratuit)", bloquer: "Bloquer (prend ton action)", debloquer: "Débloquer (prend ton action)", forcer: "Forcer (prend ton action, jet de Force)" };
+// Trappe à côté du personnage : la fermer, la bloquer, l'ouvrir…
+const htmlTrappe = m => m.tr && m.k === moi ? `<p class="doux">🪜 <b>${esc(m.tr.n)}</b> est juste à côté de toi.</p>${(m.tr.g || []).filter(g => GESTES[g]).map(g => `<button class="btn" data-a="trappe" data-g="${g}">${GESTES[g]}</button>`).join("")}` : "";
 function htmlCase() {
   const m = etat.carte; if (!m) return "";
   if (mouvement) return `<p class="doux">Déplacement en cours…</p>`;
-  if (!choix) return `<p class="doux">Touche une case bleue pour y aller. Il te reste <b class="fort">${metres(m.reste)}</b>.${(m.pa || []).length ? " Pour changer d'étage, touche le signe 🪜." : ""}</p>`;
+  if (!choix) return htmlTrappe(m) + `<p class="doux">Touche une case bleue pour y aller. Il te reste <b class="fort">${metres(m.reste)}</b>.${(m.pa || []).length ? " Pour changer d'étage, touche le signe 🪜." : ""}</p>`;
   const pa = (m.pa || []).find(q => q.c === choix.c && q.r === choix.r), libre = lireCases().has(`${choix.c},${choix.r}`);
-  if (pa && pa.m == null) return `<p class="doux">🪜 <b>${esc(pa.n)}</b> mène à : ${esc(pa.v)}. C'est trop loin pour ce tour : approche-toi d'abord.</p><button class="btn" data-a="pasbouger">Choisir une autre case</button>`;
+  if (pa && pa.m == null && (pa.x || !libre)) return `<p class="${pa.x ? "risque" : "doux"}">🪜 <b>${esc(pa.n)}</b> mène à : ${esc(pa.v)}. ${pa.x ? esc(pa.x) + "." : "C'est trop loin pour ce tour : approche-toi d'abord."}</p><button class="btn" data-a="pasbouger">Choisir une autre case</button>`;
   const pres = (m.pions || []).filter(x => x.t === "ennemi").map(x => ({ n: x.n, d: 1.5 * Math.max(Math.abs(x.c - choix.c), Math.abs(x.r - choix.r)) })).sort((a, b) => a.d - b.d).slice(0, 3);
   const ici = m.pions.find(x => x.k === moi), loin = (x, q) => 1.5 * Math.max(Math.abs(x.c - q.c), Math.abs(x.r - q.r)), quitte = m.des || !ici ? [] : m.pions.filter(x => x.t === "ennemi" && loin(x, ici) <= (x.al || 1.5) && loin(x, choix) > (x.al || 1.5)).map(x => x.n);
-  return `${quitte.length ? `<p class="risque">⚠️ Tu t'éloignes de ${esc(quitte.join(", "))} : attaque d'opportunité possible. Pour l'éviter, écris d'abord « je me désengage » (cela prend ton action).</p>` : ""}<div class="legende">${pres.map(x => `<span>${esc(x.n)} : ${x.d <= 1.5 ? "au contact" : metres(x.d)}</span>`).join("")}</div>${pa ? `<p class="doux">🪜 Mène à : ${esc(pa.v)}</p><button class="btn p" data-a="passage">🪜 Prendre « ${esc(pa.n)} »${pa.m ? ` (${metres(pa.m)})` : ""}</button>` : ""}${libre ? `<button class="btn ${pa ? "" : "p"}" data-a="bouger">${pa ? "Aller sur cette case sans le prendre" : `Aller ici (${metres(choix.m)})`}</button>` : ""}<button class="btn" data-a="pasbouger">Choisir une autre case</button>`;
+  return `${quitte.length ? `<p class="risque">⚠️ Tu t'éloignes de ${esc(quitte.join(", "))} : attaque d'opportunité possible. Pour l'éviter, écris d'abord « je me désengage » (cela prend ton action).</p>` : ""}<div class="legende">${pres.map(x => `<span>${esc(x.n)} : ${x.d <= 1.5 ? "au contact" : metres(x.d)}</span>`).join("")}</div>${pa ? `<p class="doux">🪜 Mène à : ${esc(pa.v)}.${pa.h ? ` ${pa.e ? "Grimper" : "La montée ou la descente"} compte ${metres(pa.h)}.` : ""}${pa.s ? " Tu n'as pas assez de déplacement pour finir : tu arriveras à ton prochain tour." : ""}${pa.m == null ? " Il ne te reste pas assez de déplacement pour le prendre ce tour-ci." : ""}</p>${pa.m == null ? "" : `<button class="btn p" data-a="passage">🪜 ${pa.s ? "Commencer à prendre" : "Prendre"} « ${esc(pa.n)} »${pa.m ? ` (${metres(pa.m)})` : ""}</button>`}` : ""}${libre ? `<button class="btn ${pa ? "" : "p"}" data-a="bouger">${pa ? "Aller sur cette case sans le prendre" : `Aller ici (${metres(choix.m)})`}</button>${pa && pa.h ? `<p class="doux">Debout sur cette case, tu barres le passage aux ennemis.</p>` : ""}` : ""}<button class="btn" data-a="pasbouger">Choisir une autre case</button>`;
 }
 // (même dessin que Grille.dessinerBreche sur la TV)
 function dessinerBreche(x, b, X, Y, pas) {
@@ -655,7 +659,7 @@ function dessinerPlan() {
   for (const q of cases.values()) { x.fillStyle = "rgba(70,160,255,.34)"; x.fillRect(X(q.c), Y(q.r), pas, pas); x.strokeStyle = "rgba(170,215,255,.6)"; x.lineWidth = Math.max(1, pas / 26); x.strokeRect(X(q.c), Y(q.r), pas, pas); }
   if (choix && cases.has(`${choix.c},${choix.r}`)) { x.strokeStyle = "#fff"; x.lineWidth = pas / 8; x.strokeRect(X(choix.c) + pas / 12, Y(choix.r) + pas / 12, pas * 5 / 6, pas * 5 / 6); }
   // 🪜 Escaliers, échelles et trappes : entourés de blanc quand on peut les prendre ce tour-ci
-  for (const q of m.pa || []) { x.font = `${pas * .78}px sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = "rgba(10,7,4,.6)"; x.fillRect(X(q.c), Y(q.r), pas, pas); x.fillStyle = "#fff"; x.fillText("🪜", X(q.c) + pas / 2, Y(q.r) + pas / 2); if (q.m != null && m.k === moi) { x.strokeStyle = "#fff"; x.lineWidth = Math.max(2, pas / 12); x.strokeRect(X(q.c) + 1, Y(q.r) + 1, pas - 2, pas - 2); } }
+  for (const q of m.pa || []) { x.font = `${pas * .78}px sans-serif`; x.textAlign = "center"; x.textBaseline = "middle"; x.fillStyle = "rgba(10,7,4,.6)"; x.fillRect(X(q.c), Y(q.r), pas, pas); x.fillStyle = "#fff"; x.fillText("🪜", X(q.c) + pas / 2, Y(q.r) + pas / 2); if (q.t === "bloquee") x.fillText("🔒", X(q.c) + pas / 2, Y(q.r) + pas / 2); if (q.t === "fermee") { x.strokeStyle = "#e0483a"; x.lineWidth = Math.max(2, pas / 9); x.beginPath(); x.moveTo(X(q.c) + pas * .12, Y(q.r) + pas / 2); x.lineTo(X(q.c) + pas * .88, Y(q.r) + pas / 2); x.stroke(); } if (q.m != null && m.k === moi) { x.strokeStyle = "#fff"; x.lineWidth = Math.max(2, pas / 12); x.strokeRect(X(q.c) + 1, Y(q.r) + 1, pas - 2, pas - 2); } }
   for (const p of m.pions || []) {
     if (p.c < w.c0 || p.c > w.c1 || p.r < w.r0 || p.r > w.r1) continue;
     const cx = X(p.c) + pas / 2, cy = Y(p.r) + pas / 2, R = pas * .46;
@@ -674,6 +678,11 @@ document.addEventListener("click", ev => {
   choix = q && q.d < 1.6 ? q : null; if ($("choixCase")) $("choixCase").innerHTML = htmlCase(); dernierHtml = pages.action(); dessinerPlan();
 });
 addEventListener("resize", dessinerPlan);
+async function trappe(g) {
+  if (!demande()) return; mouvement = Date.now(); dessiner(true);
+  try { await ecrire("actions/mv-" + moi, { phase: etat.phase.id, c: 0, r: 0, g, ts: Date.now() }); } catch { $("bandeau").textContent = "Action impossible : vérifie ta connexion."; $("bandeau").hidden = false; }
+  setTimeout(() => { if (mouvement) { mouvement = 0; choix = null; dessiner(true); } }, 5000);
+}
 async function bouger(prendre = false) {
   if (!choix || !demande()) return;
   const q = choix; mouvement = Date.now(); dessiner(true);
@@ -761,6 +770,7 @@ document.addEventListener("click", ev => {
   else if (b.dataset.a === "changer") choisir(null);
   else if (b.dataset.a === "bouger") bouger();
   else if (b.dataset.a === "passage") bouger(true);
+  else if (b.dataset.a === "trappe") trappe(b.dataset.g);
   else if (b.dataset.a === "pasbouger") { choix = null; dessiner(true); }
 });
 document.addEventListener("input", ev => { if (don && /^nb_p[oac]$/.test(ev.target.id)) don[ev.target.id.slice(3)] = ev.target.value; if (don && ev.target.id === "nbDon") don.n = ev.target.value; if (ev.target.id !== "texte") return; brouillon = ev.target.value; garder.ecrire("brouillon", brouillon); const b = $("btnEnvoyer"); if (b) { b.disabled = !(demande() && brouillon.trim()); b.textContent = libelleEnvoi(); } const av = $("avisSort"), ha = htmlAvis(); if (av && av.innerHTML !== ha) av.innerHTML = ha; const bz = $("boutonZone"), hz = htmlBoutonZone(); if (bz && !!bz.innerHTML !== !!hz) bz.innerHTML = hz; if (onglet === "action") dernierHtml = pages.action(); });
