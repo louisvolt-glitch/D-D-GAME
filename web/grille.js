@@ -1224,7 +1224,9 @@ Object.assign(Grille, {
   },
   aDisposition(carte) { const e = ECHELLES_CARTES[carte]; return !!(e && e[2] && ((typeof TERRAINS_CARTES !== "undefined" && TERRAINS_CARTES[carte]) || ZONES_CARTES[carte])); },
   etatPorte(T, o) { return T.etat.portes?.[o.id] || o.etat || "fermee"; },
-  trouve(T, o) { return !o.cache || !!T.etat.trouves?.includes(o.id); },
+  trouve(T, o) { return !(o.cache || this.passageSecret(o)) || !!T.etat.trouves?.includes(o.id); },
+  // Trappe secrète, escalier dissimulé : caché tant que l'histoire ne l'a pas fait découvrir (son 🪜 se voyait dès l'entrée dans la pièce)
+  passageSecret(o) { return o.type === "passage" && /\b(secrete?|cachee?|dissimulee?|derobee?)\b/.test(sansAccentsG(o.nom)); },
   // Type d'une case en tenant compte des portes (fermée : bloque la vue ; verrouillée : bloque aussi le passage) et des portes secrètes
   typeCase(T, c, r) {
     if (c < 0 || r < 0 || c >= T.cols || r >= T.rows) return "#";
@@ -1835,7 +1837,7 @@ Object.assign(Grille, {
     if (T.etat.breches?.length) lignes.push("Brèches ouvertes dans les murs (on y passe et on y voit) : " + T.etat.breches.slice(-6).map(b => ou(b.c, b.r)).join(" ; "));
     if (portes.length) lignes.push("Portes visibles : " + portes.slice(0, 8).map(o => `${o.nom} (${{ fermee: "fermée", verrouillee: "verrouillée", ouverte: "ouverte" }[this.etatPorte(T, o)]}, ${ou(o.c, o.r)})`).join(" ; "));
     const objets = T.objets.filter(o => !["porte", "passage", "zone"].includes(o.type) && vu.has(o.r * T.cols + o.c));
-    const montres = objets.filter(o => this.trouve(T, o)), caches = [...objets.filter(o => !this.trouve(T, o)), ...T.objets.filter(o => o.type === "porte" && !this.trouve(T, o) && cellules.some(p => Math.max(Math.abs(p.c - o.c), Math.abs(p.r - o.r)) <= 6))];
+    const montres = objets.filter(o => this.trouve(T, o)), caches = [...objets.filter(o => !this.trouve(T, o)), ...T.objets.filter(o => (o.type === "porte" || o.type === "passage") && !this.trouve(T, o) && cellules.some(p => Math.max(Math.abs(p.c - o.c), Math.abs(p.r - o.r)) <= 6))];
     if (montres.length) lignes.push("Objets visibles : " + montres.slice(0, 8).map(o => `${o.nom} (${ou(o.c, o.r)})${o.note ? ` — ${o.note}` : ""}`).join(" ; "));
     if (caches.length) lignes.push("CACHÉ (ne le décris pas ; révèle-le avec [DECOUVERTE] seulement si un test de Sagesse (Perception) ou d'Intelligence (Investigation) réussit, ou si on le déclenche) : " + caches.slice(0, 6).map(o => `${o.nom} (${ou(o.c, o.r)})${o.note ? ` — ${o.note}` : ""}`).join(" ; "));
     const terrains = {};
@@ -2205,6 +2207,8 @@ Object.assign(Grille, {
     };
     for (const p of positions) {
       const { c, r } = this.celluleDe(p, nomCarte);
+      // Le joueur a touché 🪜 sur son téléphone : il prend ce passage (sauf si un piège ou un coup l'a arrêté en chemin)
+      if (p._prendre) { const o = p._prendre; delete p._prendre; const f = ficheParNom(Partie.d.fiches || [], p.nom); if (Math.max(Math.abs(o.c - c), Math.abs(o.r - r)) <= 1 && (f?.pv ?? 1) > 0) { partis.push({ p, o, lien: this.lienExterne(o, nomCarte) }); continue; } }
       // Hors combat, « escalier=… » suffit s'il est arrivé juste à côté (plusieurs personnages ne tiennent pas sur la même marche)
       const vise = !enCombat && p._versPassage && Math.max(Math.abs(p._versPassage.c - c), Math.abs(p._versPassage.r - r)) <= 2 ? p._versPassage : null;
       const o = T.objets.find(x => x.c === c && x.r === r && this.lienExterne(x, nomCarte)) || vise;
@@ -2230,6 +2234,7 @@ Object.assign(Grille, {
       const T2 = this.aDisposition(lien.carte) ? this.terrain(lien.carte) : null;
       const o2 = T2 && (T2.objets.find(x => x.type === "passage" && sansAccentsG(x.nom) === sansAccentsG(lien.nom))
         || T2.objets.find(x => this.lienExterne(x, lien.carte)?.carte === nomCarte));
+      if (o2 && !this.trouve(T2, o2)) (T2.etat.trouves ||= []).push(o2.id);   // on en sort : il est découvert
       const dejaLa = A[lien.carte] || [], occupes = new Set();
       if (T2) for (const q of dejaLa) { const x = this.celluleDe(q, lien.carte); occupes.add(x.r * T2.cols + x.c); }
       const cases = T2 ? this.arrivees(lien.carte, o2, occupes, pions.length) : pions.map(() => null);
@@ -2628,6 +2633,7 @@ Object.assign(Grille, {
       } else if (o.escalier || o.passage) {
         p._viaEscalier = true;   // seul un ordre « escalier= » fait changer d'étage un PNJ ou un ennemi
         let ob = this.trouverObjet(T, o.escalier || o.passage, ["passage"]);
+        if (!ob) { const s = T.objets.find(x => this.passageSecret(x) && sansAccentsG(x.nom) === sansAccentsG(o.escalier || o.passage)); if (s) { (T.etat.trouves ||= []).push(s.id); ob = s; } }
         let depart = null;
         // Nom de l'escalier de DÉPART (« Escalier vers la cave » alors qu'on est déjà dans la cave) : on arrive par l'escalier relié
         if (!ob) {
@@ -2818,7 +2824,7 @@ Object.assign(Grille, {
       }
       if (quoi === "DESAMORCE") for (const n of c.split(/[;\n]+/).map(x => x.trim()).filter(Boolean)) {
         const T = this.terrain(carte), o = T && T.objets.find(o => o.type === "piege" && sansAccentsG(o.nom) === sansAccentsG(n));
-        if (o) { (T.etat.desamorces ||= []).push(o.id); (T.etat.trouves ||= []).push(o.id); notifications.push(`🛠️ ${o.nom} désamorcé`); }
+        if (o) { (T.etat.desamorces ||= []).push(o.id); (T.etat.trouves ||= []).push(o.id); (T.etat.reperes ||= []).push(o.id); notifications.push(`🛠️ ${o.nom} désamorcé`); }
       }
     }
     // Le récit défonce un mur après un jet réussi, sans bloc [BRECHE] : l'application ouvre la brèche elle-même
@@ -2846,7 +2852,7 @@ Object.assign(Grille, {
         .filter(m => !/^(porte|secret|salle|piece)/.test(m) && (motsTexte.has(m) || motsTexte.has(syn[m])))).size;
       const o = pjs.length && portes.filter(o => dist(o) <= 8 || (dist(o) <= 12 && indice(o) > 0)).sort((a, b) => indice(b) - indice(a) || dist(a) - dist(b))[0];
       if (o) {
-        if (o.cache) { const d = this.decouvrir(o.nom, carte); if (d) notifications.push(`🔎 Découvert : ${d}`); }
+        if (o.cache) { const d = this.decouvrir(o.nom, carte, true); if (d) notifications.push(`🔎 Découvert : ${d}`); }
         const r = this.porte(o.nom, "ouverte", carte); if (r) notifications.push(`🚪 ${r}`);
       }
     }
@@ -2867,13 +2873,30 @@ Object.assign(Grille, {
     for (const o of portes) { (T.etat.portes ||= {})[o.id] = e; if (o.cache) (T.etat.trouves ||= []).push(o.id); }
     return portes.length ? `${portes[0].nom} : ${{ fermee: "fermée", verrouillee: "verrouillée", ouverte: "ouverte" }[e]}` : null;
   },
-  decouvrir(nomObjet, carte = this.carte().nom) {
+  decouverteMeritee(o) {
+    const m = sansAccentsG(typeof messageCourant === "string" ? messageCourant : ""), act = Partie.d.derniereAction || "";
+    const jets = m.match(/(perception|investigation|survie|nature|arcanes|intuition|medecine|religion|escamotage|outils|artisanat|enquete)[^;]*/g) || [];
+    if (jets.some(x => !/\(rate|echec/.test(x) && /\d/.test(x))) return true;
+    if (/\b(detection de la magie|detecter la magie|trouver les pieges|detection du mal|vision veritable|localiser)/.test(act + " " + m)) return true;
+    // Porte secrète, trappe, trésor : un levier, un PNJ ou une fouille précise peuvent les révéler sans dé. Seulement refusé quand le groupe ne fait
+    // qu'entrer ou avancer. Un piège, lui, demande toujours un test réussi
+    if (o.type === "piege") return false;
+    return !/\b(r?entr\w*|avanc\w*|vais|allons|va|march\w*|continu\w*|sui[st]|suivons|mont\w*|descend\w*|travers\w*|approch\w*)\b/.test(act)
+      || /\b(fouill\w*|inspect\w*|examin\w*|cherch\w*|soulev\w*|deplac\w*|tir\w*|pouss\w*|appui\w*|actionn\w*|activ\w*|tourn\w*|tap\w*|touch\w*|observ\w*|regard\w*|sond\w*|demont\w*|demand\w*|parl\w*|interrog\w*|secret\w*|cache\w*|trappe\w*|levier\w*|piege\w*|indices?)\b/.test(act);
+  },
+  decouvrir(nomObjet, carte = this.carte().nom, ouvert = false) {
     const T = this.terrain(carte);
     if (!T) return null;
     const n = sansAccentsG(nomObjet);
     const o = T.objets.find(o => sansAccentsG(o.nom) === n) || T.objets.find(o => sansAccentsG(o.nom).includes(n) || n.includes(sansAccentsG(o.nom)));
     if (!o) return null;
-    (T.etat.trouves ||= []).includes(o.id) || T.etat.trouves.push(o.id);
+    // Le MJ annonçait un piège ou un indice caché dès l'entrée dans la pièce : il faut l'avoir trouvé (test réussi), déclenché, ou fouillé exprès
+    if (!ouvert && !this.trouve(T, o) && !this.decouverteMeritee(o)) {
+      if (Partie.d.refusDecouverte !== `${Partie.d.noAction || 0}|${o.nom}`) { Partie.d.refusDecouverte = `${Partie.d.noAction || 0}|${o.nom}`; Partie.d.noteMJ = [Partie.d.noteMJ, `« ${o.nom} » reste CACHÉ : personne ne l'a encore trouvé. N'en parle pas ; il se découvre seulement par un test réussi ([JET] Perception ou Investigation), ou en se déclenchant.`].filter(Boolean).join(" "); }
+      return null;
+    }
+    const memes = o.type === "piege" ? T.objets.filter(x => x.type === "piege" && x.nom === o.nom) : [o];
+    for (const x of memes) for (const k of o.type === "piege" ? ["trouves", "reperes"] : ["trouves"]) if (!(T.etat[k] ||= []).includes(x.id)) T.etat[k].push(x.id);
     return o.nom;
   },
   lumiere(valeur, carte = this.carte().nom) {
@@ -2894,11 +2917,11 @@ Object.assign(Grille, {
     for (const o of T.objets) {
       const i = o.r * T.cols + o.c;
       // Les joueurs se fient au récit du MJ : la carte ne montre un objet (indice, coffre, trésor, piège…) qu'une fois
-      // découvert dans l'histoire ([DECOUVERTE] du MJ, piège déclenché ou désamorcé). Les zones et les repères « autre »
-      // sont des notes pour le MJ. Les escaliers et échelles 🪜 restent indiqués : ils sont visibles sur l'image.
-      if (!deja[i] || o.type === "zone" || o.type === "autre") continue;
-      const revele = !!T.etat.trouves?.includes(o.id);
-      if (o.type === "passage" ? !this.trouve(T, o) : o.type === "porte" ? T.etat.portes?.[o.id] !== "verrouillee" : !revele) continue;
+      // découvert dans l'histoire ([DECOUVERTE] du MJ). Un piège : seulement déclenché, désamorcé ou repéré par un test réussi.
+      // Les indices ne sont jamais dessinés (le récit suffit). Les zones et les repères « autre » sont des notes pour le MJ. Les escaliers et échelles 🪜 restent indiqués : ils sont visibles sur l'image.
+      if (!deja[i] || o.type === "zone" || o.type === "autre" || o.type === "indice") continue;
+      const revele = o.type === "piege" ? ["declenches", "desamorces", "reperes"].some(k => T.etat[k]?.includes(o.id)) : !!T.etat.trouves?.includes(o.id);
+      if (o.type === "passage" ? !this.trouve(T, o) : o.type === "porte" ? T.etat.portes?.[o.id] !== "verrouillee" || !this.trouve(T, o) : !revele) continue;
       c.fillText(o.type === "porte" ? "🔒" : ICONES_OBJETS[o.type] || "📍", x(o.c) + px / 2, y(o.r) + py / 2);
     }
     c.restore();
