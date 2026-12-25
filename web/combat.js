@@ -48,6 +48,92 @@ const Combat = {
       // « Capitaine Sigurd 1 » pour le seul « Capitaine Sigurd » (le MJ numérote un ennemi unique)
       || (/ 1$/.test(n) && !liste.some(e => sansAccentsC(e.nom) === n.replace(/ 1$/, " 2")) ? this.trouver(nom.replace(/\s*1$/, "")) : null) || null;
   },
+  // ---------- Alliés du groupe (Ned, un garde, un acolyte…) : PV, CA et attaques suivis par l'application ----------
+  allies() { return (Partie.d.allies ||= []); },
+  allie(nom) {
+    const n = sansAccentsC(String(nom || "")); if (!n) return null;
+    const l = this.allies(); return l.find(a => sansAccentsC(a.nom) === n) || l.find(a => n.length > 2 && sansAccentsC(a.nom).split(" ")[0] === n.split(" ")[0] && !/\d$/.test(n)) || null;
+  },
+  profilAllie(texte) {
+    const n = sansAccentsC(texte || ""), T = [[/garde|soldat|sentinelle|milicien|guard/, "Garde"], [/acolyte|moine|novice/, "Acolyte"], [/pretre|clerc|priest/, "Ecclésiastique (prêtre)"], [/eclaireur|chasseur|rodeur|scout/, "Éclaireur"],
+      [/espion|roublard|voleur|contrebandier|spy/, "Espion"], [/veteran|capitaine|guerrier/, "Vétéran"], [/marin|matelot|bandit|pirate/, "Bandit"], [/noble|seigneur|dame/, "Noble"], [/druide/, "Druide"]];
+    return this.modele(texte) || this.modele((T.find(([re]) => re.test(n)) || [])[1] || "Roturier");
+  },
+  ajouterAllie(nom, profil, notifications, suit = true) {
+    if (!nom || ficheParNom(Partie.d.fiches || [], nom)) return null;
+    let a = this.allie(nom); const m = this.profilAllie(profil || nom);
+    if (!a) { a = { nom, modele: m.nom, pv: m.pv, pvMax: m.pv, ca: m.ca, etats: [], suit }; this.allies().push(a); if (suit) notifications?.push(`🤝 ${nom} accompagne le groupe`); }
+    else { if (suit && !a.suit) { a.suit = true; notifications?.push(`🤝 ${a.nom} accompagne le groupe`); } if (profil && m.nom !== a.modele && a.pv === a.pvMax && this.modele(profil)) Object.assign(a, { modele: m.nom, pv: m.pv, pvMax: m.pv, ca: m.ca }); }
+    return a;
+  },
+  // PNJ présent sur la carte (type=pnj) que le MJ fait combattre sans l'avoir déclaré : il reçoit un profil simple au lieu d'être ignoré
+  allieOuCree(nom) {
+    const a = this.allie(nom); if (a) return a;
+    const p = typeof Grille !== "undefined" && Grille.pion(nom, Grille.carte().positions || []);
+    return p && p.type === "pnj" && !ficheParNom(Partie.d.fiches || [], p.nom) && !this.trouver(p.nom) ? this.ajouterAllie(p.nom, "", null, false) : null;
+  },
+  degatsAllie(a, n, type = "", magique = false) {
+    const m = this.modele(a.modele) || {}, t = sansAccentsC(type || "").replace(/s$/, ""), dit = x => { const y = sansAccentsC(x || ""); return !!t && y.includes(t) && !(/contondant|perforant|tranchant/.test(t) && /magiques/.test(y) && magique); };
+    if (dit(m.immunites)) n = 0; else if (dit(m.resistances)) n = Math.floor(n / 2);
+    a.pv = Math.max(0, a.pv - n);
+    if (a.pv <= 0 && !a.etats.includes("Inconscient")) a.etats = [...a.etats, "Inconscient"];
+    return `${a.nom} (allié) : ${n} dégâts → ${a.pv > 0 ? `${a.pv}/${a.pvMax} PV, ENCORE DEBOUT` : "0 PV, inconscient (un soin ou une potion le relève)"}`;
+  },
+  soinsAllie(a, n) {
+    if (a.mort) return `${a.nom} est mort : aucun effet`;
+    a.pv = Math.min(a.pvMax, a.pv + Math.max(0, n)); if (a.pv > 0) a.etats = (a.etats || []).filter(x => !/^inconscient/i.test(x));
+    return `${a.nom} (allié) récupère ${n} PV : ${a.pv}/${a.pvMax} PV`;
+  },
+  // Combat terminé : un allié tombé (mais pas mort) reprend connaissance avec 1 PV, au lieu de rester inconscient pour toute l'aventure
+  releverAllies(notifications) {
+    for (const a of this.allies()) if (a.pv <= 0 && !a.mort) { a.pv = 1; a.etats = (a.etats || []).filter(x => !/^inconscient/i.test(x)); notifications?.push(`💚 ${a.nom} (allié) reprend connaissance : 1/${a.pvMax} PV`); }
+  },
+  // [ATTAQUE] Ned | Dague | Gobelin 2 [/ATTAQUE] : l'allié frappe avec son profil, contre la vraie CA et les vrais PV de l'ennemi
+  attaqueAllie(a, arme, cible, mode) {
+    if (a.pv <= 0) return { texte: `${a.nom} est à terre (0 PV) : il ne peut pas attaquer.` };
+    const e = this.trouver(cible || ""); if (!e) return { texte: `${a.nom} attaque ${cible || "?"} : cette cible n'est pas dans la liste des ennemis, attaque ignorée.` };
+    if (e.pv <= 0) return { texte: `${e.nom} est déjà hors de combat : ${a.nom} garde son attaque.` };
+    const m = this.modele(a.modele) || {}, max = this.attaquesMultiples(m), cle = `${Partie.d.combatNo || 0}|${Partie.d.round || 0}`;
+    if (a.tour !== cle) { a.tour = cle; a.faites = 0; }
+    if (a.faites >= max) return { texte: `${a.nom} a déjà attaqué ce round (${max} attaque${max > 1 ? "s" : ""}) : attaque IMPOSSIBLE. Donne [TOUR] au combattant suivant.` };
+    const actions = (m.actions || []).filter(x => x.attaque), ar = sansAccentsC(arme), fr = x => typeof Bestiaire !== "undefined" ? sansAccentsC(Bestiaire.attaqueFr(x.nom)) : "";
+    const loin = x => /portée \d/.test(x.texte), al = x => Math.max(1.5, parseFloat(((x.texte.match(/allonge (\d+(?:,\d+)?) m/) || [])[1] || "1,5").replace(",", ".")));
+    let dist = Grille.entre(a.nom, e.nom), x = actions.find(y => sansAccentsC(y.nom) === ar || fr(y) === ar) || actions.find(y => ar && (sansAccentsC(y.nom).includes(ar) || ar.includes(sansAccentsC(y.nom))));
+    x ||= (dist > 3 && actions.find(loin)) || actions[0]; if (!x) return { texte: `${a.nom} n'a pas d'attaque : il peut aider, se cacher ou reculer.` };
+    let approche = "";
+    if (dist != null && dist > al(x) && !loin(x)) { const m2 = Grille.approcher(a.nom, e.nom); if (m2) { approche = ` ${a.nom} s'est d'abord approché de ${metresTexte(m2)}.`; dist = Grille.entre(a.nom, e.nom); } }
+    const ldv = Grille.ligneDeVue(a.nom, e.nom);
+    if (!ldv.vue && (dist != null || ldv.etage)) return { texte: `${a.nom} ne voit pas ${e.nom} (${ldv.etage ? "autre étage" : "mur ou porte fermée entre eux"}) : attaque IMPOSSIBLE.` };
+    const portee = +((x.texte.match(/portée \d+(?:,\d+)?\/(\d+)/) || [])[1] || 0);
+    if (dist != null && dist > Math.max(al(x), portee)) return { texte: `${e.nom} est à ${metresTexte(dist)} de ${a.nom}, hors de portée : attaque IMPOSSIBLE, il peut seulement s'approcher.` };
+    a.faites++;
+    const d20 = () => 1 + Math.floor(Math.random() * 20), et = sansAccentsC((e.etats || []).join(" ; "));
+    const plus = /(^|[^s])avantage/.test(sansAccentsC(mode)) || /paralys|etourdi|entrav|aveugl|inconscient|petrifi/.test(et) || (/a terre/.test(et) && dist != null && dist <= 1.5), moins = /desavantage/.test(sansAccentsC(mode)) || /invisible|esquive/.test(et) || (portee && dist != null && dist <= 1.5 && loin(x) && !/allonge/.test(x.texte));
+    const av = plus && !moins ? 1 : moins && !plus ? -1 : 0, l = av ? [d20(), d20()] : [d20()], nat = av > 0 ? Math.max(...l) : Math.min(...l), total = nat + x.attaque.bonus, ca = e.ca + (dist != null ? ldv.abri || 0 : 0), touche = nat === 20 || (nat !== 1 && total >= ca);
+    const nomA = typeof Bestiaire !== "undefined" && m.source ? Bestiaire.attaqueFr(x.nom) : x.nom;
+    let t = `${a.nom} (allié) attaque ${e.nom} (${nomA}) : ${l.length > 1 ? `${l.join(" et ")} (${av > 0 ? "avantage" : "désavantage"}) → ` : ""}${nat} + ${x.attaque.bonus} = ${total} contre CA ${ca} → ${nat === 20 ? "COUP CRITIQUE" : touche ? "TOUCHÉ" : "RATÉ"}`;
+    if (touche) t += " ; " + this.degatsDuCoup(a, x, dist).map(dg => { if (e.pv <= 0) return ""; const n = lancerJetMJ({ nom: "dégâts", expr: dg.des }, nat === 20).total; return this.degats(e.nom, n, dg.type).texte; }).filter(Boolean).join(" ; ");
+    return { texte: t + "." + approche, touche, critique: nat === 20, cible: e.nom };
+  },
+  // Rappel en fin de message (le MJ laissait l'allié immobile tout le combat) : au plus deux fois par round, tant qu'il n'a pas agi
+  rappelAllies() {
+    if (!this.vivants().length || !(Partie.d.round > 0)) return "";
+    const cle = `${Partie.d.combatNo || 0}|${Partie.d.round || 0}`, l = this.allies().filter(a => a.suit && !a.mort && a.pv > 0 && a.tour !== cle && Grille.pion(a.nom, Grille.carte().positions || []) && !(a.etats || []).some(x => /inconscient|paralys|etourdi|petrifi|neutralis|ligote|prisonnier/.test(sansAccentsC(x))));
+    const a = l.find(x => { if (x.rappel?.cle !== cle) x.rappel = { cle, n: 0 }; return x.rappel.n < 2; }); if (!a) return "";
+    a.rappel.n++;
+    const e = this.vivants().map(x => ({ x, d: Grille.entre(a.nom, x.nom) ?? 99 })).sort((p, q) => p.d - q.d)[0].x, arme = (this.modele(a.modele)?.actions || []).find(x => x.attaque)?.nom || "arme";
+    return `\n[ALLIÉ QUI N'A PAS AGI CE ROUND] ${a.nom} est là, avec le groupe : dès que le tour des personnages le permet dans cette réponse, fais-le agir en une phrase, soit [ATTAQUE] ${a.nom} | ${arme} | ${e.nom} [/ATTAQUE], soit il aide, se met à l'abri ou recule (dis-le).`;
+  },
+  contexteAllies() {
+    const pions = typeof Grille !== "undefined" ? (Grille.carte().positions || []) : [], l = this.allies().filter(a => !a.mort && (a.suit || pions.some(p => sansAccentsC(p.nom) === sansAccentsC(a.nom))));
+    const autres = pions.filter(p => p.type === "pnj" && !this.allie(p.nom)).map(p => p.nom), combat = this.vivants().length > 0;
+    if (!l.length && !autres.length) return "";
+    const cle = `${Partie.d.combatNo || 0}|${Partie.d.round || 0}`;
+    return `[ALLIÉS ET PNJ PRÈS DU GROUPE — PV suivis par l'application, ne les change jamais toi-même]\n` + l.map(a => { const m = this.modele(a.modele) || {};
+      return `- ${a.nom} (profil ${a.modele}) : ${a.pv > 0 ? `${a.pv}/${a.pvMax} PV` : "0 PV, inconscient"}, CA ${a.ca}${a.etats?.length ? `, états : ${a.etats.join(", ")}` : ""}, attaques : ${(m.actions || []).filter(x => x.attaque).map(x => x.nom).join(", ") || "aucune"}${combat && a.pv > 0 && a.suit ? (a.tour === cle ? " ; a déjà attaqué ce round" : " ; N'A PAS ENCORE AGI ce round") : ""}`; }).join("\n")
+      + (autres.length ? `${l.length ? "\n" : ""}- Présents sans rôle de combat : ${autres.slice(0, 8).join(", ")}` : "")
+      + (combat ? "\nCes personnages ne disparaissent pas pendant le combat : garde chacun dans la liste de la carte (type=pnj). Un allié prêt à se battre agit une fois par round, pendant le tour des ennemis ou entre deux personnages : [ATTAQUE] Nom de l'allié | arme | ennemi [/ATTAQUE] (l'application lance ses dés), ou il aide, se met à l'abri, fuit s'il a peur. Les ennemis peuvent l'attaquer : [ATTAQUE] ennemi | attaque | nom de l'allié [/ATTAQUE]. Il ne vole jamais la vedette aux joueurs et ne prend jamais [TOUR]." : "");
+  },
   // Un ennemi vaincu puis soigné par le groupe reste « Prisonnier » : il ne relance pas le combat
   vivants() { return this.ennemis().filter(e => e.pv > 0 && !(e.etats || []).some(x => /^prisonnier/i.test(x))); },
   // Une réaction par round et par créature (registre partagé avec les attaques d'opportunité de la grille)
@@ -114,6 +200,8 @@ const Combat = {
         ajoutes.push(nom);
       }
     }
+    // Un allié qui trahit et se bat contre le groupe n'est plus un allié
+    if (ajoutes.length) Partie.d.allies = this.allies().filter(a => !ajoutes.some(n => sansAccentsC(n) === sansAccentsC(a.nom)));
     if (ajoutes.length) {
       notifications.push(`⚔️ Ennemis : ${ajoutes.join(", ")}`);
       Partie.d.moralGroupe = false;
@@ -228,6 +316,7 @@ const Combat = {
   attaque(texte) {
     const [qui, arme, cible, mode, special] = texte.split("|").map(x => (x || "").trim());
     const e = this.trouver(qui);
+    if (!e && this.allieOuCree(qui)) return this.attaqueAllie(this.allieOuCree(qui), arme, cible, mode);
     if (!e) return { texte: `${qui} n'est pas dans la liste des ennemis : attaque ignorée.` };
     if (e.pv <= 0) return { texte: `${e.nom} est hors de combat : il ne peut pas attaquer.` };
     const m = this.modele(e.modele) || {};
@@ -240,35 +329,38 @@ const Combat = {
     const f = ficheParNom(Partie.d.fiches || [], cible || "");
     const d20 = () => 1 + Math.floor(Math.random() * 20);
     let av = /desavantage/.test(sansAccentsC(mode)) ? -1 : /avantage/.test(sansAccentsC(mode)) ? 1 : 0;
+    // (la cible peut aussi être un allié du groupe : Ned, un garde…)
+    const al = !f && cible && !this.trouver(cible) ? this.allieOuCree(cible) : null, v = f || al;
+    if (al && al.pv <= 0) return { texte: `${al.nom} est déjà à terre : ${e.nom} ne s'acharne pas sur lui, choisis une autre cible.` };
     // Grille : allonge et portée de l'attaque
-    let dist = f && typeof Grille !== "undefined" ? Grille.entre(e.nom, f.nom) : null, approche = "";
+    let dist = v && typeof Grille !== "undefined" ? Grille.entre(e.nom, v.nom) : null, approche = "";
     // Corps à corps un peu trop loin : le monstre s'approche d'abord, s'il lui reste assez de déplacement
     if (dist != null && !/portée \d/.test(a.texte)) {
       const al = Math.max(1.5, parseFloat(((a.texte.match(/allonge (\d+(?:,\d+)?) m/) || [])[1] || "1,5").replace(",", ".")));
-      if (dist > al && special !== "sur-place") { const m2 = Grille.approcher(e.nom, f.nom); if (m2) {
-        approche = ` ${e.nom} s'est d'abord approché de ${metresTexte(m2)}.`; dist = Grille.entre(e.nom, f.nom);
+      if (dist > al && special !== "sur-place") { const m2 = Grille.approcher(e.nom, v.nom); if (m2) {
+        approche = ` ${e.nom} s'est d'abord approché de ${metresTexte(m2)}.`; dist = Grille.entre(e.nom, v.nom);
         const z = this.toucherZones(e); if (z.textes.length) approche += ` ${z.textes.join(" ; ")}.`;
-        if (e.pv <= 0) return { texte: `${e.nom} s'approche de ${f.nom} et tombe avant de frapper : ${z.textes.join(" ; ")}`, touche: false, degats: 0, cible: f.nom };
+        if (e.pv <= 0) return { texte: `${e.nom} s'approche de ${v.nom} et tombe avant de frapper : ${z.textes.join(" ; ")}`, touche: false, degats: 0, cible: v.nom };
       } }
     }
-    const ldv = f && typeof Grille !== "undefined" ? Grille.ligneDeVue(e.nom, f.nom) : { vue: true, abri: 0 };
-    if (!ldv.vue && (dist != null || ldv.etage)) return { texte: ldv.etage ? `${e.nom} et ${f.nom} ne sont pas au même étage (l'un des deux est sur une autre carte) : attaque IMPOSSIBLE.` : `${e.nom} ne voit pas ${f.nom} (mur ou porte fermée entre eux) : attaque IMPOSSIBLE.` };
+    const ldv = v && typeof Grille !== "undefined" ? Grille.ligneDeVue(e.nom, v.nom) : { vue: true, abri: 0 };
+    if (!ldv.vue && (dist != null || ldv.etage)) return { texte: ldv.etage ? `${e.nom} et ${v.nom} ne sont pas au même étage (l'un des deux est sur une autre carte) : attaque IMPOSSIBLE.` : `${e.nom} ne voit pas ${v.nom} (mur ou porte fermée entre eux) : attaque IMPOSSIBLE.` };
     if (dist != null) {
       const allonge = parseFloat(((a.texte.match(/allonge (\d+(?:,\d+)?) m/) || [])[1] || "0").replace(",", "."));
       const portee = (a.texte.match(/portée (\d+(?:,\d+)?)\/(\d+(?:,\d+)?) m/) || []).slice(1).map(x => parseFloat(x.replace(",", ".")));
       // Nuée (« allonge 0 m ») : elle doit être sur sa cible ou juste à côté (avant, elle mordait à n'importe quelle distance)
       const nuee = !allonge && /allonge 0 m/.test(a.texte);
-      if (nuee && !portee.length && dist > 1.5) return { texte: `${e.nom} est à ${metresTexte(dist)} de ${f.nom} : une nuée doit être au contact, attaque IMPOSSIBLE sans s'approcher d'abord.` };
-      if (allonge && !portee.length && dist > allonge) return { texte: `${e.nom} est à ${metresTexte(dist)} de ${f.nom}, hors d'allonge (${metresTexte(allonge)}) : attaque IMPOSSIBLE sans s'approcher d'abord.` };
+      if (nuee && !portee.length && dist > 1.5) return { texte: `${e.nom} est à ${metresTexte(dist)} de ${v.nom} : une nuée doit être au contact, attaque IMPOSSIBLE sans s'approcher d'abord.` };
+      if (allonge && !portee.length && dist > allonge) return { texte: `${e.nom} est à ${metresTexte(dist)} de ${v.nom}, hors d'allonge (${metresTexte(allonge)}) : attaque IMPOSSIBLE sans s'approcher d'abord.` };
       if (portee.length && !(allonge && dist <= allonge)) {
-        if (dist > portee[1]) return { texte: `${f.nom} est à ${metresTexte(dist)} de ${e.nom}, au-delà de la portée maximale (${metresTexte(portee[1])}) : attaque IMPOSSIBLE.` };
+        if (dist > portee[1]) return { texte: `${v.nom} est à ${metresTexte(dist)} de ${e.nom}, au-delà de la portée maximale (${metresTexte(portee[1])}) : attaque IMPOSSIBLE.` };
         if (dist > portee[0] && av >= 0) av = av > 0 ? 0 : -1;
       }
     }
     const tirages = av ? [d20(), d20()] : [d20()];
     const naturel = av > 0 ? Math.max(...tirages) : av < 0 ? Math.min(...tirages) : tirages[0];
     const total = naturel + a.attaque.bonus;
-    const ca = f ? (caDepuisFiche(f) ?? f.ca) + (dist != null ? ldv.abri : 0) : null;   // CA à jour (+2 derrière un obstacle bas)
+    const ca = f ? (caDepuisFiche(f) ?? f.ca) + (dist != null ? ldv.abri : 0) : al ? al.ca + (dist != null ? ldv.abri : 0) : null;   // CA à jour (+2 derrière un obstacle bas)
     const touche = naturel === 20 || (naturel !== 1 && (ca == null || total >= ca));
     // (profils français : « Lance » est déjà le bon nom, à ne pas traduire comme la « lance » anglaise)
     const nomAttaque = typeof Bestiaire !== "undefined" && m.source ? Bestiaire.attaqueFr(a.nom) : a.nom;
@@ -311,6 +403,7 @@ const Combat = {
       if (f && typeof this.noterCoup === "function") this.noterCoup({ attaquant: e.nom, cible: f.nom, arme: nomAttaque, naturel, total, ca, critique, apres,
         distance: /distance/.test(sansAccentsC(a.attaque.type || "")) && !/corps a corps/.test(sansAccentsC(a.attaque.type || "")), avant: JSON.stringify(f) });
       if (f && degatsTotal) ligne += ` → ${this.degatsPJ(f, apres, "", critique).replace(/^(\S+ subit \d+ dégâts)/, "$1 au total")}${apres < degatsTotal ? " (résistance)" : ""}`;
+      if (al && degatsTotal) ligne += ` → ${this.degatsAllie(al, degatsTotal, a.attaque.degats?.[0]?.type)}`;
     }
     // Effets en plus des dégâts (sauvegarde, à terre, poison…) : le MJ les applique
     const suite = touche && /sauvegarde|à terre|agripp|empoisonn|entrav/i.test(a.texte) ? " Effet supplémentaire à appliquer selon le texte de l'attaque." : "";
@@ -491,6 +584,7 @@ const Combat = {
   contexte() {
     const lignes = [];
     if (typeof this.nettoyer === "function") this.nettoyer();
+    const txtAllies = this.contexteAllies(); if (txtAllies) lignes.push(txtAllies);
     const ennemis = this.ennemis();
     const genes = [...this.vivants(), ...(Partie.d.fiches || [])].filter(x => this.craintSoleil(x)).map(x => x.nom);
     if (genes.length) lignes.push(`[SOLEIL] ${genes.join(", ")} : désavantage en plein soleil (appliqué par l'application). Scène actuelle : ${Partie.d.soleil && Partie.d.soleil.carte === (Grille.carte().nom || "") ? "EN PLEIN SOLEIL" : "pas en plein soleil"}. Si c'est faux, écris [LUMIERE] soleil [/LUMIERE] (dehors, en plein jour) ou [LUMIERE] jour [/LUMIERE] (intérieur éclairé, temps couvert).`);
@@ -765,7 +859,8 @@ Object.assign(Combat, {
   potion(texte) {
     const p = texte.split("|").map(x => x.trim()), f = ficheParNom(Partie.d.fiches || [], p[0] || "");
     if (!f) return { refus: true, texte: `Potion ignorée : « ${p[0]} » n'est pas un personnage joueur.` };
-    const cible = (p[1] && ficheParNom(Partie.d.fiches || [], p[1])) || f, reste = sansAccentsC(p.slice(1).join(" "));
+    const alP = p[1] && !ficheParNom(Partie.d.fiches || [], p[1]) && !/potion|grande|excellente|supreme/.test(sansAccentsC(p[1])) ? this.allieOuCree(p[1]) : null;
+    const cible = alP || (p[1] && ficheParNom(Partie.d.fiches || [], p[1])) || f, reste = sansAccentsC(p.slice(1).join(" "));
     const sorte = x => /supreme/.test(x) ? 3 : /excellente|superieure/.test(x) ? 2 : /grande|majeure/.test(x) ? 1 : 0, est = o => /potions? (de |d')(soins?|guerison)/.test(sansAccentsC(o).replace(/’/g, "'"));
     const inv = f.inventaire || [], voulue = sorte(reste), toutes = inv.map((o, i) => ({ o: String(o), i })).filter(x => est(x.o));
     const x = toutes.find(y => sorte(sansAccentsC(y.o)) === voulue) || (voulue ? null : toutes.sort((a, b) => sorte(sansAccentsC(a.o)) - sorte(sansAccentsC(b.o)))[0]);
@@ -783,9 +878,9 @@ Object.assign(Combat, {
     const debut = cible === f ? `${f.nom} boit : ${nom}` : `${f.nom} fait boire à ${cible.nom} : ${nom}`;
     // Vrais dés ou téléphone : le joueur lance lui-même sa potion
     let vrais = false; try { vrais = desPhysiques() || Telephones.lance(f.nom); } catch { }
-    if (vrais) return { texte: debut, jet: { perso: f.nom, nom: `${nom}${cible === f ? "" : ` pour ${cible.nom}`}`, expr, potion: cible.nom } };
+    if (vrais && !alP) return { texte: debut, jet: { perso: f.nom, nom: `${nom}${cible === f ? "" : ` pour ${cible.nom}`}`, expr, potion: cible.nom } };
     const r = lancerJetMJ({ nom: "soins", expr });
-    return { texte: `${debut} (${expr} = ${r.total}) ; ${this.soinsPJ(cible, r.total)}` };
+    return { texte: `${debut} (${expr} = ${r.total}) ; ${alP ? this.soinsAllie(alP, r.total) : this.soinsPJ(cible, r.total)}` };
   },
   // ================= Forme sauvage du druide =================
   etatForme(f) {
@@ -837,8 +932,9 @@ Object.assign(Combat, {
     if (/second souffle/i.test(cle)) { const r = lancerJetMJ({ nom: "soins", expr: `1d10+${niveauDe("guerrier")}` }); effet = ` ; 1d10+${niveauDe("guerrier")} = ${r.total} : ${this.soinsPJ(f, r.total)}`; }
     if (/imposition des mains/i.test(cle)) {
       // Cible qui n'est pas un personnage (prisonnier, PNJ, créature) : on ne soigne pas le paladin à sa place
-      const creature = !autre && cible ? this.trouver(cible) : null;
-      if (autre || !cible) effet = ` ; ${this.soinsPJ(autre || f, n)}`;
+      const creature = !autre && cible ? this.trouver(cible) : null, alI = !autre && cible && !creature ? this.allieOuCree(cible) : null;
+      if (alI) effet = ` ; ${this.soinsAllie(alI, n)}`;
+      else if (autre || !cible) effet = ` ; ${this.soinsPJ(autre || f, n)}`;
       else if (creature) {
         const av = Math.max(0, creature.pv || 0);
         creature.pv = Math.min(creature.pvMax || av + n, av + n);
@@ -1843,7 +1939,7 @@ Object.assign(Combat, {
       for (const c of cibles.length ? cibles : [f.nom]) {
         const pj = ficheParNom(Partie.d.fiches, c), r = lancerJetMJ({ nom: "soins", expr: expr + (bonus ? signe(bonus) : "") });
         lignes.push(pj ? `${s.nom} (${expr}${txtBonus} = ${r.total}) : ${this.soinsPJ(pj, r.total)}` : `${c} récupère ${r.total} PV`);
-        if (!pj) { const e = this.trouver(c); if (e) e.pv = Math.min(e.pvMax, e.pv + r.total); }
+        if (!pj) { const e = this.trouver(c), al = !e && this.allieOuCree(c); if (e) e.pv = Math.min(e.pvMax, e.pv + r.total); else if (al) lignes[lignes.length - 1] = `${s.nom} (${expr}${txtBonus} = ${r.total}) : ${this.soinsAllie(al, r.total)}`; }
       }
     } else if (/^(stabilisation|epargner les mourants|spare the dying)$/.test(sansAccentsC(s.nom))) {
       // Stabilisation : une créature à 0 PV devient stable (plus de jets contre la mort)
@@ -2177,6 +2273,8 @@ Object.assign(Combat, {
     if (/desengag|fonc|cach/.test(q)) {
       const f = ficheParNom(Partie.d.fiches || [], cr.nom), ruse = f && classesDeFiche(f).some(c => c.id === "roublard" && c.niveau >= 2);
       const type = (ruse || moine) && !this.tourEnCours(f.nom)?.bonus ? "bonus" : "action";
+      // Le déplacement de ce message l'a déjà fait foncer (action déjà comptée) : le bloc du MJ dit la même chose, ce n'est pas une deuxième action
+      if (/fonc/.test(q) && f && Grille.aFonce?.(f.nom)) return { texte: "" };
       if (!this.utiliserAction(cr.nom, type)) return { texte: `${cr.nom} a déjà utilisé son action ce tour : « ${quoi} » est IMPOSSIBLE.` };
       const avec = type === "bonus" ? ` (action bonus, ${ruse ? "Ruse" : "ki"})` : "";
       if (/desengag/.test(q)) { if (f) Partie.d.desengage = { nom: f.nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 }; return { texte: `${cr.nom} se désengage${avec} : ses déplacements ne provoquent pas d'attaque d'opportunité ce tour-ci` }; }

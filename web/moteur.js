@@ -1494,6 +1494,7 @@ function extraireSuivi(texte, notifications) {
     if (long) {
       // Les ennemis survivants se reposent aussi ; les effets temporaires sont terminés
       d.survivants = {}; d.effets = [];
+      for (const a of d.allies || []) if (!a.mort) { a.pv = a.pvMax; a.etats = []; }
       d.preparationsEnAttente = d.fiches.filter(f => infoPreparation(f) && (f.pv ?? 0) > 0).map(f => f.nom);
       notifications.push("🌙 Repos long : PV, dés de vie (moitié), emplacements et capacités récupérés ; épuisement −1");
     } else notifications.push("☕ Repos court : capacités « par repos court » récupérées ; dépensez des dés de vie pour vous soigner");
@@ -1531,6 +1532,17 @@ function extraireSuivi(texte, notifications) {
     if (cibles.length) notifications.push(`😲 Surpris (initiative avec désavantage) : ${cibles.map(e => e.nom).join(", ")}`);
     return "";
   });
+  // [ALLIE] Ned (Espion) [/ALLIE] : un PNJ accompagne le groupe ; [ALLIE] Ned | part (ou mort) [/ALLIE]
+  texte = texte.replace(bloc("ALLIE"), (_, c) => {
+    for (const l of c.split(/[;\n]+/).map(x => x.replace(/^\s*[-•*]\s*/, "").trim()).filter(Boolean)) {
+      const [q, etat] = l.split("|").map(x => (x || "").trim()), m = q.match(/^(.*?)\s*\((.*)\)\s*$/), nom = (m ? m[1] : q).trim(), a = Combat.allie(nom);
+      if (/\b(part|parti|quitte|fin|retire)/i.test(sansAccentsMJ(etat || ""))) { if (a) { d.allies = d.allies.filter(x => x !== a); notifications.push(`👋 ${a.nom} quitte le groupe`); } continue; }
+      if (/\b(mort|morte|tue|tuee)\b/i.test(sansAccentsMJ(etat || ""))) { if (a && !a.mort) { a.mort = true; a.pv = 0; notifications.push(`🪦 ${a.nom} est mort`); } continue; }
+      if (Combat.trouver(nom)?.pv > 0) continue;
+      Combat.ajouterAllie(nom, m ? m[2] : etat || "", notifications);
+    }
+    return "";
+  });
   texte = texte.replace(bloc("DEGATS"), (_, c) => {
     for (const ligne of c.split(/[;\n]+/)) {
       const [qui, n, type, magie] = ligne.split("|").map(x => (x || "").trim());
@@ -1541,6 +1553,8 @@ function extraireSuivi(texte, notifications) {
         const jc = Combat.jetConcentration(pj, parseInt(n, 10) || 0); if (jc) jetsCombat.push(jc);
         continue;
       }
+      const alD = !Combat.trouver(qui) && Combat.allieOuCree(qui);
+      if (alD) { notifications.push(`💥 ${Combat.degatsAllie(alD, parseInt(n, 10) || 0, type, /magique/i.test(magie || ""))}`); continue; }
       const r = Combat.degats(qui, parseInt(n, 10) || 0, type, /magique/i.test(magie || ""));
       if (r) notifications.push(`💥 ${r.texte}`);
     }
@@ -1557,6 +1571,7 @@ function extraireSuivi(texte, notifications) {
       if (pj && d.releves?.[pj.nom] && (parseInt(n, 10) || 0) <= 1) { delete d.releves[pj.nom]; continue; }
       if (pj) notifications.push(`💚 ${Combat.soinsPJ(pj, parseInt(n, 10) || 0)}`);
       else if (e) { e.pv = Math.min(e.pvMax, e.pv + (parseInt(n, 10) || 0)); notifications.push(`💚 ${e.nom} se soigne`); }
+      else if (qui && Combat.allieOuCree(qui)) notifications.push(`💚 ${Combat.soinsAllie(Combat.allieOuCree(qui), parseInt(n, 10) || 0)}`);
     }
     return "";
   });
@@ -1572,7 +1587,7 @@ function extraireSuivi(texte, notifications) {
   texte = texte.replace(bloc("ETAT"), (_, c) => {
     for (const ligne of c.split(/[;\n]+/)) {
       const [qui, ...changements] = ligne.split("|").map(x => (x || "").trim());
-      const cible = ficheParNom(d.fiches, qui || "") || Combat.trouver(qui || "");
+      const cible = ficheParNom(d.fiches, qui || "") || Combat.trouver(qui || "") || Combat.allie(qui || "");
       if (!cible) continue;
       for (let ch of changements.join(",").split(",").map(x => x.trim()).filter(Boolean)) {
         const retirer = ch.startsWith("-") || /^(fin|plus)\b/i.test(ch);
@@ -1704,7 +1719,7 @@ function extraireSuivi(texte, notifications) {
     return "";
   });
 
-  texte = texte.replace(/\[(JS|ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi, (_, quoi, c) => Grille.surSonEtage((n => ficheParNom(d.fiches, n)?.nom || Combat.trouver(n)?.nom)(c.split("|")[0].trim()), () => {
+  texte = texte.replace(/\[(JS|ATTAQUE|CAPACITE|SORT|BOUSCULER|ACTION)\]([\s\S]*?)\[\/\1\]/gi, (_, quoi, c) => Grille.surSonEtage((n => ficheParNom(d.fiches, n)?.nom || Combat.trouver(n)?.nom || Combat.allie(n)?.nom)(c.split("|")[0].trim()), () => {
     const q = quoi.toUpperCase();
     if (q === "ACTION") { for (const l of c.split(/[;\n]+/).filter(x => x.trim())) { const r = Combat.actionSpeciale(l); if (r.texte) resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); } return ""; }
     if (q === "BOUSCULER") { const r = Combat.bousculer(c); resultatsCombat.push(r.texte); (r.jets || []).forEach(j => jetsCombat.push(j)); return ""; }
@@ -1723,7 +1738,7 @@ function extraireSuivi(texte, notifications) {
       d.fiches.forEach(f => f.xp = (+f.xp || 0) + part);
       if (part) notifications.push(`✨ Ennemis vaincus : chacun gagne ${part} PX`);
     }
-    finEtatsCombat(d, notifications);
+    finEtatsCombat(d, notifications); Combat.releverAllies(notifications);
     // Sorts de concentration d'une minute ou moins (Bénédiction, Bouclier…) : le combat terminé, ils ont expiré
     for (const f of d.fiches || []) {
       const c = (f.etats || []).find(e => /^concentration\s*:/i.test(e));
@@ -1742,7 +1757,7 @@ function extraireSuivi(texte, notifications) {
   });
   // Combat fini sans [FIN_COMBAT] (tous les ennemis à terre) : les états de combat prennent fin quand même
   // (une seule fois par combat : une Bénédiction lancée ensuite, avant d'ouvrir une porte, reste active)
-  if (!Combat.vivants().length && d.round > 0 && d.etatsCombatFinis !== (d.combatNo || 0)) { finEtatsCombat(d, notifications); d.etatsCombatFinis = d.combatNo || 0; }
+  if (!Combat.vivants().length && d.round > 0 && d.etatsCombatFinis !== (d.combatNo || 0)) { finEtatsCombat(d, notifications); Combat.releverAllies(notifications); d.etatsCombatFinis = d.combatNo || 0; }
   verifierFiches(notifications);
   const fusion = (liste, nom, donnees) => {
     const ex = liste.find(x => sansAccentsMJ(x.nom) === sansAccentsMJ(nom));
@@ -2095,13 +2110,17 @@ function analyserReponse(brute) {
     Partie.d.notesGrillePrec = notesGrille.slice();
     if (notesGrille.length) Partie.d.noteMJ = [Partie.d.noteMJ, ...notesGrille.map(n => n + " (l'application a corrigé sa position sur la carte)")].filter(Boolean).join(" ");
   }
-  const { texte: sansAides, aides } = extraireAides(extraireSuivi(brute, notifications));
+  const ennemisAvantMsg = new Set(Combat.vivants().map(e => e.nom)), { texte: sansAides, aides } = extraireAides(extraireSuivi(brute, notifications));
+  if (!ennemisAvantMsg.size && Combat.vivants().length && lu.bloc) {
+    const venus = Grille.rapprocherEnnemis(Combat.vivants().map(e => e.nom), (brute.match(/\[narrateur\][\s\S]*?\[\/narrateur\]/gi) || []).join(" "));
+    if (venus) { notifications.push(`👣 ${venus}`); Partie.d.noteMJ = [Partie.d.noteMJ, venus + ". Tiens-en compte dans ton récit."].filter(Boolean).join(" "); }
+  }
   // (les idées sont triées par personnage à l'affichage : suggestionsPour)
   // Un combattant de l'initiative qui n'est ni un personnage ni un ennemi déclaré (PNJ du livre sans profil, nom inconnu) :
   // il ne pourrait ni attaquer ni être blessé ; on le redemande au MJ tant qu'il n'est pas déclaré avec un profil
   {
     const sansProfil = (aides.initiative || []).map(n => String(n).trim()).filter(n => n && !/^groupe$/i.test(n)
-      && !ficheParNom(Partie.d.fiches || [], n) && !Combat.trouver(n) && !Combat.trouver(n.replace(/\s+\d+$/, ""))
+      && !ficheParNom(Partie.d.fiches || [], n) && !Combat.trouver(n) && !Combat.trouver(n.replace(/\s+\d+$/, "")) && !Combat.allie(n)
       // un PNJ allié placé sur la carte (type=pnj) n'est pas un ennemi à déclarer
       && !(Partie.d.carteCombat?.positions || Partie.d.dernier?.positions || []).some(p => p.type === "pnj" && sansAccentsMJ(p.nom) === sansAccentsMJ(n))
       && !new RegExp(`- ${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*:[^\\n]*type=pnj`, "i").test(brute));
@@ -2359,13 +2378,18 @@ function trameTexte() {
   if (t.terminee) return `
 [AVENTURE TERMINÉE]${t.livre ? ` (« ${t.chapitre || t.livre} »)` : ""} Le but final est atteint et l'épilogue a été raconté. Le groupe continue librement : réponds à ce qu'il fait, sans relancer de grande intrigue ni de nouveau méchant, sauf si les joueurs en cherchent un. N'utilise plus [ETAPE] ni [FIN_AVENTURE].
 `;
-  const total = etapesTrame(t), derniere = total && t.etape >= total, enRetard = (t.toursEtape || 0) >= 12;
+  const total = etapesTrame(t), derniere = total && t.etape >= total, tE = t.toursEtape || 0, enRetard = tE >= 11;
+  // Retour en douceur vers l'histoire : un indice discret, puis quelqu'un qui en parle, puis un événement (avant : rien pendant 12 tours)
+  const doux = enRetard || !total ? "" : tE >= 8 ? `\nCela fait ${tE} tours sur cette étape : dans cette réponse, le monde fait un pas vers le groupe (un PNJ vient lui parler de l'étape en cours, une trace mène au bon endroit, le temps presse), sans interrompre brutalement ce qu'il fait. Une des [SUGGESTIONS] y mène directement.`
+    : tE >= 4 ? `\nCela fait ${tE} tours sur cette étape : réponds d'abord à l'action des joueurs, puis glisse UN détail naturel qui rappelle l'étape en cours (une phrase d'un PNJ, un bruit, un objet, une rumeur). Une des [SUGGESTIONS] y mène.` : "";
+  const longue = !derniere && tE >= 16 ? `\nCette étape dure depuis ${tE} tours, c'est trop long : si le groupe est en train de la jouer, CONCLUS-la dans cette réponse (la menace se retire, l'aube se lève, l'indice est trouvé, la personne parle), sans nouveau combat du même genre, écris [ETAPE] ${t.etape + 1} [/ETAPE] et montre clairement où aller ensuite. S'il est ailleurs, quelqu'un vient lui proposer d'y aller tout de suite.` : "";
+  const suite = !derniere && tE >= 3 ? `\nVérifie à chaque réponse : si le but de l'étape ${t.etape} est déjà atteint, ou si le groupe est déjà dans le lieu de l'étape ${t.etape + 1}, écris [ETAPE] ${t.etape + 1} [/ETAPE] maintenant.` : "";
   const etape = (t.plan.split("\n").find(l => new RegExp(`^\\s*${t.etape}[.)]\\s`).test(l)) || "").trim();
   const livre = t.livre && typeof Livre !== "undefined" ? Livre.contexteEtape(t) : "";
   return `
 [TRAME SECRÈTE DE LA CAMPAGNE — ne la révèle JAMAIS aux joueurs]${t.livre ? `\nAventure officielle : « ${t.livre} »` : ""}
 ${t.plan}
-Étape en cours : ${t.etape}${total ? ` sur ${total}` : ""}${etape ? ` — ${etape.replace(/^\s*\d+[.)]\s*/, "")}` : ""}${derniere ? "\nC'est la DERNIÈRE étape : la confrontation finale. Mène l'histoire vers elle." : ""}${enRetard ? `\nL'histoire piétine : le groupe est sur cette étape depuis ${t.toursEtape} tours. Dans cette réponse, fais arriver un événement qui relance l'intrigue vers l'étape en cours (une menace du méchant, un messager, un indice, un rebondissement), sans forcer les joueurs.` : ""}
+Étape en cours : ${t.etape}${total ? ` sur ${total}` : ""}${etape ? ` — ${etape.replace(/^\s*\d+[.)]\s*/, "")}` : ""}${derniere ? "\nC'est la DERNIÈRE étape : la confrontation finale. Mène l'histoire vers elle." : ""}${enRetard ? `\nL'histoire piétine : le groupe est sur cette étape depuis ${t.toursEtape} tours. Dans cette réponse, fais arriver un événement qui relance l'intrigue vers l'étape en cours (une menace du méchant, un messager, un indice, un rebondissement), sans forcer les joueurs.` : ""}${doux}${suite}${longue}
 Comment t'en servir :
 - Les joueurs restent libres. Ne les force jamais : fais avancer l'histoire vers l'étape en cours à travers le monde (PNJ, rumeurs, indices, événements, menaces du méchant), en réagissant à ce qu'ils font.
 - S'ils s'écartent de l'intrigue, joue le jeu, puis ramène-la doucement vers eux (un messager, une trace, une conséquence des actions du méchant).
@@ -2522,6 +2546,7 @@ function consignesCombat() {
 - FRAPPE ÉTOURDISSANTE du moine : seulement après un coup qui a touché, [RESSOURCE] Shen | Points de ki [/RESSOURCE] puis [JS] cible | Constitution | DD [/JS] ; l'application calcule le DD et pose l'état Étourdi.
 - FIOLES LANCÉES (feu grégeois, acide, eau bénite) : [OBJET] Nom | - fiole [/OBJET] puis [JET] Nom | Attaque : Feu grégeois | +Dextérité | cible [/JET]. L'application ajoute les dégâts et met la cible EN FEU (dégâts à chacun de ses tours). Éteindre un feu : [ACTION] Nom | Éteindre le feu [/ACTION].
 - EFFETS DE MONSTRES suivis par l'application : Force réduite par les ombres, maximum de PV réduit (spectres, vampires…), feu, sang bu par une strige, entraves. Raconte-les, n'écris ni [ETAT] ni [DEGATS] pour eux.
+- ALLIÉS : quand un PNJ se joint au groupe et le suit (prisonnier libéré, garde, guide, marin…), déclare-le une fois avec le profil le plus proche : [ALLIE] Nom (Espion) [/ALLIE] ; quand il quitte le groupe : [ALLIE] Nom | part [/ALLIE] ; s'il meurt : [ALLIE] Nom | mort [/ALLIE] ; s'il trahit et se bat contre le groupe : [ENNEMIS] Nom (Profil) [/ENNEMIS], et s'il fuit : [ALLIE] Nom | part [/ALLIE]. L'application suit ses PV et lance ses dés, et son pion suit le groupe. Un simple passant ou un marchand n'est pas un allié.
 - POTION DE SOINS bue ou versée dans la bouche d'un allié : [POTION] Alma [/POTION] pour elle-même, [POTION] Alma | Brokk [/POTION] pour un autre (ajoute « | grande », « | excellente » ou « | suprême » en dernier si c'en est une). L'application vérifie le sac, retire la potion, lance les dés (2d4 + 2…) et rend les PV : n'écris NI [OBJET] NI [SOINS] pour elle et ne donne aucun chiffre.
 - FORME SAUVAGE du druide : [RESSOURCE] Fane | Forme sauvage | Loup [/RESSOURCE] avec le nom de la bête. L'application vérifie la bête, tient ses PV à part (les dégâts et les soins la touchent d'abord), sa classe d'armure, sa vitesse et ses attaques : demande ensuite [JET] Fane | Attaque : Morsure | +4 | cible [/JET]. Pas de sort sous cette forme. Fin volontaire (action bonus) : [ACTION] Fane | Reprendre sa forme [/ACTION].
 - Épuisement : [EPUISEMENT] Varga | 1 [/EPUISEMENT] (−1 pour en retirer).
@@ -2724,7 +2749,7 @@ function avecEtat(prompt) {
   const chute = aTerre.length && !groupeATerre ? `\n[À TERRE MAIS VIVANTS] ${aTerre.map(f => `${f.nom} (0 PV, ${(f.etats || []).some(e => /stable/i.test(e)) ? "stable" : `inconscient, ${f.jetsMort?.succes || 0} succès et ${f.jetsMort?.echecs || 0} échecs contre la mort`})`).join(", ")} : pas mort. L'application s'occupe des jets contre la mort.` : "";
   // Rappel en toute fin de prompt (là où il pèse le plus) : le livre est en anglais et des mots anglais se glissaient dans le récit
   const milieu = Partie.d.sousLEau ? "\nMILIEU : le groupe est SOUS L'EAU (règles du combat sous-marin appliquées par l'application). Écris [MILIEU] hors de l'eau [/MILIEU] dès qu'il en sort." : "";
-  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depSeul}${depTel}${zoneTel}${sortImpossible()}${contextePrix(Partie.d.derniereAction || "")}${secretsMJ}\n[CE QUE DIT UN JOUEUR] Le joueur décide ce que son personnage TENTE, jamais ce qui existe ni ce qui est déjà arrivé. S'il affirme un fait que l'histoire n'a pas établi (« on repart avec le coffre » alors que personne ne l'a trouvé, « le bateau coule », « le chef est mort »), ne le valide pas : raconte ce qui est vraiment là, puis demande-lui ce qu'il fait. Un objet important reste à l'endroit prévu par le livre et ne s'obtient qu'en y allant.\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
+  return `${prompt}\n[ETAT TECHNIQUE COURANT EN ARRIERE-PLAN] :\n${etat}${milieu}${defaite}${vie}${chute}${etages}${depSeul}${depTel}${zoneTel}${sortImpossible()}${contextePrix(Partie.d.derniereAction || "")}${Combat.rappelAllies()}${secretsMJ}\n[CE QUE DIT UN JOUEUR] Le joueur décide ce que son personnage TENTE, jamais ce qui existe ni ce qui est déjà arrivé. S'il affirme un fait que l'histoire n'a pas établi (« on repart avec le coffre » alors que personne ne l'a trouvé, « le bateau coule », « le chef est mort »), ne le valide pas : raconte ce qui est vraiment là, puis demande-lui ce qu'il fait. Un objet important reste à l'endroit prévu par le livre et ne s'obtient qu'en y allant.\n[LANGUE] Récit et répliques 100 % en français correct : aucun mot anglais, même isolé (pas de « swallowed », « reinforced », « scrawlé », ni « weave » : dis « la Trame »), même si le livre est en anglais.\n`;
 }
 
 // ---------- Relecture : mots anglais glissés dans le récit ----------
@@ -3104,7 +3129,7 @@ async function jouerTour(prompt, action) {
 }
 
 // ---------- Mémoire longue : chronique et « Précédemment dans… » ----------
-const BLOCS_TECHNIQUES = /\[(SECRET|SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|POTION|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|BRECHE|ETAPE|FIN_AVENTURE|PLAN|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
+const BLOCS_TECHNIQUES = /\[(SECRET|SUGGESTIONS|TOUR|INITIATIVE|JET|FICHES|PV|NIVEAU|QUETE|LIEU|MAJ_FICHE|MAJ_INVENTAIRE|OBJET|PO|XP|REPOS|ENNEMIS|DEGATS|JS|ATTAQUE|FIN_COMBAT|SOINS|PVTEMP|ETAT|RESSOURCE|EPUISEMENT|CAPACITE|EQUIPER|SORT|POTION|PORTE|DECOUVERTE|LUMIERE|DESAMORCE|BRECHE|ETAPE|FIN_AVENTURE|PLAN|ALLIE|BOUSCULER|ACTION|SURPRIS|MILIEU)\][\s\S]*?\[\/\1\]|\[PNJ\][^\[\n]*\|[^\[]*?\[\/PNJ\]|\[CARTE\]?\s*[:\s][\s\S]*?(?=\n(?:Joueur|MJ|Jet)\b|$)|\[(?:SFX|AMBIANCE|ton|emotion|émotion)\s*:[^\]]*\]/gi;
 const lignesHistorique = () => Partie.d.historique.split("\n").filter(Boolean);
 const toursNonResumes = () => lignesHistorique().slice(Partie.d.chroniqueLignes || 0).filter(l => l.startsWith("MJ:")).length;
 let chroniqueEnCours = null;

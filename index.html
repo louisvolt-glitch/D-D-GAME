@@ -547,11 +547,11 @@
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=dcf36f2d"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=a4fd25a3"></script>
+<script src="web/moteur.js?v=58ab26bc"></script>
 <script src="web/regles.js?v=6708367c"></script>
-<script src="web/combat.js?v=ffe31d6a"></script>
+<script src="web/combat.js?v=3ea45b3f"></script>
 <script src="web/journal.js?v=dab37936"></script>
-<script src="web/grille.js?v=812a7157"></script>
+<script src="web/grille.js?v=70ec1826"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
@@ -1186,7 +1186,7 @@ function afficherGroupe() {
   const g = $("groupePV");
   const fiches = (Partie.d.fiches || []).filter(f => f.pvMax > 0);
   if (!fiches.length || zoneOuverte()) { g.hidden = true; return; }
-  g.innerHTML = fiches.map(f => {
+  g.innerHTML = [...fiches, ...(Partie.d.allies || []).filter(a => a.suit && !a.mort && a.pvMax > 0).map(a => ({ ...a, nom: `🤝 ${a.nom}` }))].map(f => {
     const ratio = Math.max(0, Math.min(1, f.pv / f.pvMax));
     return `<div class="pv-ligne ${ratio <= 1 / 3 ? "danger" : ""} ${f.pv <= 0 ? "ko" : ""}">
       <span class="nom">${echapper(f.nom)}</span><span class="val">${f.pv}/${f.pvMax} PV${f.pvTemp > 0 ? ` <b style="color:#8fc7ff">+${f.pvTemp}</b>` : ""}${f.jetsMort ? ` · ☠️ ${f.jetsMort.succes}✔ ${f.jetsMort.echecs}✖` : ""}${(f.etats || []).includes("Stable") ? " · stable" : ""}${f.epuisement ? ` · 😩${f.epuisement}` : ""}</span>
@@ -3580,7 +3580,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "24 décembre 2026 à 21 h 21 #2adf1334";
+const VERSION_TABLE = "25 décembre 2026 à 0 h 10 #7dbedd22";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");
@@ -3808,6 +3808,6 @@ document.addEventListener("keydown", () => { if (Son.ctx?.state === "suspended")
   if (!Reglages.complets()) ouvrirReglages("Bienvenue ! Entre tes clés, puis choisis « Enregistrer et tester ».");
 })();
 </script>
-<script src="web/habillage.js?v=7e7ac47a"></script>
+<script src="web/habillage.js?v=0529433f"></script>
 </body>
 </html>

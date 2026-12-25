@@ -528,7 +528,7 @@ const Grille = {
       if ((f.epuisement || 0) >= 2) v /= 2;
       return v;
     }
-    const e = Combat.trouver(nom);
+    const e = Combat.trouver(nom) || Combat.allie?.(nom);
     if (!e) return null;
     if ((e.etats || []).some(x => /entrav|agripp|paralys|petrifi|etourdi|inconscient|neutralis/.test(sansAccentsG(x)))) return 0;
     const m = Combat.modele(e.modele) || {};
@@ -577,9 +577,54 @@ const Grille = {
     return m[1] === "porte dimensionnelle" ? 150 : 9;
   },
 
+  // « Je fonce vers le capitaine », qui est sur la carte voisine (autre étage, caverne) : le personnage va vers le passage qui y mène, avec son
+  // déplacement du tour ; s'il l'atteint, il arrive de l'autre côté. (Avant, il restait sur place, tour après tour.)
+  rejoindreAutreCarte(p, nomCarte, notes) {
+    const f = ficheParNom(Partie.d.fiches || [], p.nom), act = Partie.d.derniereAction || "", k = f && this.carteDe(f.nom);
+    if (!k || k === nomCarte || !act.startsWith(sansAccentsG(f.nom) + " :") || !this.aDisposition(k) || !this.aDisposition(nomCarte) || (typeof joueurAgit !== "undefined" && !joueurAgit) || Telephones.bougeSeul?.(f.nom)) return null;
+    if (!/\b(avanc\w*|approch\w*|fonce\w*|cour[st]?|charg\w*|rejoin\w*|vais|va|suis|suit|descend\w*|monte|remonte|plonge\w*|entre|franchi\w*|travers\w*|escalier|passage|attaqu\w*|frapp\w*)\b/.test(act) || /\b(tire|lance|decoche|arc|arbalete|sans bouger|reste)\b/.test(act.slice(act.indexOf(" :")))) return null;
+    const T = this.terrain(k), pion = this.pion(f.nom, this.ailleurs()[k]), A = this.celluleDe(pion, k), cle = sansAccentsG(f.nom), B = (Partie.d.mouvements ||= {});
+    let m = null;
+    for (const o of T.objets) { const l = this.lienExterne(o, k); if (l?.carte !== nomCarte || !this.trouve(T, o)) continue; const ch = this.chemin(T, A, { c: o.c, r: o.r }, ""), d = ch?.atteint ? ch.cases[ch.cases.length - 1].cout : Infinity; if (d < (m?.d ?? Infinity)) m = { o, l, ch, d }; }
+    if (!m) return null;
+    const v = this.vitesse(f.nom) ?? 9; let reste = v * (this.aFonce(f.nom) ? 2 : 1) - (B[cle] || 0);
+    if (m.d > reste + 0.01 && !this.aFonce(f.nom) && /\b(fonce\w*|cour[st]?|sprint\w*)\b/.test(act) && !/\b(attaqu\w*|frapp\w*)\b/.test(act) && Combat.tourEnCours(f.nom) && Combat.utiliserAction(f.nom)) { Partie.d.fonce = { nom: f.nom, round: Partie.d.round || 0, combat: Partie.d.combatNo || 0 }; reste += v; }
+    if (reste < CASE) { notes.push(`${f.nom} n'a plus de déplacement ce tour-ci : il est encore à ${metresTexte(m.d)} de « ${m.o.nom} »`); return null; }
+    if (m.d <= reste + 0.01) {
+      const T2 = this.terrain(nomCarte), o2 = T2.objets.find(x => x.type === "passage" && sansAccentsG(x.nom) === sansAccentsG(m.l.nom)) || T2.objets.find(x => this.lienExterne(x, nomCarte)?.carte === k), la = nomCarte === this.carte().nom ? this.carte().positions || [] : this.ailleurs()[nomCarte] || [];
+      const cell = this.arrivees(nomCarte, o2, new Set(la.filter(q => Number.isFinite(q.x)).map(q => { const x = this.celluleDe(q, nomCarte); return x.r * T2.cols + x.c; })), 1)[0]; if (!cell) return null;
+      B[cle] = (B[cle] || 0) + m.d; notes.push(`${f.nom} prend « ${m.o.nom} » et arrive sur ${this.titreCarte(nomCarte)}`);
+      return { nom: f.nom, type: "pj", ...this.centreDe(cell.c, cell.r, nomCarte), _parOrdre: true };
+    }
+    const occ = new Set(this.ailleurs()[k].filter(q => q !== pion).map(q => { const x = this.celluleDe(q, k); return x.r * T.cols + x.c; })), pas = m.ch.cases.filter(q => q.cout <= reste + 0.01 && !occ.has(q.r * T.cols + q.c)), but = pas[pas.length - 1];
+    if (but && but.cout > 0) { Object.assign(pion, this.centreDe(but.c, but.r, k)); delete pion.decale; B[cle] = (B[cle] || 0) + but.cout; notes.push(`${f.nom} avance de ${metresTexte(but.cout)} vers « ${m.o.nom} » (encore ${metresTexte(m.d - but.cout)}), qui mène à ${this.titreCarte(nomCarte)}`); }
+    return null;
+  },
+  // Le récit dit que ce PNJ s'en va, meurt ou disparaît
+  pnjPart(nom, t) {
+    return new RegExp(`\\b${sansAccentsG(nom).split(" ")[0].replace(/[^a-z0-9]/g, ".")}\\b[^.!?]{0,80}\\b(s.en va|s.en vont|quitte|part\\b|repart|s.enfuit|s.eclipse|disparai\\w*|meurt|succombe|s.eloigne|prend conge|rentre chez|retourne (a|au|chez|vers)|sort (de|du|par)|file\\b|deguerpit|est (emmene|emporte|mort|parti))`).test(t);
+  },
+  // Un allié qui accompagne le groupe le suit d'une carte à l'autre quand TOUT le groupe change de lieu (sinon il était oublié sur l'ancienne carte)
+  suivreAllies(depart, nomCarte, positions, texte = "") {
+    if (!depart?.nom || depart.nom === nomCarte || Combat.vivants().length) return;
+    const la = positions.filter(p => this.estPJ(p)), tous = (Partie.d.fiches || []).filter(f => !(f.etats || []).some(e => /^mort/i.test(e)));
+    if (!la.length || !tous.every(f => la.some(p => ficheParNom([f], p.nom)))) return;
+    const t = sansAccentsG(texte);
+    // PNJ que le MJ emmène avec le groupe d'une carte à l'autre sans l'avoir déclaré (Ned libéré à l'étage, puis au rez-de-chaussée) : c'est un allié
+    for (const p of positions) if (p.type === "pnj" && !p.ordre?.reste && this.pion(p.nom, depart.positions || []) && !Combat.trouver(p.nom) && !Combat.allie(p.nom)?.suit)
+      Combat.ajouterAllie(p.nom, `${p.nom} ${(Partie.d.carnet?.pnj || []).find(x => sansAccentsG(x.nom) === sansAccentsG(p.nom))?.desc || ""}`, null, true);
+    for (const a of Combat.allies()) {
+      if (!a.suit || a.mort || positions.some(p => sansAccentsG(p.nom) === sansAccentsG(a.nom)) || !this.pion(a.nom, depart.positions || [])) continue;
+      if (this.pnjPart(a.nom, t) || new RegExp(`\\b${sansAccentsG(a.nom).split(" ")[0]}\\b[^.!?]{0,80}\\b(reste|attend|demeure|garde|refuse|monte la garde)`).test(t)) continue;
+      this.retirerAilleurs([a.nom]); positions.push({ nom: a.nom, type: "pnj", ordre: { contact: la[0].nom } });
+    }
+  },
+
   // Nouvelles positions envoyées par le MJ : déplacements limités à la vitesse, cases alignées, attaques d'opportunité
   deplacer(nomCarte, positions, texte, tourDe, notes, etages = []) {
+    const departA = this.carte();
     positions = this.garderEtages(nomCarte, positions, etages, texte);
+    this.suivreAllies(departA, nomCarte, positions, texte);
     // Carte d'un autre étage où se trouve une partie du groupe : elle redevient la carte affichée
     if (nomCarte !== this.carte().nom && this.ailleurs()[nomCarte]) this.basculer(nomCarte);
     else if (nomCarte !== this.carte().nom && !Combat.vivants().length) {
@@ -592,7 +637,8 @@ const Grille = {
       const loin = positions.filter(p => Object.entries(A).some(([k, l]) => k !== nomCarte && l.some(q => ici(q.nom) === ici(p.nom))));
       if (loin.length) {
         positions = positions.filter(p => !loin.includes(p));
-        notes.push(`${loin.map(p => p.nom).join(", ")} ${loin.length > 1 ? "sont" : "est"} sur un autre étage : pour changer d'étage, il faut prendre un escalier`);
+        for (const p of [...loin]) { const n0 = notes.length, x = this.rejoindreAutreCarte(p, nomCarte, notes); if (x) positions.push(x); if (x || notes.length > n0) loin.splice(loin.indexOf(p), 1); }
+        if (loin.length) notes.push(`${loin.map(p => p.nom).join(", ")} ${loin.length > 1 ? "sont" : "est"} sur un autre étage : pour changer d'étage, il faut prendre un escalier`);
       }
     }
     // Joueur qui a son téléphone : en combat, lui seul déplace son pion, du doigt. Le MJ ne le bouge que de force, par téléportation ou par un escalier
@@ -639,6 +685,13 @@ const Grille = {
     else if (avant.positions?.length && !Combat.vivants().length && positions.some(p => this.estPJ(p))) {
       const cites = new Set(positions.map(p => sansAccentsG(p.nom))), tt = sansAccentsG(texte || "");
       const oublies = avant.positions.filter(q => { const f = ficheParNom(Partie.d.fiches || [], q.nom); return f && !cites.has(sansAccentsG(q.nom)) && !cites.has(sansAccentsG(f.nom)) && !(f.etats || []).some(e => /^mort/i.test(e)); });
+      // Un PNJ présent (Ned, l'aubergiste…) que le MJ oublie de citer reste aussi à sa place, au lieu de disparaître au début du combat ;
+      // il s'en va si le récit le dit, ou après six réponses sans jamais être cité (sauf un allié du groupe)
+      if (avant.nom === nomCarte) for (const q of avant.positions) {
+        if (q.type !== "pnj" || cites.has(sansAccentsG(q.nom)) || ficheParNom(Partie.d.fiches || [], q.nom) || Combat.trouver(q.nom) || this.pnjPart(q.nom, tt)) continue;
+        const omis = (q.omis || 0) + 1; if (omis > 6 && !Combat.allie(q.nom)?.suit) continue;
+        positions.push({ ...q, omis });
+      }
       if (avant.nom === nomCarte) for (const q of oublies) positions.push({ ...q });
       else if (oublies.length && this.memeLieu(avant.nom, nomCarte)) { const A = this.ailleurs(); A[avant.nom] = [...(A[avant.nom] || []).filter(q => !oublies.some(o => o.nom === q.nom)), ...oublies.map(q => ({ ...q }))]; }
       else for (const q of oublies) {
@@ -1958,7 +2011,7 @@ Object.assign(Grille, {
     } finally { this._evite = null; }
     if (!ch?.atteint) return null;
     const contact = (c, x) => { const z = this.celluleDe(x, carte); return Math.max(Math.abs(z.c - c.c), Math.abs(z.r - c.r)) <= 1; };
-    const pjA = !!ficheParNom(Partie.d.fiches || [], nomE);
+    const pjA = !!ficheParNom(Partie.d.fiches || [], nomE) || !!Combat.allie?.(nomE);
     if (positions.some(x => (pjA ? Combat.trouver(x.nom)?.pv > 0 && x.nom !== nomF : ficheParNom(Partie.d.fiches || [], x.nom)?.pv > 0) && contact(A, x) && !contact(but, x))) return null;
     const cout = ch.cases[ch.cases.length - 1].cout, k = sansAccentsG(p.nom), budgets = (Partie.d.mouvements ||= {});
     if ((budgets[k] || 0) + cout > (this.vitesse(nomE) || 0) + 0.01) return null;
@@ -2191,10 +2244,12 @@ Object.assign(Grille, {
       const surEscalier = new Set(partis.filter(x => this.estPJ(x.p) && x.lien.carte === premierPJ.lien.carte).map(x => x.p));
       const pjs = positions.filter(p => this.estPJ(p)), volontaires = pjs.filter(p => this.veutPartir(p.nom));
       // (sans message de joueur connu, ou si le MJ déplace quelqu'un d'autre de lui-même : seulement les pions posés sur l'escalier)
-      const groupe = Partie.d.voyage?.tous ? pjs : Partie.d.voyage && volontaires.some(p => surEscalier.has(p)) ? volontaires : [...surEscalier];
+      const groupe = Partie.d.voyage?.tous ? [...pjs] : Partie.d.voyage && volontaires.some(p => surEscalier.has(p)) ? volontaires : [...surEscalier];
       if (!groupe.includes(premierPJ.p)) premierPJ.p = groupe[0];
       const pjRestent = pjs.filter(p => !groupe.includes(p));
       const restent = positions.filter(p => pjRestent.includes(p) || (!this.estPJ(p) && !partis.some(x => x.p === p && x.lien.carte === premierPJ.lien.carte)));
+      // (l'allié qui accompagne le groupe prend l'escalier avec lui)
+      if (!pjRestent.length) for (const q of [...restent]) if (Combat.allie(q.nom)?.suit && Combat.allie(q.nom).pv > 0 && !new RegExp(`${sansAccentsG(q.nom).split(" ")[0]}[^.!?]{0,80}(reste|attend|demeure|garde)`).test(tx)) { restent.splice(restent.indexOf(q), 1); groupe.push(q); }
       const suivent = [...groupe, ...partis.filter(x => !this.estPJ(x.p) && x.lien.carte === premierPJ.lien.carte).map(x => x.p)];
       const ou = arriver(premierPJ.lien, [premierPJ.p, ...suivent.filter(p => p !== premierPJ.p)]);
       const noms = groupe.map(p => p.nom).join(", "), pl = groupe.length > 1;
@@ -2300,6 +2355,47 @@ Object.assign(Grille, {
       const p = ch.cases[ch.cases.length - 1].cout + Math.hypot(c - depuis.c, r - depuis.r) / 100; if (!mieux || p < mieux.p) mieux = { c, r, p };
     }
     return mieux && { c: mieux.c, r: mieux.r };
+  },
+  // Début de combat où personne ne se voit (ennemis dans une autre salle, à 40 m derrière des portes) : les joueurs passaient deux ou trois rounds
+  // à marcher sans rien pouvoir faire. Les ennemis ont entendu le groupe : ils arrivent, par le vrai chemin, à une dizaine de mètres et en vue.
+  // Rien ne change s'ils sont déjà en vue ou tout près (derrière une porte), en embuscade, ou si le groupe les attaque sans être repéré.
+  rapprocherEnnemis(noms, texte = "") {
+    const { nom: carte, positions } = this.carte(); if (!noms.length || !this.tactique(carte) || !this.aDisposition(carte)) return "";
+    if (/\b(embusca\w*|embusqu\w*|guett\w*|a votre insu|ne vous (a|ont) pas (vu|repere)\w*|sans vous (voir|remarquer)|dorm\w*|endormi\w*)\b/.test(sansAccentsG(texte))) return "";
+    const T = this.terrain(carte), pj = positions.filter(p => ficheParNom(Partie.d.fiches || [], p.nom)?.pv > 0), en = positions.filter(p => noms.some(n => sansAccentsG(n) === sansAccentsG(p.nom)) && Combat.trouver(p.nom)?.pv > 0);
+    if (!pj.length || !en.length || !Number.isFinite(pj[0].x) || Combat.vivants().length > en.length) return "";
+    if (pj.some(a => en.some(e => this.ligneDeVue(a.nom, e.nom).vue))) return "";
+    const C = p => this.celluleDe(p, carte); let mieux = null;
+    for (const a of pj) { const A = C(a); for (const e of en.slice(0, 4)) { const ch = this.chemin(T, A, C(e), ""), d = ch?.atteint ? ch.cases[ch.cases.length - 1].cout : Infinity; if (!mieux || d < mieux.d) mieux = { d, ch, A, a }; } }
+    if (!(mieux?.d > 15) || !Number.isFinite(mieux.d)) return "";
+    const vue = this.vues(T, mieux.A.c, mieux.A.r, 30), ok = mieux.ch.cases.filter(q => q.cout >= 3 && q.cout <= 12.01 && vue.has(q.r * T.cols + q.c)), but = ok[ok.length - 1]; if (!but) return "";
+    const occ = new Set(positions.filter(p => !en.includes(p)).map(p => { const q = C(p); return q.r * T.cols + q.c; })), pres = q => Math.min(...pj.map(p => { const z = C(p); return Math.max(Math.abs(z.c - q.c), Math.abs(z.r - q.r)); }));
+    const cases = [...this.accessibles(T, but, 12)].map(([k, m]) => ({ c: k % T.cols, r: (k / T.cols) | 0, m, k })).filter(q => !occ.has(q.k) && this.caseLibre(T, carte, q.c, q.r) && pres(q) >= 2).sort((x, y) => x.m - y.m || pres(y) - pres(x));
+    if (cases.length < en.length) return "";
+    en.forEach((e, i) => { Object.assign(e, this.centreDe(cases[i].c, cases[i].r, carte)); delete e.ordre; delete e.decale; });
+    return `${en.map(e => e.nom).join(", ")} ${en.length > 1 ? "étaient" : "était"} à ${metresTexte(mieux.d)} du groupe, hors de vue : ${en.length > 1 ? "ils arrivent" : "il arrive"} jusqu'à lui (pions déjà déplacés, en vue)`;
+  },
+  // La seule case au contact est occupée par un compagnon inconscient (tombé dans l'embrasure d'une porte) : on le tire d'une case et on prend sa place.
+  // Sinon plus personne ne pouvait atteindre l'ennemi, et le combat restait bloqué.
+  ecarterCorps(T, carte, nom, cible, occ, depuis, positions, notes) {
+    if (!depuis) return null;
+    const auSol = q => { const f = ficheParNom(Partie.d.fiches || [], q.nom); return f ? (f.pv ?? 1) <= 0 : !!Combat.allie?.(q.nom) && Combat.allie(q.nom).pv <= 0; };
+    const reste = Math.max(0, (this.vitesse(nom) ?? 9) * (this.aFonce(nom) ? 2 : 1) - ((Partie.d.mouvements || {})[sansAccentsG(nom)] || 0));
+    for (const q of positions) {
+      if (q.nom === nom || !Number.isFinite(q.x) || !auSol(q)) continue;
+      const k = this.celluleDe(q, carte); if (Math.max(Math.abs(k.c - cible.c), Math.abs(k.r - cible.r)) !== 1 || this.bloqueSeg(T, cible.c - 0.5, cible.r - 0.5, k.c - 0.5, k.r - 0.5, "marche")) continue;
+      const ch = this.chemin(T, depuis, k, ""); if (!ch?.atteint || ch.cases[ch.cases.length - 1].cout > reste + 0.01) continue;
+      const libres = []; for (let dc = -1; dc <= 1; dc++) for (let dr = -1; dr <= 1; dr++) {
+        const c = k.c + dc, r = k.r + dr, d = Math.max(Math.abs(c - cible.c), Math.abs(r - cible.r)), moi = c === depuis.c && r === depuis.r;
+        if ((dc || dr) && d > 1 && this.caseLibre(T, carte, c, r) && (moi || !occ.has(r * T.cols + c)) && !this.bloqueSeg(T, k.c - 0.5, k.r - 0.5, c - 0.5, r - 0.5, "marche")) libres.push({ c, r, d });
+      }
+      if (!libres.length) continue;
+      const v = libres.sort((a, b) => b.d - a.d)[0]; Object.assign(q, this.centreDe(v.c, v.r, carte)); delete q.ordre; delete q.decale;
+      const vieux = this.pion(q.nom, this.carte().positions || []); if (vieux && vieux !== q) { vieux.x = q.x; vieux.y = q.y; delete vieux.decale; }   // il est traîné : ce n'est pas son déplacement
+      occ.delete(k.r * T.cols + k.c); occ.add(v.r * T.cols + v.c); notes.push(`${nom} tire ${q.nom}, inconscient, à l'écart pour passer`);
+      return { c: k.c, r: k.r };
+    }
+    return null;
   },
   // Créature qui fuit avec sa réaction (Murmures dissonants) : le plus loin possible, par un vrai chemin. Les personnages quittés ont leur attaque d'opportunité.
   fuirDe(nom, de) {
@@ -2445,6 +2541,11 @@ Object.assign(Grille, {
     const T = this.tactique(nomCarte) && this.aDisposition(nomCarte) ? this.terrain(nomCarte) : null;
     const anciens = avant.nom === nomCarte ? (avant.positions || []) : [];
     const ancien = nom => this.pion(nom, anciens);
+    // Cible sur la carte voisine (« contact=Capitaine », qui est dans la caverne) : il prend le passage qui y mène
+    if (T && Combat.vivants().length) for (const p of positions) {
+      const vise = p.ordre && (p.ordre.contact || p.ordre.vers), m = vise && this.estPJ(p) && !this.pion(vise, positions) && !this.pion(vise, anciens) ? this.carteDe(vise) || this.carteDe(Combat.trouver(vise)?.nom || "") : null;
+      const o = m && m !== nomCarte && T.objets.find(x => this.lienExterne(x, nomCarte)?.carte === m && this.trouve(T, x)); if (o) p.ordre = { escalier: o.nom };
+    }
     if (T && Combat.vivants().length) this.intentionDeplacement(positions, ancien, notes);
     for (const p of positions) if (!p.type) p.type = ficheParNom(Partie.d.fiches || [], p.nom) ? "pj" : Combat.trouver(p.nom) ? "ennemi" : (ancien(p.nom)?.type || "pnj");
     const aXY = p => Number.isFinite(p.x) && Number.isFinite(p.y);
@@ -2605,7 +2706,7 @@ Object.assign(Grille, {
               if (cy?.atteint && cy.cases[cy.cases.length - 1].cout <= m + 0.01) x = y;
             }
           }
-          if (!x && o.contact && Combat.vivants().length) x = this.contactAccessible(T, nomCarte, cible, occ, depuis);
+          if (!x && o.contact && Combat.vivants().length) x = this.contactAccessible(T, nomCarte, cible, occ, depuis) || (this.estPJ(p) && !zc ? this.ecarterCorps(T, nomCarte, p.nom, cible, occ, depuis, positions, notes) : null);
           if (!x) x = this.caseAuContact(T, nomCarte, cible, occ, depuis, false);
         }
       }

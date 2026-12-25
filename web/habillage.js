@@ -88,7 +88,8 @@
     places.push({ x, y: hy, l });
     c.fillStyle = "rgba(11,9,7,.86)"; c.beginPath(); c.roundRect ? c.roundRect(x - l / 2, hy - police * .72, l, police * 1.44, police * .4) : c.rect(x - l / 2, hy - police * .72, l, police * 1.44); c.fill();
     c.fillStyle = actif ? "#f3e3bd" : "#efe6d6"; c.fillText(p.nom, x, hy + 1);
-    if (f && f.pvMax > 0 && pj) {
+    const alF = !pj && !ennemi && typeof Combat !== "undefined" && Combat.allie?.(p.nom); if (alF && alF.pvMax > 0) f = alF;
+    if (f && f.pvMax > 0 && (pj || alF)) {
       const ratio = Math.max(0, Math.min(1, f.pv / f.pvMax)), bl = Math.max(l, R * 2), by = hy + police * .85;
       c.fillStyle = "rgba(0,0,0,.75)"; c.fillRect(x - bl / 2, by, bl, Math.max(4, R * .14));
       c.fillStyle = couleurPV(ratio); c.fillRect(x - bl / 2, by, bl * ratio, Math.max(4, R * .14));
