@@ -225,11 +225,12 @@ async function demanderIA(prompt) {
     await attendre(1500 * essai);
   }
   if (!rep.ok) {
-    const detail = (await rep.text()).slice(0, 300);
+    const detail = (await rep.text()).slice(0, rep.status === 429 ? 3000 : 300);
     if ([400, 401, 403].includes(rep.status) && /key|auth|credential/i.test(detail))
       throw new Error("Clé Gemini refusée. Ouvre les Réglages et vérifie-la (attention aux 0 et aux O).");
     if (rep.status === 404) throw new Error(`Modèle Gemini « ${modele} » introuvable. Vérifie son nom dans les Réglages.`);
-    if (rep.status === 429) throw new Error("Quota Gemini dépassé pour le moment. Réessaie dans une minute.");
+    if (rep.status === 429) throw new Error(/spend(ing)? cap/i.test(detail) ? "Le plafond de dépenses mensuel de ta clé Gemini est atteint. Augmente-le sur aistudio.google.com (page « Dépenses »), ou attends le début du mois prochain."
+      : /per ?day/i.test(detail) ? "Quota Gemini du jour atteint. Il repart demain, ou augmente-le sur aistudio.google.com." : "Quota Gemini dépassé pour le moment. Réessaie dans une minute.");
     throw new Error(`Gemini ${rep.status} : ${detail.slice(0, 150)}`);
   }
   const parts = json?.candidates?.[0]?.content?.parts || [];
@@ -990,11 +991,21 @@ function ficheParNom(fiches, nom) {
 const couleurPV = ratio => ratio <= 0 ? "#6b1d1d" : ratio <= 1 / 3 ? "#e0453a" : ratio <= 2 / 3 ? "#e0a93a" : "#4caf50";
 
 // ---------- Analyse de la réponse du MJ ----------
+// « Pepin » pour « Pipin » : une seule lettre changée au milieu du nom d'un personnage joueur (jamais le nom d'un PNJ ou d'un monstre connu)
+function corrigerNomsPJ(texte) {
+  const noms = (Partie.d?.fiches || []).map(f => String(f.nom || "")).filter(n => /^\p{Lu}\p{L}{4,}$/u.test(n)); if (!noms.length) return texte;
+  let connus = null;
+  return texte.replace(/(?<![\p{L}-])\p{Lu}\p{L}{4,}(?![\p{L}-])/gu, m => {
+    const n = noms.find(n => n !== m && n.length === m.length && n[0] === m[0] && n.at(-1) === m.at(-1) && [...n].filter((c, i) => c !== m[i]).length === 1); if (!n || noms.includes(m)) return m;
+    if (!connus) { let livre = []; try { const l = livreDeTrame(); livre = l ? Livre.nomsPropres(l, Partie.d.trame?.chapitre || "").pnj : []; } catch { } connus = new Set([...(Partie.d.carnet?.pnj || []).map(p => p.nom), ...livre, ...(Partie.d.ennemis || []).map(e => e.nom), ...(Partie.d.allies || []).map(a => a.nom)].flatMap(x => String(x || "").split(/\s+/))); }
+    return connus.has(m) ? m : n;
+  });
+}
 function decouperSegments(texte) {
   const segments = [], re = /\[([\p{L}_]+)\]([\s\S]*?)\[\/\1\]/gu;
   let dernier = 0, m, enAttente = [], orphelins = [];
   // « …quand soudain ⟦roar⟧ un rugissement… » → texte sans marqueur + { nom, frac } (position dans le texte, de 0 à 1)
-  const ajouter = (role, brut, fin = false) => {
+  const ajouter = (role, brut, fin = false, nom = "") => {
     const sfx = [];
     let propre = "", der = 0, k;
     const r = /⟦([^⟧]*)⟧/g;
@@ -1005,13 +1016,14 @@ function decouperSegments(texte) {
     propre = propre.replace(/⟪[^⟫]*⟫\s*/g, "").replace(/[ \t]{2,}/g, " ").replace(/[ \t]+([,.…])/g, "$1").trim();
     if (!propre) { (fin ? orphelins : enAttente).push(...sfx.map(x => ({ nom: x.nom, frac: 0 }))); return; }
     const n = Math.max(1, propre.length);
-    segments.push({ role, texte: propre, ...(voix ? { voix } : {}), sfx: [...enAttente, ...sfx.map(x => ({ nom: x.nom, frac: Math.min(1, x.pos / n) }))] });
+    segments.push({ role, ...(nom ? { nom } : {}), texte: propre, ...(voix ? { voix } : {}), sfx: [...enAttente, ...sfx.map(x => ({ nom: x.nom, frac: Math.min(1, x.pos / n) }))] });
     enAttente = [];
   };
   const libre = (t, fin) => ajouter("narrateur", t.replace(/\[\/?[^\]]+\]/g, ""), fin);
   while ((m = re.exec(texte))) {
     libre(texte.slice(dernier, m.index));
-    ajouter(m[1].toLowerCase(), m[2].replace(/\[\/?[^\]]+\]/g, ""));
+    const nom = (m[2].match(/\[nom\s*:\s*([^\]|]{2,40})\]/i) || [])[1]?.trim() || "";
+    ajouter(m[1].toLowerCase(), m[2].replace(/\[\/?[^\]]+\]/g, ""), false, nom);
     dernier = re.lastIndex;
   }
   libre(texte.slice(dernier), true);
@@ -1589,11 +1601,13 @@ function extraireSuivi(texte, notifications) {
       const [qui, ...changements] = ligne.split("|").map(x => (x || "").trim());
       const cible = ficheParNom(d.fiches, qui || "") || Combat.trouver(qui || "") || Combat.allie(qui || "");
       if (!cible) continue;
-      for (let ch of changements.join(",").split(",").map(x => x.trim()).filter(Boolean)) {
+      for (let ch of changements.join(",").replace(/\s\+(?=\p{L})/gu, ", +").split(",").map(x => x.trim()).filter(Boolean)) {
         const retirer = ch.startsWith("-") || /^(fin|plus)\b/i.test(ch);
         ch = ch.replace(/^[+-]\s*/, "").replace(/^(fin|plus)\s+(de\s+)?/i, "");
         if (/^en rage$/i.test(ch)) ch = "Rage";   // « En rage » du MJ = la Rage déjà posée par l'application
         const cle = sansAccentsMJ(ch).split(" (")[0];
+        // Déjà posé par l'application avec sa durée (Invisibilité, Motif hypnotique…) : le MJ qui le répète effaçait la durée et la concentration
+        if (!retirer && (Partie.d.effets || []).some(ef => ef.sort && sansAccentsMJ(ef.cible) === sansAccentsMJ(cible.nom) && sansAccentsMJ(ef.etat).split(" (")[0] === cle) && (cible.etats || []).some(e => sansAccentsMJ(e).split(" (")[0] === cle)) continue;
         // Un personnage joueur ne meurt que par les règles (trois échecs, ou coup massif), jamais parce que le MJ l'écrit
         if (!retirer && /^(mort|morte|decede|decedee)$/.test(cle) && d.fiches.includes(cible)) {
           if (!(cible.etats || []).some(e => /^mort$/i.test(e))) d.noteMJ = [d.noteMJ, `${cible.nom} n'est PAS mort (${(cible.pv ?? 1) > 0 ? `${cible.pv} PV` : "0 PV, inconscient"}) : seule l'application annonce la mort d'un personnage joueur, après ses jets contre la mort. Corrige le récit.`].filter(Boolean).join(" ");
@@ -1749,6 +1763,7 @@ function extraireSuivi(texte, notifications) {
       }
     }
     try { Combat.nettoyer(); } catch { }
+    for (const f of d.fiches || []) f.etats = (f.etats || []).filter(e => !/contrecoup de Hâte/.test(e));   // plus de tour à perdre : le combat est fini
     Combat.memoriserSurvivants();
     d.ennemis = [];
     // Le prochain combat repart du round 1 (réactions et déplacements remis à zéro)
@@ -2111,16 +2126,21 @@ function analyserReponse(brute) {
     // Même remarque qu'au message précédent (le MJ replace le pion au même endroit) : on ne la répète pas à l'écran
     const dejaVues = new Set(Partie.d.notesGrillePrec || []);
     // Les corrections techniques destinées au MJ (coordonnées, noms de zone, consignes « utilise… ») ne s'affichent pas aux joueurs
-    const pourMJ = n => /utilise |zone=|coordonn|inconnue sur cette carte|n'existe pas sur cette carte|noms? exacts?|l'application a pris|écris |introuvable|pion laissé|sur un autre étage : pour changer/i.test(n);
-    for (const n of notesGrille) if (!dejaVues.has(n) && !pourMJ(n)) notifications.push(`📏 ${n}`);
+    const pourMJ = n => /utilise |zone=|coordonn|inconnue sur cette carte|n'existe pas sur cette carte|noms? exacts?|l'application a pris|écris |introuvable|pion laissé|emmené de force|sur un autre étage : pour changer/i.test(n);
+    // « Porte 41 » est un repère du plan, pas un nom : « Rhogar ouvre 3 portes »
+    const portes = {}; for (const n of notesGrille) { const m = n.match(/^(.+?) ouvre Porte \d+[A-Za-z]?$/); if (m && !dejaVues.has(n)) portes[m[1]] = (portes[m[1]] || 0) + 1; }
+    for (const [q, n] of Object.entries(portes)) notifications.push(`📏 ${q} ouvre ${n > 1 ? `${n} portes` : "une porte"}`);
+    for (const n of notesGrille) if (!dejaVues.has(n) && !pourMJ(n) && !/ ouvre Porte \d+[A-Za-z]?$/.test(n)) notifications.push(`📏 ${n.replace(/«?\s?\bPorte \d+[A-Za-z]?\b\s?»?/g, "une porte")}`);
     Partie.d.notesGrillePrec = notesGrille.slice();
     if (notesGrille.length) Partie.d.noteMJ = [Partie.d.noteMJ, ...notesGrille.map(n => n + " (l'application a corrigé sa position sur la carte)")].filter(Boolean).join(" ");
   }
+  Grille.placerOublies(brute);
   const ennemisAvantMsg = new Set(Combat.vivants().map(e => e.nom)), { texte: sansAides, aides } = extraireAides(extraireSuivi(brute, notifications));
   if (!ennemisAvantMsg.size && Combat.vivants().length && lu.bloc) {
     const venus = Grille.rapprocherEnnemis(Combat.vivants().map(e => e.nom), (brute.match(/\[narrateur\][\s\S]*?\[\/narrateur\]/gi) || []).join(" "));
     if (venus) { notifications.push(`👣 ${venus}`); Partie.d.noteMJ = [Partie.d.noteMJ, venus + ". Tiens-en compte dans ton récit."].filter(Boolean).join(" "); }
   }
+  Grille.placerOublies(brute);
   // (les idées sont triées par personnage à l'affichage : suggestionsPour)
   // Un combattant de l'initiative qui n'est ni un personnage ni un ennemi déclaré (PNJ du livre sans profil, nom inconnu) :
   // il ne pourrait ni attaquer ni être blessé ; on le redemande au MJ tant qu'il n'est pas déclaré avec un profil
@@ -2303,7 +2323,7 @@ function analyserReponse(brute) {
     Partie.d.ambianceMJ = (MJ.AMBIANCES_MJ || []).includes(a) ? `ambiance_${a}.mp3` : null;
   }
   // Sons certains : résultats lancés par le jeu à la réponse précédente (racontés maintenant), soins, dégâts magiques, or gagné
-  const segments = decouperSegments(texte);
+  const segments = decouperSegments(corrigerNomsPJ(texte));
   const autos = [...(Partie.d.sfxAuto || [])];
   for (const n of notifications) {
     if (/^💚/.test(n)) autos.push({ nom: "healing_magic", mots: ["soign", "guéri", "soin", "plaie", "referm"] });
@@ -2311,7 +2331,7 @@ function analyserReponse(brute) {
   }
   const orApres = (Partie.d.fiches || []).reduce((k, f) => k + (Number(f.po) || 0), 0);
   if (orApres > orAvant) autos.push({ nom: "coins", mots: ["pièce", "bourse", "trésor", "or ", "argent", "paie", "récompense"] });
-  if (Options.monstresAuto() && resultatsCombat.length) { const s = retirerIssuesInventees(segments, resultatsCombat); segments.length = 0; segments.push(...s); }
+  if (Options.monstresAuto() && resultatsCombat.length) { const s = [...retirerIssuesInventees(segments, resultatsCombat)]; segments.length = 0; segments.push(...s); }
   placerSfxAuto(segments, autos);
   Partie.d.sfxAuto = sfxDesResultats(resultatsCombat);
   const sfx = segments.flatMap(s => s.sfx || [])[0]?.nom || null;
@@ -2334,7 +2354,7 @@ function progressionLivre(t = Partie.d.trame) {
   return { ...av, fin: av.fin || (i >= 0 && liste[i + 1] ? liste[i + 1].niveau : null), livre };
 }
 // Ligne du plan pour une étape (« 3. … — livre : The Sea Ghost — niveau : 2 »)
-function ligneEtape(t, n) { return ((t?.plan || "").split("\n").find(l => new RegExp(`^\\s*${n}[.)]\\s`).test(l)) || "").trim(); }
+function ligneEtape(t, n) { return (planEtapes(t).split("\n").find(l => new RegExp(`^\\s*${n}[.)]\\s`).test(l)) || "").trim(); }
 // Niveau que le groupe doit avoir en arrivant à cette étape : annoncé par le plan (« niveau : 2 ») ou palier du livre
 function niveauPrevuEtape(t, n) {
   const ligne = ligneEtape(t, n), duPlan = +((ligne.match(/niveau\s*:\s*(\d{1,2})/i) || [])[1] || 0);
@@ -2377,7 +2397,9 @@ function nomPNJDuLivre(nom) {
   const officiel = pnj.find(p => sansAccentsMJ(p.split(/\s+/)[0]) === prenom && p.split(/\s+/).length > 1);
   return officiel && nom.split(/\s+/).length > 1 && sansAccentsMJ(officiel) !== sansAccentsMJ(nom) ? officiel : nom;
 }
-function etapesTrame(t) { return (t?.plan || "").split("\n").filter(l => /^\s*\d+[.)]\s/.test(l)).length; }
+// (Gemini numérote parfois aussi les Secrets et les Rebondissements : « étape 2 sur 10 » au lieu de 5, et la dernière étape n'était jamais reconnue)
+const planEtapes = t => (t?.plan || "").split(/\n\s*(?:Secrets?|Rebondissements?)\s*:/i)[0];
+function etapesTrame(t) { return planEtapes(t).split("\n").filter(l => /^\s*\d+[.)]\s/.test(l)).length; }
 function trameTexte() {
   const t = Partie.d.trame;
   if (!t?.plan) return "";
@@ -2812,7 +2834,7 @@ async function relireFrancais(segments, aides) {
 // États de combat qui ne durent qu'une minute ou un round (Rage, Esquiver, Béni…) : finis avec le combat
 function finEtatsCombat(d, notifications) {
   for (const f of d.fiches || []) {
-    const finis = (f.etats || []).filter(e => /^(rage|esquive|esquiver|beni|benie|benediction)\b/i.test(sansAccentsMJ(e)));
+    const finis = (f.etats || []).filter(e => /^(rage|esquive|esquiver|beni|benie|benediction|sanctuaire|protection contre les armes|lenteur|flou|hate|coup au but|heroisme)\b/i.test(sansAccentsMJ(e)));
     if (finis.length) { f.etats = f.etats.filter(e => !finis.includes(e)); notifications.push(`⏳ ${f.nom} : ${finis.join(", ")} prend fin avec le combat`); }
   }
 }
@@ -3025,6 +3047,8 @@ function noterVoyage(action) {
     const reste = /\b(reste|restez|restent|rester|attend\w*|surveill\w*|garde\w* la|bouge pas|bougez pas)\b/.test(t);
     const seul = /\b(seule?|sans (vous|les autres|eux))\b/.test(t) || (reste && !/\b(on|nous) (ne )?rest/.test(t));
     if (!seul && (/\b(on|nous)\s+(y\s+)?(va|monte|descend|remonte|redescend|grimpe|gravit|prend|emprunte|rejoin|suit|sort|entre|retourne|allons|montons|descendons|remontons|redescendons|prenons|empruntons|rejoignons|suivons|sortons|entrons|retournons|continu)/.test(t)
+      // « puis on s'engage sur l'escalier », « j'entraîne le groupe hors de la taverne » (une simple proposition ne déplace personne)
+      || !/\b(propos\w*|sugger\w*|conseill\w*|demande si|et si (on|nous))\b/.test(t) && (/\b(on|nous)\s+(nous\s+)?(s'|se )?(engag|avanc|embarqu|dirig|gagn(?!e? (la|le) (combat|pari))|franchi|faufil|gliss|mett?(ons)? en (route|marche)|fil(e|ons)\b|part(ons)?\b|quitt|gagnons|progress|remont|introdui)/.test(t) || /\bj'(entraine|emmene|guide) (tout )?(le|notre) (groupe|petit groupe)|\bje (guide|conduis|mene) (tout )?(le|notre) groupe/.test(t))
       // (« une blague pour détendre tout le monde » : seulement avec un verbe de déplacement)
       || BOUGE.test(t.replace(/\bsuis\b(?! (moi|le|la|les))/g, "")) && !/\bje (suis|accompagne|rejoins) (tout )?(le groupe|tout le monde)/.test(t) && /\b(tout le monde|tout le groupe|le groupe|tous ensemble|tous les (deux|trois|quatre|cinq|six))\b/.test(t)
       || /\b(suivez[- ]moi|venez|allons-y|montons|descendons|remontons|redescendons)\b/.test(t))) tous = true;

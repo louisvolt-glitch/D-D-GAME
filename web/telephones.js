@@ -640,6 +640,8 @@ const Telephones = {
         cibles.push({ n: pj ? pj.nom : en ? en.nom : p.nom, d, ...(en ? { e: 1 } : {}), ...(l.etage ? { g: 1 } : !l.vue ? { m: 1 } : {}) });
       }
     }
+    // Ennemi d'un autre étage, atteignable par un escalier, une échelle ou une trappe ouverte
+    for (const e of Combat.vivants()) if (!cibles.some(c => c.n === e.nom)) { const x = Grille.entreEtages(f.nom, e.nom); if (x) cibles.push({ n: e.nom, d: x.d, e: 1 }); }
     for (const g of Partie.d.fiches || []) if (g !== f && !cibles.some(c => c.n === g.nom) && Grille.carteDe?.(g.nom) && !Grille.pion(g.nom, positions || [])) cibles.push({ n: g.nom, d: 0, g: 1 });
     return cibles;
   },
@@ -663,7 +665,7 @@ const Telephones = {
   },
   // Refait seulement quand un pion, un état ou l'équipement a changé (les lignes de vue sont longues à calculer)
   vueCombat(f) {
-    const { nom, positions } = Grille.carte(), sig = JSON.stringify([nom, (positions || []).map(p => [p.nom, p.x, p.y]), Partie.d.round, (Partie.d.ennemis || []).map(e => [e.nom, e.pv > 0, e.etats]), (Partie.d.fiches || []).map(g => [g.nom, g.pv > 0, g.etats]), f.inventaire, f.caracs, f.niveau, Combat.tourEnCours(f.nom), Grille.resteDeplacement(f.nom), Grille.aDisposition(nom) ? [Grille.terrain(nom).etat.portes, Grille.terrain(nom).etat.breches] : 0]);
+    const { nom, positions } = Grille.carte(), sig = JSON.stringify([nom, (positions || []).map(p => [p.nom, p.x, p.y]), Partie.d.round, Partie.d.ailleurs, Partie.d.trappes, Partie.d.montees, (Partie.d.ennemis || []).map(e => [e.nom, e.pv > 0, e.etats]), (Partie.d.fiches || []).map(g => [g.nom, g.pv > 0, g.etats]), f.inventaire, f.caracs, f.niveau, Combat.tourEnCours(f.nom), Grille.resteDeplacement(f.nom), Grille.aDisposition(nom) ? [Grille.terrain(nom).etat.portes, Grille.terrain(nom).etat.breches] : 0]);
     const c = (this.cacheCombat ||= {})[f.nom]; if (c?.sig === sig) return c.vue;
     const cibles = this.vueCibles(f), vue = { cibles, armes: this.vueArmes(f, cibles) };
     this.cacheCombat[f.nom] = { sig, vue }; return vue;

@@ -542,22 +542,22 @@
   </form>
 </div>
 
-<script src="web/constantes.js?v=e72edac1"></script>
+<script src="web/constantes.js?v=3e88605a"></script>
 <script src="web/monstres.js?v=705437c9"></script>
 <script src="web/bestiaire.js?v=9dbb3bfd"></script>
 <script src="web/sorts.js?v=dcf36f2d"></script>
 <script src="web/capacites.js?v=6123647f"></script>
-<script src="web/moteur.js?v=883d6676"></script>
-<script src="web/regles.js?v=6708367c"></script>
-<script src="web/combat.js?v=c20157b4"></script>
+<script src="web/moteur.js?v=a8e4b54c"></script>
+<script src="web/regles.js?v=030ad94e"></script>
+<script src="web/combat.js?v=cc2b9e86"></script>
 <script src="web/journal.js?v=dab37936"></script>
-<script src="web/grille.js?v=6ebf81b6"></script>
+<script src="web/grille.js?v=d14888a8"></script>
 <script src="web/des3d.js?v=6b801f9e"></script>
 <script src="web/decors.js?v=28c31a3d"></script>
 <script src="web/livre.js?v=5a1e3afa"></script>
 <script src="web/visuels.js?v=09f733dc"></script>
 <script src="web/qr.js?v=79ec86f8"></script>
-<script src="web/telephones.js?v=3cc019ec"></script>
+<script src="web/telephones.js?v=212768ca"></script>
 <script src="web/aide.js?v=762251c7"></script>
 <script>
 const $ = id => document.getElementById(id);
@@ -806,9 +806,11 @@ function montrerCoup(texte) {
 // (avant, il fallait « Continuer » et attendre 10 à 15 s que le MJ raconte la même chose une seconde fois)
 function effetsSimples(rep) {
   const l = rep.resultatsCombat || [], tour = rep.aides?.tour || "";
+  // (hors combat, Lumière ou Bénédiction : le MJ a déjà tout raconté, inutile de le rappeler)
+  if (l.length && !rep.attendJets && !Combat.vivants().length && (rep.segments || []).length) return l.every(x => /éclaire pendant 1 heure|1d4 à (leurs|ses) jets/.test(x) && !/IMPOSSIBLE|cibles retirées|ne peut|n'a pas|n'a plus/.test(x));
   if (!l.length || rep.attendJets || !Combat.vivants().length || !pjActifs().some(n => memeNom(n, tour))) return false;
   const doute = /IMPOSSIBLE|INITIATIVE|RAT[ÉE]|RÉUSSI|TOUCHÉ|sauvegarde de|dégâts →|hors de combat|INCONSCIENT|MEURT|ne peut|n'a pas|n'a plus|ne connaît|aucun effet|effet à appliquer|attaque [A-Z]|introuvable|ignoré/;
-  const simple = /récupère \d+ PV|: \d+ → \d+\b|1d4 à leurs jets|trois doubles entourent|Esprits gardiens : pendant le sort|esquive jusqu'au début|avantage à sa prochaine attaque|déplacement doublé|ne provoquent pas d'attaque|se tient prêt|prend la forme|reprend sa forme|est marqué par|déplace .* sur|PV temporaires|étouffe les flammes|^fin de « /;
+  const simple = /récupère \d+ PV|: \d+ → \d+\b|1d4 à (?:leurs|ses) jets|trois doubles entourent|Esprits gardiens : pendant le sort|esquive jusqu'au début|avantage à sa prochaine attaque|déplacement doublé|ne provoquent pas d'attaque|se tient prêt|prend la forme|reprend sa forme|est marqué par|déplace .* sur|PV temporaires|étouffe les flammes|^fin de « /;
   return l.every(x => simple.test(x) && !doute.test(x.replace(/tour fait une sauvegarde de \S+ DD \d+ \([^)]*\)/, "").replace(/jets d'attaque et de sauvegarde/, "").replace(/aux sauvegardes de Dextérité/, "")));
 }
 function afficherReactions() {
@@ -967,10 +969,12 @@ function creerVoile(prefixe) {
   };
   return v;
 }
+const ROLES_AFFICHES = { vieillard: "Voix âgée", dragon: "Dragon", reptile: "Voix sifflante", creature: "Créature", enfant: "Voix d'enfant", fantome: "Voix spectrale", gobelin: "Gobelin", orc: "Voix gutturale", ogre: "Voix de géant", etat_groupe: "État du groupe", conseil_mj: "Conseil du MJ" };
 function htmlSegments(segments, prefixe = "s", attend = false) {
   return (segments || []).map((s, i) => {
     const nar = s.role === "narrateur";
-    const role = nar ? "" : `<span class="role">${echapper(s.role.replace(/_/g, " "))}</span>`;
+    // Le nom donné par le MJ ; sinon rien d'inventé : la balise de voix (« BARBARE », « NOBLE ») s'affichait pour un milicien ou une conseillère
+    const role = nar ? "" : `<span class="role">${echapper(s.nom || ROLES_AFFICHES[s.role] || "Une voix")}</span>`;
     return `<p class="seg ${nar ? "narrateur" : ""}${attend ? " attend-voix" : ""}" data-seg="${prefixe}${i}">${role}${formater(s.texte)}</p>`;
   }).join("");
 }
@@ -1629,6 +1633,11 @@ async function lancerJetGuide(i) {
   if ((type === "attaque" || type === "sauvegarde") && f && !res.echecAuto && (f.etats || []).some(e => /^beni/i.test(sansAccents(e)))) {
     const x = await deEnPlus("1d4", "Bénédiction : 1d4 en plus"); res.total += x; res.detail += ` + bénédiction 1d4 = ${x}`;
   }
+  // Assistance (+1d4 à un test) et Résistance (+1d4 à une sauvegarde) : une seule fois, puis le sort prend fin
+  if ((type === "test" || type === "sauvegarde") && f && !res.echecAuto) {
+    const s4 = type === "test" ? "Assistance" : "Résistance";
+    if ((f.etats || []).some(e => String(e).startsWith(`${s4} (+1d4`))) { const x = await deEnPlus("1d4", `${s4} : 1d4 en plus`); res.total += x; res.detail += ` + ${s4.toLowerCase()} 1d4 = ${x}`; Combat.finSortSur(f, s4); }
+  }
   if (type === "degats" && f && critiques[cle]) {
     // Critique brutal du barbare : 1, 2 ou 3 dés d'arme de plus sur un critique au corps à corps
     const barbare = classesDeFiche(f).find(c => c.id === "barbare"), calcArme = calculerAttaque(f, j.nom);
@@ -1671,6 +1680,7 @@ async function lancerJetGuide(i) {
   // L'attaque révèle celui qui était caché ; une action préparée se joue avec la réaction
   if (type === "attaque" && f) {
     f.etats = (f.etats || []).filter(e => !/^cache\b/.test(sansAccents(e)));
+    if (!j.horsPortee) Combat.apresAttaque(f);
     if (f.etats.some(e => /^action preparee/.test(sansAccents(e))) && !memeNom(Partie.d.dernier?.aides?.tour || "", f.nom)) { f.etats = f.etats.filter(e => !/^action preparee/.test(sansAccents(e))); Combat.utiliserReaction(f.nom); }
   }
   if (type === "attaque") { (Partie.d.dernieresAttaques ||= {})[cle] = { av: av > 0 || /avec avantage/i.test(j.nom), desav: av < 0 || /d[ée]savantage/i.test(j.nom), touche: null, critique: false }; }
@@ -2629,7 +2639,7 @@ async function choisirLivre(titre, chapitre = "", debut = "") {
   try {
     await genererChapitres({ livre: titre, chapitre, debut });
     occupe = false;
-    await choisirOption(1, `Aventure : ${nom}`);
+    await choisirOption(1, `Aventure : ${Preparation.d.options?.[0]?.titre || nom}`);
   } catch (e) {
     occupe = false; modeOptions = "erreur";
     $("listeOptions").innerHTML = `<div class="chargement">⚠️ ${echapper(e.message)}</div>`;
@@ -3580,7 +3590,7 @@ function fermerFinAventure() {
 }
 
 // Version affichée sur l'accueil (écrite par python/versionner_scripts.py à chaque mise à jour)
-const VERSION_TABLE = "25 décembre 2026 à 10 h 49 #84992046";
+const VERSION_TABLE = "25 décembre 2026 à 13 h 24 #543a0d23";
 // Compare la page ouverte à celle du site : la TV peut garder l'ancienne en arrière-plan ou en cache
 async function verifierVersion() {
   const e = $("versionTable"), date = VERSION_TABLE.replace(/\s*#.*$/, "");

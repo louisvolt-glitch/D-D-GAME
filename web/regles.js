@@ -838,6 +838,9 @@ function caDepuisFiche(f) {
     if (/draconique/.test(sansAccentsRegles(f.sousClasse || "")) || etats.some(e => /armure du mage/.test(e))) candidats.push(13 + dex + plusBouclier);
   }
   let ca = Math.max(...candidats);
+  if (etats.some(e => /^peau d.ecorce/.test(e))) ca = Math.max(ca, 16);
+  if (etats.some(e => /^hate\b/.test(e))) ca += 2;
+  if (etats.some(e => /^lenteur/.test(e))) ca -= 2;
   if ((f.inventaire || []).map(sansAccentsRegles).some(t => /anneau de protection|cape de protection/.test(t))) ca += 1;
   if (etats.some(e => /bouclier de la foi/.test(e))) ca += 2;
   etats.forEach(e => { const m = e.match(/\bca\s*([+-])\s*(\d+)/); if (m) ca += (m[1] === "-" ? -1 : 1) * +m[2]; });   // autre effet noté par le MJ : « CA +1 : … »
